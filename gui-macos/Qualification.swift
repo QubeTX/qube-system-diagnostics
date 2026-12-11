@@ -157,7 +157,7 @@
         return readings?.numberOfRows == self.model.page.rows.count
       }
       var sample = Timing(since: start, workStart: workStart)
-      sample.phases = phases
+      sample.phases = phases.merging(model.lastNavigationPhases) { current, _ in current }
       sample.phases["dispatch"] = (dispatched - start) * 1_000_000
       sample.section = section
       return sample
@@ -179,12 +179,19 @@
         row["slowest_section"] = section.title
         row["slowest_phases_us"] = slowest.phases.mapValues { Int(ceil($0)) }
       }
+      if kind == "navigation" {
+        row["navigation_samples"] = values.map { sample -> Object in
+          ["section": sample.section?.title ?? "", "elapsed_us": Int(ceil(sample.elapsed)),
+           "frame_work_us": Int(ceil(sample.work)),
+           "phase_us": sample.phases.mapValues { Int(ceil($0)) }]
+        }
+      }
       if kind != "refresh" {
         row["input_latency_n"] = values.count
         row["input_latency_p95_us"] = Int(ceil(elapsed[rank]))
       }
       var breakdown: [String: Int] = [:]
-      for key in ["dispatch", "layout", "display", "commit"] {
+      for key in ["dispatch", "queue", "sample", "delivery", "apply", "layout", "display", "commit"] {
         let durations = values.compactMap { $0.phases[key] }.sorted()
         if durations.count == values.count { breakdown[key] = Int(ceil(durations[rank])) }
       }
@@ -262,9 +269,29 @@
       }
     }
 
+    private func checkThermalInventory() throws {
+      let fans: [Object] = [
+        ["label": "Unavailable fan"], ["label": "Intake", "rpm": 1600],
+        ["label": "Exhaust", "speed_percent": 0, "rpm": 0],
+      ]
+      let topics: [Int: Object] = [
+        3: ["data": ["thermals": ["fans": fans]]],
+        5: ["data": ["drives": [["device_id": "diskA", "model": "SSD", "temperature_celsius": 42]]]],
+      ]
+      var builder = PageBuilder(.thermals, topics, [:], Preferences())
+      let page = builder.build()
+      let available = page.metrics.filter { $0.sensorGroup == "Fans" }
+      guard available.map(\.label) == ["Intake", "Exhaust"],
+        available.map(\.value) == ["1600 RPM", "0%"],
+        page.metrics.contains(where: { $0.sensorGroup == "Storage" && $0.value == "42.0 °C" }),
+        page.rows.contains(where: { $0.group == "Storage" && $0.id == "sensor:drive:diskA" })
+      else { throw MonitorError("The grouped view lost an available fan or drive temperature.") }
+    }
+
     func run() async {
       var evidence: Object = [:]
       do {
+        try checkThermalInventory()
         try await until("Initial live processor and memory sample missing.", timeout: 25) {
           self.model.tooltip.contains("CPU ")
         }

@@ -350,22 +350,23 @@ struct PageBuilder {
         guard
           let value = speed.map({ String(format: "%.0f%%", $0) }) ?? rpm.map({ "\(Int($0)) RPM" })
         else { continue }
-        if i == 0 {
-          page.metrics.append(
-            metric(
-              fan.text("label") ?? "Fan", value,
-              speed != nil ? (rpm.map { "\(Int($0)) RPM" } ?? "") : "", .thermals,
-              speed.map { $0 / 100 }, "Fans", symbol: "fanblades"))
-        }
+        page.metrics.append(
+          metric(
+            fan.text("label") ?? "Fan", value,
+            speed != nil ? (rpm.map { "\(Int($0)) RPM" } ?? "") : "", .thermals,
+            speed.map { $0 / 100 }, "Fans", symbol: "fanblades"))
         row(
           fan.text("device_id") ?? "fan:\(i)", fan.text("label") ?? "Fan", value, fan, 3,
           speed ?? rpm, group: "Fans")
       }
+      var groupTemperatures: [String: [Double]] = [:]
       for (i, drive) in health.objects("drives").enumerated() {
         if let value = drive.number("temperature_celsius") {
+          groupTemperatures["Storage", default: []].append(value)
+          let id = drive.text("device_id") ?? String(i)
           row(
-            "drive-temp:\(i)", drive.text("model") ?? "Drive temperature", temperature(value),
-            drive, 5, value)
+            "sensor:drive:" + id, drive.text("model") ?? "Drive temperature", temperature(value),
+            drive, 5, value, group: "Storage")
         }
       }
       for (key, label) in [("cpu_temp", "CPU temperature"), ("gpu_temp", "GPU temperature")] {
@@ -376,7 +377,6 @@ struct PageBuilder {
             3, value)
         }
       }
-      var groupTemperatures: [String: [Double]] = [:]
       var occurrences: [String: Int] = [:]
       for s in thermal.objects("sensors") {
         let label = s.text("label") ?? "Temperature sensor"

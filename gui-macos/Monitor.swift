@@ -159,6 +159,7 @@ final class MonitorModel {
     }
   }
   #if QUALIFICATION
+    private(set) var lastNavigationPhases: [String: Double] = [:]
     private(set) var qualificationRefreshCount = 0
     private(set) var qualificationRefreshStart = 0.0
     private(set) var qualificationWorkStart = 0.0
@@ -232,10 +233,16 @@ final class MonitorModel {
     needsRefresh = false
     queue.async { [weak self] in
       guard let self = self, let session = self.session else { return }
+      #if QUALIFICATION
+        let samplingStarted = ProcessInfo.processInfo.systemUptime
+      #endif
       let result = Result {
         try session.sample(
           section, settings: settings, hidden: hidden, refresh: refresh, inspectedID: inspectedID)
       }
+      #if QUALIFICATION
+        let sampled = ProcessInfo.processInfo.systemUptime
+      #endif
       DispatchQueue.main.async {
         self.pending = false
         guard self.running else { return }
@@ -246,8 +253,19 @@ final class MonitorModel {
               let navigated = section != self.section
               self.section = section
               self.page = page
+              #if QUALIFICATION
+                let applying = ProcessInfo.processInfo.systemUptime
+              #endif
               self.pageDidChange?(page, navigated)
               #if QUALIFICATION
+                if navigated {
+                  self.lastNavigationPhases = [
+                    "queue": (samplingStarted - tickStarted) * 1_000_000,
+                    "sample": (sampled - samplingStarted) * 1_000_000,
+                    "delivery": (applying - sampled) * 1_000_000,
+                    "apply": (ProcessInfo.processInfo.systemUptime - applying) * 1_000_000,
+                  ]
+                }
                 if section == .processes && !refresh {
                   self.qualificationRefreshStart = tickStarted
                   self.qualificationWorkStart = workStart

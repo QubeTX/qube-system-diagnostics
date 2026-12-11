@@ -14,6 +14,8 @@ The documented physical checklist passes on at least one real Mac.
 
 ## Verification
 
+- 2026-12-11 — Filter-controls native qualification passed compact controls, preferences, grouped thermals, mixed fan/drive fixtures and both exports. Timing and full resource checks remain open.
+
 - 2026-12-11 — Root tests, engine tests, Clippy and the native build self-test pass. Compact navigation reaches all nine sections in both audiences.
 - [x] Read-only installed 4.1.0 baseline on macOS 27.2.1 with 12 logical CPUs and 40 temperature channels.
 - [ ] M6 collector accuracy, full GUI and TUI parity, resource and latency targets, and exact-candidate CI.
@@ -27,6 +29,8 @@ The documented physical checklist passes on at least one real Mac.
 Physical M6 qualification is active. The AppKit dashboard, compact sidebar, temperature history and HID inventory are implemented. Full timing, resource and installer gates remain open.
 
 ## Activity
+
+- 2026-12-11 — Signed-in dispatches started the Windows composite installer and native resource checks for 41ffbc0 (48751758029 and 48751805640). Physical M6 Thermals measured 1.333% CPU and 153.375 MiB RSS across 15 minutes. Investigate reported hidden-window visibility and remaining native timing failures before promotion.
 
 - 2026-12-11 — Current AppKit panels passed complete functional navigation, both redacted exports and a two-minute physical resource smoke. Worst Mac navigation p95 29.579 ms still exceeds 16.7 ms. Gate release on functional installer checks, full resources, timing and verified public installation.
 

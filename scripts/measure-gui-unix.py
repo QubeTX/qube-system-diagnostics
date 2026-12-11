@@ -26,7 +26,7 @@ from sample_macos import sample_owned_process
 SECTIONS = ["Overview", "CPU", "Memory", "Storage", "GPU", "Network", "Processes", "Thermals", "Drivers"]
 
 
-def visible_windows(pid):
+def visible_windows(pid, details=None):
     if sys.platform != "darwin":
         result = subprocess.run(["xdotool", "search", "--onlyvisible", "--pid", str(pid)],
                                 capture_output=True, timeout=5)
@@ -45,6 +45,12 @@ def visible_windows(pid):
     ]:
         function = getattr(cf, name)
         function.argtypes, function.restype = args, result
+    class Rect(c.Structure):
+        _fields_ = [(field, c.c_double) for field in ("x", "y", "width", "height")]
+
+    cg.CGRectMakeWithDictionaryRepresentation.argtypes = [c.c_void_p, c.POINTER(Rect)]
+    cg.CGRectMakeWithDictionaryRepresentation.restype = c.c_bool
+    bounds_key = c.c_void_p.in_dll(cg, "kCGWindowBounds").value
     windows = cg.CGWindowListCopyWindowInfo(17, 0)  # On-screen, exclude desktop elements.
     if not windows:
         raise RuntimeError("CoreGraphics window-state query failed")
@@ -63,7 +69,13 @@ def visible_windows(pid):
                 if not number or not cf.CFNumberGetValue(number, 4, c.byref(value)):
                     raise RuntimeError("CoreGraphics window identity is unavailable")
                 values.append(value.value)
-            found += values == [pid, 0]  # Excludes menu-bar/tray windows in hidden mode.
+            if values == [pid, 0]:  # Normal-level windows owned by this process.
+                found += 1
+                if details is not None and len(details) < 16:
+                    bounds = cf.CFDictionaryGetValue(row, bounds_key)
+                    rect = Rect()
+                    if bounds and cg.CGRectMakeWithDictionaryRepresentation(bounds, c.byref(rect)):
+                        details.append({"width": round(rect.width), "height": round(rect.height)})
         return found
     finally:
         cf.CFRelease(windows)
@@ -198,9 +210,13 @@ def main():
                                 raise RuntimeError(f"Owned-window unmap failed ({hidden.returncode}): {hidden.stderr[:2048]!r}")
                         time.sleep(2)
                         report["hidden_method"] = "X11 unmap of owned windows after startup; tray not supported"
-                    actual = visible_windows(process.pid)
+                    window_bounds = []
+                    actual = visible_windows(process.pid, window_bounds)
+                    report["visible_window_count_at_start"] = actual
+                    if sys.platform == "darwin":
+                        report["visible_window_sizes_at_start"] = window_bounds
                     if (actual == 0) != args.hidden:
-                        raise RuntimeError("GUI visibility does not match the requested mode")
+                        raise RuntimeError(f"Requested {report['mode']} mode, found {actual} visible windows")
                     seen = topics(root, cli)
                     report["collector_topics_at_start"] = sorted(seen)
                     if not required <= seen:
@@ -211,7 +227,12 @@ def main():
             record_window(report, samples, elapsed, known, attribution)
             if sys.platform == "linux":
                 report["root_mappings_after_window"] = linux_mapping_report(process.pid)
-            if (visible_windows(process.pid) == 0) != args.hidden:
+            window_bounds = []
+            actual = visible_windows(process.pid, window_bounds)
+            report["visible_window_count_at_end"] = actual
+            if sys.platform == "darwin":
+                report["visible_window_sizes_at_end"] = window_bounds
+            if (actual == 0) != args.hidden:
                 raise RuntimeError("GUI visibility changed during measurement")
             seen = topics(root, cli)
             report["collector_topics_at_end"] = sorted(seen)

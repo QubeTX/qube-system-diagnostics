@@ -6,6 +6,9 @@ The newest section describes the monitoring update and the evidence behind it.
 
 ## A native Mac monitor
 
+- Thermals shows each fan the Mac can read and includes drive temperatures in Storage. Fans show a percentage when the hardware supplies a maximum, or their measured speed when it supplies only revolutions per minute.
+- The Mac opens each section’s filters on demand and respects Reduce Motion. Behind the scenes, the checks identify which section was slow and which windows were visible. A slow interaction can now be investigated alongside the app’s memory and processor use.
+
 - The dashboard fits the temperature summaries and history to the window. Selecting the processor temperature opens its individual sensors. The readings table exposes each displayed value to assistive software.
 
 - Behind the scenes, Windows and Linux skip unnecessary work when drawing transparent parts of the window. The full performance run now also checks sustained background monitoring and a long Windows process-monitoring session.

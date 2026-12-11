@@ -1,4 +1,5 @@
 import AppKit
+import QuartzCore
 
 private final class DashboardDocument: NSView {
   override var isFlipped: Bool { true }
@@ -16,7 +17,7 @@ final class Dashboard: NSViewController, NSSearchFieldDelegate, NSMenuDelegate, 
   private var header: NSStackView!
   private var chartHeader: NSStackView!
   private let disclosure = NSButton()
-  private lazy var groups = NSPopUpButton()
+  private var groups: NSPopUpButton?
   private var filters: NSStackView!
   private var readings: NSScrollView!
   private var detailsOpen = false
@@ -26,9 +27,8 @@ final class Dashboard: NSViewController, NSSearchFieldDelegate, NSMenuDelegate, 
   private let legend = NSTextField(labelWithString: "")
   private let chartLabel = NSTextField(labelWithString: "")
   private lazy var search = NSSearchField()
-  private lazy var sort = NSPopUpButton()
-  private lazy var attention = NSButton(
-    checkboxWithTitle: "Needs attention", target: nil, action: nil)
+  private var sort: NSPopUpButton?
+  private var attention: NSButton?
   private let actions = NSPopUpButton(frame: .zero, pullsDown: true)
   private lazy var notice = NSTextField(wrappingLabelWithString: "")
   private let noticeBar = NSStackView()
@@ -120,8 +120,22 @@ final class Dashboard: NSViewController, NSSearchFieldDelegate, NSMenuDelegate, 
     metrics.identifier = NSUserInterfaceItemIdentifier("summary-metrics")
     model.pageDidChange = { [weak self] page, navigated in
       guard let self = self else { return }
-      if navigated { self.showSection(self.model.section) }
-      self.present(page)
+      let update = {
+        if navigated { self.showSection(self.model.section) }
+        self.present(page)
+      }
+      if navigated && (self.model.settings.reduced_motion || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion) {
+        NSAnimationContext.runAnimationGroup { context in
+          context.duration = 0
+          context.allowsImplicitAnimation = false
+          CATransaction.begin()
+          CATransaction.setDisableActions(true)
+          update()
+          CATransaction.commit()
+        }
+      } else {
+        update()
+      }
     }
     model.noticeDidChange = { [weak self] text in
       guard let self = self else { return }
@@ -202,7 +216,7 @@ final class Dashboard: NSViewController, NSSearchFieldDelegate, NSMenuDelegate, 
     }
     if filters != nil {
       search.stringValue = ""
-      attention.state = .off
+      attention?.state = .off
     }
   }
   private func present(_ page: Page) {
@@ -309,16 +323,7 @@ final class Dashboard: NSViewController, NSSearchFieldDelegate, NSMenuDelegate, 
     search.placeholderString = "Filter readings"
     search.setAccessibilityLabel("Filter readings")
     search.delegate = self
-    sort.addItems(withTitles: ["CPU", "Memory", "PID", "Name"])
-    sort.target = self
-    sort.action = #selector(sortChanged)
-    sort.setAccessibilityLabel("Process sort")
-    attention.target = self
-    attention.action = #selector(attentionChanged)
-    groups.target = self
-    groups.action = #selector(changeSensorGroup)
-    groups.setAccessibilityLabel("Sensor group")
-    filters = stack([search, groups, sort, attention])
+    filters = stack([search])
     readings = inventory.makeView()
     table = readings.documentView as? NSTableView
     inventory.selectionChanged = { [weak self] id in
@@ -332,21 +337,43 @@ final class Dashboard: NSViewController, NSSearchFieldDelegate, NSMenuDelegate, 
     }
     document.addSubview(filters)
     document.addSubview(readings)
-    updateGroups()
   }
 
   private func updateGroups() {
-    if filters != nil && model.section == .thermals {
+    if let groups = groups, model.section == .thermals {
       let choices = ["All readings"] + Array(Set(current.rows.compactMap(\.group))).sorted()
       if choices != groups.itemTitles {
         groups.removeAllItems()
         groups.addItems(withTitles: choices)
-        if let group = sensorGroup, choices.contains(group) {
-          groups.selectItem(withTitle: group)
-        } else {
-          sensorGroup = nil
-        }
       }
+      if let group = sensorGroup, !choices.contains(group) { sensorGroup = nil }
+      let title = sensorGroup ?? "All readings"
+      if groups.titleOfSelectedItem != title { groups.selectItem(withTitle: title) }
+    }
+  }
+  private func configureSectionFilter() {
+    switch model.section {
+    case .thermals where groups == nil:
+      let menu = NSPopUpButton()
+      menu.target = self
+      menu.action = #selector(changeSensorGroup)
+      menu.setAccessibilityLabel("Sensor group")
+      filters.addArrangedSubview(menu)
+      groups = menu
+      updateGroups()
+    case .processes where sort == nil:
+      let menu = NSPopUpButton()
+      menu.addItems(withTitles: ["CPU", "Memory", "PID", "Name"])
+      menu.target = self
+      menu.action = #selector(sortChanged)
+      menu.setAccessibilityLabel("Process sort")
+      filters.addArrangedSubview(menu)
+      sort = menu
+    case .drivers where attention == nil:
+      let toggle = NSButton(checkboxWithTitle: "Needs attention", target: self, action: #selector(attentionChanged))
+      filters.addArrangedSubview(toggle)
+      attention = toggle
+    default: break
     }
   }
   private func updateDetailVisibility(layout: Bool = true) {
@@ -360,11 +387,14 @@ final class Dashboard: NSViewController, NSSearchFieldDelegate, NSMenuDelegate, 
       systemSymbolName: expanded ? "chevron.down" : "chevron.right", accessibilityDescription: nil)
     disclosure.imagePosition = .imageLeading
     disclosure.state = expanded ? .on : .off
-    if expanded { prepareDetails() }
+    if expanded {
+      prepareDetails()
+      configureSectionFilter()
+    }
     if filters != nil {
-      groups.isHidden = model.section != .thermals
-      sort.isHidden = model.section != .processes
-      attention.isHidden = model.section != .drivers
+      groups?.isHidden = model.section != .thermals
+      sort?.isHidden = model.section != .processes
+      attention?.isHidden = model.section != .drivers
       filters.isHidden = !expanded
       readings.isHidden = !expanded
     }
@@ -374,7 +404,7 @@ final class Dashboard: NSViewController, NSSearchFieldDelegate, NSMenuDelegate, 
     detailsOpen.toggle()
     if !detailsOpen {
       sensorGroup = nil
-      groups.selectItem(at: 0)
+      groups?.selectItem(at: 0)
       search.stringValue = ""
       model.filter = ""
     }
@@ -389,7 +419,7 @@ final class Dashboard: NSViewController, NSSearchFieldDelegate, NSMenuDelegate, 
     if model.section == .thermals {
       detailsOpen = true
       sensorGroup = metric.sensorGroup
-      groups.selectItem(withTitle: metric.sensorGroup ?? "All readings")
+      groups?.selectItem(withTitle: metric.sensorGroup ?? "All readings")
       search.stringValue = ""
       model.filter = ""
       updateDetailVisibility()
@@ -399,6 +429,7 @@ final class Dashboard: NSViewController, NSSearchFieldDelegate, NSMenuDelegate, 
     }
   }
   @objc private func changeSensorGroup() {
+    guard let groups = groups else { return }
     sensorGroup = groups.indexOfSelectedItem > 0 ? groups.titleOfSelectedItem : nil
     updateRows()
   }
@@ -414,11 +445,12 @@ final class Dashboard: NSViewController, NSSearchFieldDelegate, NSMenuDelegate, 
     if [.processes, .drivers, .network].contains(model.section) { model.query(offset: 0) }
   }
   @objc private func sortChanged() {
+    guard let sort = sort else { return }
     model.processSort = sort.indexOfSelectedItem
     model.query(offset: 0)
   }
   @objc private func attentionChanged() {
-    model.attentionOnly = attention.state == .on
+    model.attentionOnly = attention?.state == .on
     model.query(offset: 0)
   }
   @objc private func previousPage() { model.query(offset: current.offset - current.limit) }
