@@ -48,6 +48,27 @@ impl PartitionInfo {
 pub fn collect(disks: &mut Disks) -> DiskData {
     // Physical I/O has its own one-second sampler. Capacity views do not use
     // sysinfo's I/O counters; querying them here repeats costly IOKit discovery.
+    #[cfg(target_os = "macos")]
+    {
+        // macOS also lists hidden APFS mounts. Query their inexpensive volume
+        // attributes first, then request purgeable capacity only for local,
+        // browsable volumes accepted by the same sysinfo discovery rules.
+        // Fresh volume URLs prevent resource values from surviving a remount.
+        let _pool = super::apple_inventory::Pool::new();
+        let mut visible = Disks::new();
+        visible.refresh_specifics(true, sysinfo::DiskRefreshKind::nothing().with_kind());
+        let storage = sysinfo::DiskRefreshKind::nothing().with_storage();
+        if visible
+            .list_mut()
+            .iter_mut()
+            .all(|disk| disk.refresh_specifics(storage) && disk.total_space() > 0)
+        {
+            *disks = visible;
+        } else {
+            disks.refresh_specifics(true, storage.with_kind());
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
     disks.refresh_specifics(
         true,
         sysinfo::DiskRefreshKind::nothing()

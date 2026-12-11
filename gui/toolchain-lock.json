@@ -8,7 +8,7 @@
     "npm_git_head": "349618a1385dedea361fbfe3b74ddba40ab6ee66",
     "zig_content_hash": "native_sdk-0.1.0-hzDzQo8l5gCK6W8hPyRC4voBqyQU8bhy6ktUDXKIqWlb",
     "renderer_patch": "patches/native-sdk-0.5.4-software-render.patch",
-    "renderer_patch_sha256": "361bf565e9284e7696e8cd4fe31fa5ecb47d147e3bc4cbeb6d63d877ba2c55f8"
+    "renderer_patch_sha256": "1fd571ddd5fb64e1bcebecd57c47f6d41dbf29425695180231ca17c5cc197cdb"
   },
   "zig": {
     "version": "0.16.0",

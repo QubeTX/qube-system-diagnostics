@@ -126,7 +126,12 @@ unsafe extern "C" {
     fn objc_autoreleasePoolPush() -> *mut c_void;
     fn objc_autoreleasePoolPop(pool: *mut c_void);
 }
-struct Pool(*mut c_void);
+pub(super) struct Pool(*mut c_void);
+impl Pool {
+    pub(super) fn new() -> Self {
+        Self(unsafe { objc_autoreleasePoolPush() })
+    }
+}
 impl Drop for Pool {
     fn drop(&mut self) {
         unsafe { objc_autoreleasePoolPop(self.0) }
@@ -134,7 +139,7 @@ impl Drop for Pool {
 }
 
 pub fn gpus() -> (Vec<super::gpu::GpuAdapter>, Observation) {
-    let _pool = Pool(unsafe { objc_autoreleasePoolPush() });
+    let _pool = Pool::new();
     type CopyDevices = unsafe extern "C" fn() -> CfRef;
     static COPY_DEVICES: OnceLock<Option<CopyDevices>> = OnceLock::new();
     let Some(copy_devices) = COPY_DEVICES.get_or_init(|| {
@@ -644,7 +649,7 @@ pub fn thermal_pressure() -> Option<String> {
             Framework::open(c"/System/Library/Frameworks/Foundation.framework/Foundation")
         })
         .as_ref()?;
-    let _pool = Pool(unsafe { objc_autoreleasePoolPush() });
+    let _pool = Pool::new();
     let class = unsafe { objc_getClass(c"NSProcessInfo".as_ptr()) };
     if class.is_null() {
         return None;

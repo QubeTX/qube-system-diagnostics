@@ -41,6 +41,9 @@ final class Dashboard: NSViewController, NSSearchFieldDelegate, NSMenuDelegate, 
   private var table: NSTableView!
   private var navigation: NSTableView!
   private var current = Page()
+  #if QUALIFICATION
+    private(set) var navigationPresentation: [String: Double] = [:]
+  #endif
 
   init(model: MonitorModel, showSettings: @escaping () -> Void) {
     self.model = model
@@ -225,6 +228,16 @@ final class Dashboard: NSViewController, NSSearchFieldDelegate, NSMenuDelegate, 
   private func present(_ page: Page) {
     let prior = current
     current = page
+    #if QUALIFICATION
+      let navigated = prior.title != page.title
+      var mark = ProcessInfo.processInfo.systemUptime
+      func record(_ phase: String) {
+        guard navigated else { return }
+        let end = ProcessInfo.processInfo.systemUptime
+        navigationPresentation[phase] = (end - mark) * 1_000_000
+        mark = end
+      }
+    #endif
     if prior.metrics != page.metrics || prior.title != page.title { metrics.show(page.metrics) }
     updateGroups()
     if prior.title.isEmpty || prior.title != page.title
@@ -236,44 +249,13 @@ final class Dashboard: NSViewController, NSSearchFieldDelegate, NSMenuDelegate, 
       summary.stringValue = page.summary
       summary.isHidden = page.summary.isEmpty
     }
-    chart.isHidden =
-      !page.chart.contains { $0.value != nil } && !page.secondaryChart.contains { $0.value != nil }
-    chartLabel.superview?.isHidden = chart.isHidden
-    chart.thermal = model.section == .thermals
-    chart.fahrenheit = model.settings.temperature_unit == "fahrenheit"
-    chart.secondary = page.secondaryChart
-    legend.isHidden = !chart.thermal
-    if chart.thermal {
-      let key = NSMutableAttributedString(string: "")
-      for (samples, name, color) in [
-        (page.chart, "CPU", NSColor.systemBlue), (page.secondaryChart, "GPU", NSColor.systemPurple),
-      ] where samples.contains(where: { $0.value != nil }) {
-        key.append(NSAttributedString(string: "  ● " + name, attributes: [.foregroundColor: color]))
-      }
-      legend.attributedStringValue = key
-    }
-    if !chart.isHidden {
-      chartLabel.stringValue = page.chartTitle
-      chart.points = page.chart
-      chart.interval = page.chartInterval
-      chart.span =
-        model.settings.chart_density == "comfortable"
-        ? 30 : model.settings.chart_density == "compact" ? 120 : 60
-      if chart.thermal { chart.span *= 5 }
-      chartLabel.stringValue =
-        page.chartTitle + " · "
-        + (chart.span < 60 ? "\(Int(chart.span)) s" : "\(Int(chart.span / 60)) min")
-      chart.setAccessibilityLabel(chartLabel.stringValue)
-      if chart.thermal {
-        chart.setAccessibilityValue(
-          page.metrics.filter { ["CPU", "GPU"].contains($0.label) }.map {
-            $0.label + " " + $0.value
-          }.joined(separator: ", "))
-      } else {
-        chart.setAccessibilityValue(percent(page.chart.last?.value))
-      }
-      chart.needsDisplay = true
-    }
+    #if QUALIFICATION
+      record("summaryControls")
+    #endif
+    updateChart(page)
+    #if QUALIFICATION
+      record("chartControls")
+    #endif
     pages.isHidden = page.limit == 0
     if page.limit > 0 && pages.arrangedSubviews.isEmpty { configurePaging() }
     if page.limit > 0
@@ -288,9 +270,68 @@ final class Dashboard: NSViewController, NSSearchFieldDelegate, NSMenuDelegate, 
       next.isEnabled = page.offset + page.limit < page.matched
     }
     layoutDocument()
+    #if QUALIFICATION
+      record("documentGeometry")
+    #endif
     updateRows()
     updateInspector()
+    #if QUALIFICATION
+      record("inventoryControls")
+    #endif
   }
+
+  private func updateChart(_ page: Page) {
+    let hasPrimary = page.chart.contains { $0.value != nil }
+    let hasSecondary = page.secondaryChart.contains { $0.value != nil }
+    let thermal = model.section == .thermals
+    let hidden = !hasPrimary && !hasSecondary
+    let wasHidden = chart.isHidden
+    if wasHidden != hidden { chart.isHidden = hidden }
+    if chartHeader.isHidden != hidden { chartHeader.isHidden = hidden }
+    guard !hidden else { return }
+
+    let fahrenheit = model.settings.temperature_unit == "fahrenheit"
+    let seconds = model.settings.chart_density == "comfortable" ? 30.0
+      : model.settings.chart_density == "compact" ? 120.0 : 60.0
+    let span = thermal ? seconds * 5 : seconds
+    let title = page.chartTitle + " · "
+      + (span < 60 ? "\(Int(span)) s" : "\(Int(span / 60)) min")
+    if chartLabel.stringValue != title {
+      chartLabel.stringValue = title
+      chart.setAccessibilityLabel(title)
+    }
+    if legend.isHidden == thermal { legend.isHidden = !thermal }
+    if thermal {
+      let entries = [(hasPrimary, "  ● CPU", NSColor.systemBlue),
+                     (hasSecondary, "  ● GPU", NSColor.systemPurple)].filter { $0.0 }
+      if legend.stringValue != entries.map({ $0.1 }).joined() {
+        let key = NSMutableAttributedString(string: "")
+        for (_, name, color) in entries {
+          key.append(NSAttributedString(string: name, attributes: [.foregroundColor: color]))
+        }
+        legend.attributedStringValue = key
+      }
+    }
+    let accessibleValue = thermal
+      ? page.metrics.filter { ["CPU", "GPU"].contains($0.label) }
+        .map { $0.label + " " + $0.value }.joined(separator: ", ")
+      : percent(page.chart.last?.value)
+    if chart.accessibilityValue() as? String != accessibleValue {
+      chart.setAccessibilityValue(accessibleValue)
+    }
+    guard wasHidden || chart.thermal != thermal || chart.fahrenheit != fahrenheit
+      || chart.span != span || chart.interval != page.chartInterval
+      || chart.points != page.chart || chart.secondary != page.secondaryChart
+    else { return }
+    chart.thermal = thermal
+    chart.fahrenheit = fahrenheit
+    chart.span = span
+    chart.interval = page.chartInterval
+    chart.points = page.chart
+    chart.secondary = page.secondaryChart
+    chart.needsDisplay = true
+  }
+
   private func updateRows() {
     guard let readings = readings, !readings.isHidden else { return }
     let filter = search.stringValue

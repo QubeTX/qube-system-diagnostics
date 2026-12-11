@@ -185,6 +185,9 @@
         }
       }
       sample.phases = phases.merging(model.lastNavigationPhases) { current, _ in current }
+      if let dashboard = window.contentViewController as? Dashboard {
+        sample.phases.merge(dashboard.navigationPresentation) { current, _ in current }
+      }
       sample.phases["dispatch"] = (dispatched - start) * 1_000_000
       sample.section = section
       return sample

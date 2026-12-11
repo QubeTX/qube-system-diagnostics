@@ -4,6 +4,9 @@ All notable changes to SD-300 will be documented in this file.
 
 ## 4.2.0 (unreleased)
 
+- On macOS, query capacity for local, browsable volumes after discovery. Transfer each completed process inventory to its consumer. Reuse unchanged AppKit chart titles, legends, accessibility values and plots, and report navigation costs by control group.
+- Blend the solid interior of translucent rounded rectangles in spans on Windows and Linux, retaining the scalar edge coverage and pixel values.
+
 - Reuse attached native Mac summary controls across section changes and align card edges to whole points. Find immediately populates the current section’s detail table. Check foreground input in an isolated app bundle and report a missing active window with an explicit error.
 
 - Read the three Mac hardware identity properties from the platform root without serializing its descendants. Keep all memory and module readings accessible in Memory details and use the reported module locator.

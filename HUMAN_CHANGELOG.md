@@ -6,6 +6,9 @@ The newest section describes the monitoring update and the evidence behind it.
 
 ## A native Mac monitor
 
+- The Mac now skips storage lookups for hidden volumes and avoids redrawing charts when their readings are unchanged. Behind the scenes, the monitor passes process readings directly to the display.
+- Windows and Linux use fewer calculations to draw rounded controls. The controls keep the same colors and appearance.
+
 - The Mac reuses its summary cards as you move between screens. Find opens the current readings immediately, and cards fit within the window at intermediate widths. Behind the scenes, keyboard checks now verify that the monitor has focus.
 
 - Memory on the Mac shows the amount used and available, and swap use when configured. Open Memory details for individual readings. The hardware scan uses less memory.

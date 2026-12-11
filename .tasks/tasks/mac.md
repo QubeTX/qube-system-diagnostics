@@ -14,6 +14,8 @@ The documented physical checklist passes on at least one real Mac.
 
 ## Verification
 
+- 2026-12-11 — Apple signing preflight passed on Intel and Apple Silicon for f6f5257. Five physical M6 volumes matched the prior collector before and after writing a temporary file.
+
 - 2026-12-11 — The current-candidate 900-second run passed at 1.519% CPU, 148.859 MiB peak summed RSS and 45.269 MiB footprint. Find, expanded Memory details, accessible card labels, compact navigation, both exports, and clean shutdown were exercised before detecting the locked display.
 
 - 2026-12-11 — The physical memory summary opens its native detail table and preserves the swap and module readings. The two redacted exports and shutdown pass. A before/after static collection on the M6 produced identical system, memory, display and network payloads.
@@ -36,9 +38,11 @@ The documented physical checklist passes on at least one real Mac.
 
 ## Status
 
-The physical M6 passed the full foreground resource test and functional checks. Repeat focused keyboard and pointer navigation in an unlocked desktop session, then qualify the public managed install.
+Await focused physical navigation in an unlocked desktop session. Mac chart updates now retain unchanged presentation state and the candidate records phase-level navigation cost.
 
 ## Activity
+
+- 2026-12-11 — On f6f5257 the hosted native Mac checks exercised both exports and all navigation cohorts. Physical M6 disk inventory and capacity matched the previous implementation before and after an actual file allocation. Recheck focused AppKit interaction and the public managed install.
 
 - 2026-12-11 — A directly launched interaction binary received events while its window was inactive. The Mac reported a locked console. The qualification now stages the three exact executables together, opens the bundle with Launch Services and checks that its owned window receives focus. An unlocked desktop is required for the physical foreground verdict.
 

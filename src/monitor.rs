@@ -401,7 +401,10 @@ fn run_lane(shared: Arc<Shared>, lane: Lane) {
                     cpu: snapshot.cpu.clone(),
                     memory: snapshot.memory.clone(),
                     network: (full || overview || summary).then(|| snapshot.network.clone()),
-                    processes: (full || overview || processes).then(|| snapshot.processes.clone()),
+                    // Every subscribed process profile replaces the complete inventory.
+                    // CPU counter baselines live in the sampler, so transfer these rows once.
+                    processes: (full || overview || processes)
+                        .then(|| std::mem::take(&mut snapshot.processes)),
                 })),
                 collectors::sampling::unix_ms(),
                 interval,

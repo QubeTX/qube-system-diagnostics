@@ -15,7 +15,7 @@ $requiredVersion = "0.5.4"
 $requiredTarball = "https://registry.npmjs.org/@native-sdk/cli/-/cli-0.5.4.tgz"
 $requiredIntegrity = "sha512-8ixE8TjN2zQ+9rnnpjOnmHDeloyvKBc9CKXVUdYxge63fSKn6AH3rodRcdE6EYQiAIDYzQiJSr8AKT1qdFcABA=="
 $requiredZigHash = "native_sdk-0.1.0-hzDzQo8l5gCK6W8hPyRC4voBqyQU8bhy6ktUDXKIqWlb"
-$requiredPatchHash = "361bf565e9284e7696e8cd4fe31fa5ecb47d147e3bc4cbeb6d63d877ba2c55f8"
+$requiredPatchHash = "1fd571ddd5fb64e1bcebecd57c47f6d41dbf29425695180231ca17c5cc197cdb"
 
 if (-not (Test-Path -LiteralPath $sdkRoot -PathType Container)) {
     throw "The project-local Native SDK is missing. Run npm ci in '$gui' first."
@@ -133,7 +133,7 @@ $files = [ordered]@{
     }
     "src/primitives/canvas/reference.zig" = @{
         Pristine = "56ef9cec4f76ee6cbff8a56dc5f579d3b9ee2daa79ad4cdb1f40073c3a053ecb"
-        Patched = "603ea8fb074abadf70cdb35382f69f5976589be6dc9933977631eb1ec3fd881f"
+        Patched = "b9e45646f06fa31a4f2817bf3d206d5866b659ba93e56a3e3caf3a8b8bceeb1c"
     }
     "src/primitives/canvas/reference_tests.zig" = @{
         Pristine = "3accd42966c9465b28859cd73a33684619926d18082a32f7c6faac8b0f3b326a"
