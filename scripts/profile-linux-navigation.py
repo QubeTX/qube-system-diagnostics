@@ -74,7 +74,7 @@ with tempfile.TemporaryDirectory() as work:
             if not frames:
                 continue
             symbols = [f.split(" ", 1)[-1].split("+0x")[0].split(" (")[0][:190] for f in frames]
-            if any(w in symbols[0] for w in ["memset","blendPixelCoverage","round.roundf","memcpyFast"]):
+            if symbols:
                 chains[tuple(symbols[:6])] += 1
                 leaves[symbols[0]] += 1
         lines = ["LEAF " + str(v) + " " + k for k,v in leaves.most_common()]
