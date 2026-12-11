@@ -7,14 +7,13 @@ permissions:
   actions: read
 jobs:
   mac:
-    name: Locate native display waits (${{ matrix.target }})
+    name: Sample first native Drivers commit (${{ matrix.target }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
         include:
-          - {os: macos-15, target: macos-arm64, arch: arm64}
           - {os: macos-15-intel, target: macos-x86_64, arch: x86_64}
     steps:
       - uses: actions/checkout@v6
@@ -48,53 +47,21 @@ jobs:
           echo 'let buildVersion = "4.2.0"' > target/trace/BuildVersion.swift
           xcrun tapi stubify -o target/trace/engine.tbd target/trace/libsd300_engine.dylib
           xcrun clang -arch ${{ matrix.arch }} -mmacosx-version-min=11.0 -O2 -c gui/src/platform/lifecycle_unix.c -o target/trace/lifecycle.o
-          python - <<'PY'
-          from pathlib import Path
-          p=Path('target/trace/src/Qualification.swift')
-          s=p.read_text()
-          anchor='      CATransaction.flush()'
-          assert s.count(anchor)==1
-          s=s.replace(anchor, '      let beginNs = clock_gettime_nsec_np(CLOCK_UPTIME_RAW)\n'+anchor+'\n      let endNs = clock_gettime_nsec_np(CLOCK_UPTIME_RAW)\n      phases["traceCommitBegin"] = Double(beginNs) / 1000\n      phases["traceCommitEnd"] = Double(endNs) / 1000')
-          p.write_text(s)
-          PY
-          xcrun swiftc -swift-version 5 -target ${{ matrix.arch }}-apple-macosx11.0 -O -whole-module-optimization -import-objc-header gui-macos/Engine.h -D QUALIFICATION target/trace/src/*.swift target/trace/BuildVersion.swift target/trace/lifecycle.o target/trace/engine.tbd -Xlinker -rpath -Xlinker @executable_path -o target/trace/sd300-gui
-          xcrun clang -Wall -Werror -O2 scripts/trace-mac-heartbeat.c -o target/trace/heartbeat
-      - name: Observe guest scheduling during native presentation
+          python scripts/trace-first-drivers.py target/trace/src/Qualification.swift
+          xcrun swiftc -swift-version 5 -target ${{ matrix.arch }}-apple-macosx11.0 -g -O -whole-module-optimization -import-objc-header gui-macos/Engine.h -D QUALIFICATION target/trace/src/*.swift target/trace/BuildVersion.swift target/trace/lifecycle.o target/trace/engine.tbd -Xlinker -rpath -Xlinker @executable_path -o target/trace/sd300-gui
+      - name: Sample the first native Drivers commit
         run: |
           set -euo pipefail
           python -m pip install 'psutil==7.2.2'
-          target/trace/heartbeat target/trace/pulses.txt &
-          tracer=$!
-          trap 'kill -TERM "$tracer" 2>/dev/null || true' EXIT
+          export SD300_DRIVERS_TRACE="$PWD/target/trace/drivers.sample"
           python scripts/qualify-gui-interaction.py target/trace/sd300-gui --output target/trace/interactions.json --revision '${{ github.sha }}' || test -e target/trace/interactions.json
-          kill -TERM "$tracer"
-          wait "$tracer"
-          trap - EXIT
-          python - <<'PY'
-          import bisect,json,pathlib
-          root=pathlib.Path('target/trace')
-          pulses=list(map(int,(root/'pulses.txt').read_text().splitlines()))
-          report=json.loads((root/'interactions.json').read_text())
-          rows=[]
-          for cohort in report['cohorts']:
-              for event in cohort.get('navigation_samples',[]):
-                  phase=event['phase_us']
-                  begin,end=phase['traceCommitBegin'],phase['traceCommitEnd']
-                  if not pulses[0] <= begin <= end <= pulses[-1]:
-                      raise RuntimeError('Heartbeat does not bracket the display commit')
-                  i=bisect.bisect_right(pulses,begin)
-                  j=bisect.bisect_right(pulses,end)
-                  inside=pulses[i:j]
-                  bounds=[begin,*inside,end]
-                  rows.append(dict(previous=event['previous_section'],section=event['section'],width=cohort['width'],mode=cohort['mode'],commit_us=end-begin,main_cpu_us=phase['commitMainCPU'],guest_pulses=len(inside),longest_gap_in_commit_us=max(b-a for a,b in zip(bounds,bounds[1:]))))
-          assert len(rows)>=72, report.get('failure')
-          summary=sorted(rows,key=lambda r:-r['commit_us'])
-          (root/'guest-schedule.json').write_text(json.dumps(summary,indent=2))
-          print(json.dumps(summary[:6],indent=2))
-          PY
+          test -s "$SD300_DRIVERS_TRACE"
+          if ! grep -E 'traceFirstDriversCommit|traceDriversSelection' "$SD300_DRIVERS_TRACE"; then echo 'No sample fell inside the first Drivers commit'; fi
       - uses: actions/upload-artifact@v6
         if: always()
         with:
-          name: native-display-scheduling-${{ matrix.target }}
+          name: first-native-commit-${{ matrix.target }}
           if-no-files-found: error
-          path: target/trace/*.json
+          path: |
+            target/trace/*.json
+            target/trace/*.sample
