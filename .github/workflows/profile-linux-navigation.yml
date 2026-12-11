@@ -1,47 +1,27 @@
-name: Attribute Intel CPU to live collectors and their waited helpers
+name: Compare native Mac system socket inventory with netstat
 on:
   push:
     branches: [codex/sd300-420-linux-navigation-profile]
 permissions:
   contents: read
 jobs:
-  attribute:
-    runs-on: macos-15-intel
-    timeout-minutes: 14
+  compare:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-15-intel]
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - uses: actions/setup-python@v6
-        with:
-          python-version: '3.12'
-      - name: Build the diagnostic release binary
+      - name: Compare system-wide counts and owned loopback TCP and UDP sockets
         run: |
           set -euo pipefail
-          rustup toolchain install 1.95 --profile minimal --component rustfmt,clippy
-          rustup default 1.95
-          python -m pip install 'psutil==7.2.2'
-          python scripts/instrument-provider-cost.py
-          cargo build --release --locked --bin sd300
-      - name: Account for worker and helper CPU during live terminal monitoring
-        run: |
-          set -euo pipefail
-          mkdir -p target/provider-cost
-          export SD300_PROVIDER_TRACE="$PWD/target/provider-cost/cost.txt"
-          python scripts/measure-tui-unix.py target/release/sd300 --seconds 125 --output target/provider-cost/terminal.json --revision "${GITHUB_SHA}"
-          python - <<'PY'
-          from pathlib import Path
-          from collections import defaultdict
-          groups=defaultdict(list)
-          for line in Path('target/provider-cost/cost.txt').read_text().splitlines():
-              pid,label,a,b=line.split()
-              groups[label].append((int(a),int(b)))
-          assert 'fast' in groups and 'topic-Slow' in groups, groups.keys()
-          for k,rows in sorted(groups.items()):
-              print(k,len(rows),sum(r[0] for r in rows)/1e6,sum(r[1] for r in rows)/1e6)
-          PY
+          xcrun clang -Wall -O2 scripts/compare-pcb.c -o pcb-probe
+          python3 scripts/compare-pcb.py | tee socket-counts.txt
       - uses: actions/upload-artifact@v6
-        if: always()
         with:
-          name: intel-provider-cost
-          path: target/provider-cost
+          name: system-socket-counts-${{ matrix.os }}
+          path: socket-counts.txt
