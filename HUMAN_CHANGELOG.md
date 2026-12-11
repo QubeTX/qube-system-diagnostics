@@ -6,6 +6,8 @@ The newest section describes the monitoring update and the evidence behind it.
 
 ## A native Mac monitor
 
+- Reduce the processing cost of monitoring network connections on Mac while keeping connection details available.
+
 - Open the Mac monitor to see live summaries. In Thermals, select a component to see its individual sensors, or expand the full list. Use the sidebar or keyboard to move between sections in a smaller window.
 
 - Hide impossible temperatures returned by an unreadable Mac sensor while continuing to show its valid neighbors.

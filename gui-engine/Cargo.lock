@@ -1792,6 +1792,7 @@ dependencies = [
 name = "tr300-tui"
 version = "4.2.0"
 dependencies = [
+ "cc",
  "clap",
  "clap_mangen",
  "crossterm",

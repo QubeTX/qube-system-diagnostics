@@ -19,6 +19,8 @@ mod linux_connections;
 #[cfg(any(target_os = "linux", test))]
 pub mod linux_inventory;
 pub mod macos;
+#[cfg(target_os = "macos")]
+mod macos_sockets;
 pub mod memory;
 pub mod network;
 pub mod network_diag;

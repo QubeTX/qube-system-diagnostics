@@ -1864,6 +1864,7 @@ name = "tr300-tui"
 version = "4.2.0"
 dependencies = [
  "assert_cmd",
+ "cc",
  "clap",
  "clap_mangen",
  "crossterm",

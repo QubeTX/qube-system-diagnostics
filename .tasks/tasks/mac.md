@@ -24,6 +24,8 @@ Active. The operator owns an Apple M6 Mac with 32 GiB. Target 4.2.0 with a Mac-o
 
 ## Activity
 
+- 2026-12-10 — Native libproc verified against owned IPv4 TCP and IPv6 UDP sockets. Physical 120 s foreground run with all required workers closed cleanly, 1.802% CPU and 154.516 MiB peak RSS. Original RSS gate remains open. Candidate TUI passed both modes and restored the terminal. PR #18 previously advanced to 10981c4.
+
 - 2026-12-10 — Physical M6, AppKit source based on 0c7e7d1. All 12 grouped-layout interaction cohorts, accessible focus, thermal drill-down, and graceful shutdown passed. Latest keyboard latency p95 15.3–20.4 ms. Original frame-work gate still failed. Verified fresh schema-2 capture has 86 valid temperatures, range 30.7–78.0 °C. No release approval inferred from this functional result.
 
 - 2026-12-10 — The screenshot exposed invalid PMU readings. The saved capture contains two firmware sentinel values among 88 reported channels. Reject invalid samples in the Mac collector before computing group temperatures. The AppKit sidebar now handles the whole row. All 12 physical interaction cohorts completed, but the first timing run remained over budget. The 60 s foreground run used 3.995% CPU and 156.906 MiB peak RSS. Track the active Mac layout and performance work here.

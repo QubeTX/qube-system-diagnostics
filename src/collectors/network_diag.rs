@@ -383,7 +383,13 @@ fn collect_connections() -> (Vec<ConnectionInfo>, Observation) {
             return result;
         }
         // Recent macOS can return success and omit the entire Internet PCB table.
-        // lsof exposes only sockets visible to the invoking user.
+        if let Some(rows) = super::macos_sockets::collect().filter(|rows| !rows.is_empty()) {
+            return (
+                rows,
+                Observation::available("libproc (sockets visible for current-user processes)"),
+            );
+        }
+        // Use the established command provider if direct inspection yields no rows.
         let (rows, mut status) = command_connections(
             "/usr/sbin/lsof",
             &["-nP", "-i", "-FpfPnT"],

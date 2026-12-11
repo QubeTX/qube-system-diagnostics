@@ -4,6 +4,8 @@ All notable changes to SD-300 will be documented in this file.
 
 ## 4.2.0 (unreleased)
 
+- Use Darwin libproc to read current-user TCP and UDP sockets when the kernel-wide netstat table is empty. Retain lsof as a fallback. Confirm owned IPv4 and IPv6 endpoints and PID attribution.
+
 - Build a native AppKit Mac monitor for Intel and Apple Silicon. Use compact keyboard and pointer navigation, live overview and thermal summaries, fan percentage and expandable sensor groups over the existing Rust engine. Keep the Native SDK interfaces on Windows and Linux.
 
 - Reject out-of-range Mac component temperatures before aggregation, presentation and export. This covers firmware sentinel readings observed below −9200 °C on PMU channels.

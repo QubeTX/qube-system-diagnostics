@@ -4,6 +4,13 @@ use clap::CommandFactory;
 mod cli;
 
 fn main() -> std::io::Result<()> {
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
+        println!("cargo:rerun-if-changed=src/collectors/macos_sockets.c");
+        println!("cargo:rerun-if-changed=src/cli.rs");
+        cc::Build::new()
+            .file("src/collectors/macos_sockets.c")
+            .compile("sd_mac_sockets");
+    }
     let out_dir =
         std::path::PathBuf::from(std::env::var_os("OUT_DIR").ok_or(std::io::ErrorKind::NotFound)?);
 
