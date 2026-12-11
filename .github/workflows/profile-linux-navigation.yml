@@ -1,37 +1,23 @@
-name: Verify sustained terminal resources with the complete sensor inventory
+name: Compare native chart axis drawing cost and output
 on:
   push:
     branches: [codex/sd300-420-linux-navigation-profile]
 permissions:
   contents: read
 jobs:
-  terminal:
+  draw:
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 36
+    timeout-minutes: 6
     strategy:
       fail-fast: false
       matrix:
-        runner: [macos-15-intel, macos-15]
-    env:
-      RUSTFLAGS: "-D warnings"
+        runner: [macos-15, macos-15-intel]
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-          ref: 39e7ac7ba1134fc5790ee13b268587fce5efb8ab
-      - uses: actions/setup-python@v6
-        with:
-          python-version: '3.12'
-      - name: Build the shipping terminal for this Mac
+      - name: Compare pixels at both scales and measure repeated native label drawing
         run: |
           set -euo pipefail
-          rustup toolchain install 1.95 --profile minimal
-          cargo +1.95 build --release --locked
-          python -m pip install --disable-pip-version-check 'psutil==7.2.2' 'pyte==0.8.2' 'wcwidth==0.8.4'
-      - name: Verify CPU, peak memory, terminal restoration and child cleanup for 15 minutes
-        run: python scripts/measure-tui-unix.py target/release/sd300 --output terminal.json --enforce-gates --seconds 900 --revision 39e7ac7ba1134fc5790ee13b268587fce5efb8ab
-      - uses: actions/upload-artifact@v6
-        if: always()
-        with:
-          name: terminal-${{ matrix.runner }}
-          path: terminal.json
+          xcrun swiftc -O scripts/native-axis.swift -o "$RUNNER_TEMP/axis"
+          "$RUNNER_TEMP/axis"
