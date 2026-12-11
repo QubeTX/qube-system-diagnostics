@@ -1,57 +1,37 @@
-name: Check visible thermal chart series in the native Mac app
+name: Verify sustained terminal resources with the complete sensor inventory
 on:
   push:
     branches: [codex/sd300-420-linux-navigation-profile]
 permissions:
-  actions: read
   contents: read
 jobs:
-  legend:
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 8
+  terminal:
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 36
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: macos-15-intel
-            target: macos-x86_64
-            arch: x86_64
-          - os: macos-15
-            target: macos-arm64
-            arch: arm64
+        runner: [macos-15-intel, macos-15]
+    env:
+      RUSTFLAGS: "-D warnings"
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@v6
-        with:
-          run-id: 48883075364
-          github-token: ${{ github.token }}
-          name: sd300-native-gui-${{ matrix.target }}
-          path: old
+          ref: 39e7ac7ba1134fc5790ee13b268587fce5efb8ab
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
-      - run: python -m pip install --disable-pip-version-check 'psutil==7.2.2'
-      - name: Compile the native interface and check chart labels and keyboard focus
-        shell: bash
+      - name: Build the shipping terminal for this Mac
         run: |
           set -euo pipefail
-          git apply scripts/check-chart-legend.patch
-          mkdir check
-          src="old/target/native-gui-stage/${{ matrix.target }}/app/zig-out/bin"
-          cp "$src/sd300" "$src/libsd300_engine.dylib" check/
-          chmod +x check/sd300
-          xcrun tapi stubify -o check/engine.tbd check/libsd300_engine.dylib
-          xcrun clang -mmacosx-version-min=11.0 -O2 -c gui/src/platform/lifecycle_unix.c -o check/lifecycle.o
-          echo 'let buildVersion = "4.2.0"' > check/BuildVersion.swift
-          xcrun swiftc -swift-version 5 -D QUALIFICATION -target ${{ matrix.arch }}-apple-macosx11.0 -O -whole-module-optimization -import-objc-header gui-macos/Engine.h gui-macos/*.swift check/BuildVersion.swift check/lifecycle.o check/engine.tbd -Xlinker -rpath -Xlinker @executable_path -o check/sd300-gui
-          export SD300_THERMAL_PREVIEW="$PWD/check/thermal.png"
-          python3 scripts/qualify-gui-interaction.py check/sd300-gui --output check/interaction.json --revision "$GITHUB_SHA"
+          rustup toolchain install 1.95 --profile minimal
+          cargo +1.95 build --release --locked
+          python -m pip install --disable-pip-version-check 'psutil==7.2.2' 'pyte==0.8.2' 'wcwidth==0.8.4'
+      - name: Verify CPU, peak memory, terminal restoration and child cleanup for 15 minutes
+        run: python scripts/measure-tui-unix.py target/release/sd300 --output terminal.json --enforce-gates --seconds 900 --revision 39e7ac7ba1134fc5790ee13b268587fce5efb8ab
       - uses: actions/upload-artifact@v6
         if: always()
         with:
-          name: measured-chart-${{ matrix.target }}
-          path: |
-            check/interaction.json
-            check/thermal.png
+          name: terminal-${{ matrix.runner }}
+          path: terminal.json
