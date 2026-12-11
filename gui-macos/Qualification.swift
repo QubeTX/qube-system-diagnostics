@@ -493,6 +493,17 @@
             disclosure.frame.minY >= grid.frame.maxY
           else { throw MonitorError("Temperature summaries were clipped or overlapped the reading list.") }
         }
+        let hasCPUHistory = model.page.chart.contains { $0.value != nil }
+        let hasGPUHistory = model.page.secondaryChart.contains { $0.value != nil }
+        if hasCPUHistory || hasGPUHistory {
+          guard let heading: NSTextField = view("history-heading", in: window.contentView),
+            !heading.isHiddenOrHasHiddenAncestor,
+            heading.stringValue.contains("● CPU") == hasCPUHistory,
+            heading.stringValue.contains("● GPU") == hasGPUHistory,
+            let cell = heading.cell,
+            ceil(heading.attributedStringValue.size().width) <= cell.drawingRect(forBounds: heading.bounds).width
+          else { throw MonitorError("The visible thermal chart legend clipped or omitted a series name.") }
+        }
         if let path = ProcessInfo.processInfo.environment["SD300_THERMAL_PREVIEW"] {
           let capture = Process()
           capture.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")

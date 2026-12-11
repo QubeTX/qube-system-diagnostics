@@ -4,6 +4,8 @@ All notable changes to SD-300 will be documented in this file.
 
 ## 4.2.0 (unreleased)
 
+- Lay out the Mac Thermals chart title and its available CPU and GPU series names in one full-width AppKit label. Check the rendered label's available width during native interaction qualification.
+
 - On Mac18,1, read valid HID temperature events by IOKit service identity. Distinct battery and PMU channels can share a product label. Preserve the provider identity in both frontends and retain the existing fallback when HID cannot return readings.
 
 - On Unix, notify an active collector to cancel and reap its helper process group before forcing the collector to exit. Cover cancellation with a real collector running a controlled ping command. Install the Linux shell-discovery test dependency from Ubuntu when it is missing.

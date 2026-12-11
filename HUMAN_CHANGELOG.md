@@ -6,6 +6,8 @@ The newest section describes the monitoring update and the evidence behind it.
 
 ## A native Mac monitor
 
+- The Mac temperature chart shows the full names beside the colors for CPU and GPU when their readings are available.
+
 - The Mac monitor now shows each readable battery and power-management temperature even when several sensors have the same name.
 
 - Closing the terminal or app during a diagnostic check now stops its helper on Mac and Linux. Behind the scenes, the Linux installer tests can set up their shell without relying on unrelated download servers.

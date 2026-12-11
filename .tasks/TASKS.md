@@ -12,9 +12,9 @@
 ## To-Do
 
 ## Active
-- [ ] **Restore original CPU and memory budgets after v4** - M6 TUI 1.694% CPU and 63.27 MiB RSS on 053fa8b. Thermals GUI 1.281% CPU and 148.52 MiB RSS. M6 hidden GUI passed at 0.156% and 103.91 MiB. GNU x86-64 Thermals passed at 141.45 MiB. Resolve hosted Intel TUI at 2.426% (owner codex) #r17
+- [ ] **Restore original CPU and memory budgets after v4** - M6 TUI passed with all 95 temperatures at 1.838% CPU and 50.97 MiB RSS on 39e7ac7. Thermals GUI 1.281% CPU and 148.52 MiB RSS. M6 hidden GUI passed at 0.156% and 103.91 MiB. GNU x86-64 Thermals passed at 141.45 MiB. Resolve hosted Intel TUI at 2.426% (owner codex) #r17
 - [ ] **Qualify Apple Silicon and ship the native macOS interface** - native AppKit interface and 95 sourced M6 temperature channels validated; qualify Mac resources, navigation, universal package and six-target gates (owner codex) #mac
-- [ ] **Restore original frame and input targets after v4** - Windows, GNU ARM64 and musl passed on 053fa8b. Resolve hosted Mac and GNU x86-64 navigation overruns (owner codex) #r16
+- [ ] **Restore original frame and input targets after v4** - Windows, GNU ARM64 and musl passed on 053fa8b. M6 compact passed. Resolve wide Technician, hosted Mac and GNU x86-64 navigation overruns (owner codex) #r16
 - [ ] **Replace SD-300 app/tray identity and fix Windows icon delivery** - PUBLIC in v3.1.3 with selected artwork, embedded Win32 identity, cross-platform packages, and update/uninstall proof; only the operator-visible Windows taskbar/Alt+Tab/tray appearance check remains (ms #v3n) (owner codex) #n7k
   - [x] Reconstruct the current artwork and Windows icon-delivery failure
     > Confirmed the managed updater installed icon.png; the executable resource and IMAGE_ICON runtime paths are the failures.

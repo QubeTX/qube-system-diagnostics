@@ -14,6 +14,8 @@ The documented physical checklist passes on at least one real Mac.
 
 ## Verification
 
+- 2026-12-11 — The M6 app displayed both CPU and GPU series names, including every letter of the purple GPU label. Native label bounds, isolated exports and clean closure passed in the physical interaction check. Run 48889409249 verified closure and exports on both hosted Mac architectures. Navigation still exceeds the frame limit.
+
 - 2026-12-11 — The M6 exposed 47 valid HID readings under 38 product names. The fixed worker returned all 47 identities in 20 consecutive captures and 95 total temperature channels plus one fan. Both TUI audience modes retained the distinct rows.
 
 - 2026-12-11 — Quitting during an in-flight diagnostic helper now restores the physical M6 terminal and reaps the helper. The original release executable left that helper running with parent PID 1. Both the isolated end-to-end check and the worker regression passed after the fix.
@@ -65,6 +67,8 @@ The documented physical checklist passes on at least one real Mac.
 The Mac18,1 thermal worker keeps all live same-name HID channels. The M6 passed the prior sustained resource tests and the separate managed install lifecycle. Universal notarization, physical Windows display verification, target timings and publication remain open.
 
 ## Activity
+
+- 2026-12-11 — Fixed the clipped thermal legend seen in the M6 screenshot. Built and self-tested the production and qualification ARM64 apps. Check the new app in the sustained visible and hidden profiles.
 
 - 2026-12-11 — On 053fa8b the M6 installer passed fresh install, engine repair, checksum rollback, upgrade from public 4.1.0, GUI self-test and 36 terminal interactions. Both universal app slices matched CI 48883075364. The hardware scan then identified nine missing same-name HID channels. Compare each live service by registry ID and keep the model-specific provider gated to Mac18,1.
 
