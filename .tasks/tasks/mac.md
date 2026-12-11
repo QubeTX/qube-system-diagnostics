@@ -14,6 +14,8 @@ The documented physical checklist passes on at least one real Mac.
 
 ## Verification
 
+- 2026-12-11 — In Windows run 48877675718 the original restricted PowerShell fixture passed with both output methods at its original deadline. Run 48876178804 had timed out in this fixture on the GUI runner while the Windows Rust job passed. A later failure will identify the shell and output method.
+
 - 2026-12-11 — The 4c9b480 candidate passed fresh managed install, missing-engine repair, damaged-checksum rollback, upgrade from published 4.1.0, independent GUI self-test, 36 terminal section/mode/size combinations and composite uninstall in a fresh M6 home. Both GUI architecture slices and engines matched CI 48871712868. The private test used an ad hoc universal app. The real home still runs public 4.1.0.
 
 - 2026-12-11 — The full half-hour M6 hidden run on 314f056 passed at 0.156% CPU and 103.91 MiB peak summed RSS. Window visibility and clean shutdown passed.

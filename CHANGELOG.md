@@ -4,6 +4,8 @@ All notable changes to SD-300 will be documented in this file.
 
 ## 4.2.0 (unreleased)
 
+- Report the PowerShell executable and output capture method when the Windows command-runner qualification fixture fails.
+
 - On older GTK X11 desktops using the default Cairo renderer, select indirect GLX to avoid loading a client-side OpenGL driver merely to open the display. Honor explicit renderer and graphics-driver settings.
 
 - On x86-64, quantize software-rendered color channels and light-table indexes using a widened half-step and integer conversion. Boundary tests cover every byte and lookup index.
