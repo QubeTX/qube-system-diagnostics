@@ -4,6 +4,8 @@ All notable changes to SD-300 will be documented in this file.
 
 ## 4.2.0 (unreleased)
 
+- On older GTK X11 desktops using the default Cairo renderer, select indirect GLX to avoid loading a client-side OpenGL driver merely to open the display. Honor explicit renderer and graphics-driver settings.
+
 - On x86-64, quantize software-rendered color channels and light-table indexes using a widened half-step and integer conversion. Boundary tests cover every byte and lookup index.
 
 - On macOS, read the NVMe SMART health log from whole physical drives using the read-only IOKit interface. The collector reports the composite temperature and its source in the terminal, native app and diagnostic export. Unknown storage stacks, unsupported devices and denied reads use the existing diskutil inventory and health provider.
