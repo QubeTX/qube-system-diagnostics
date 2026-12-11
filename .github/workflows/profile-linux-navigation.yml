@@ -1,64 +1,76 @@
-name: Verify compact native button labels on both Mac architectures
+name: Qualify 4.2.0 terminal resources on six native targets
 on:
   push:
     branches: [codex/sd300-420-linux-navigation-profile]
 permissions:
-  actions: read
   contents: read
 jobs:
-  dark:
-    runs-on: ${{ matrix.os }}
+  terminal:
     strategy:
       fail-fast: false
       matrix:
         include:
-          - {os: macos-15, arch: arm64}
-          - {os: macos-15-intel, arch: x86_64}
-    timeout-minutes: 15
+          - {os: macos-15, target: macos-arm64}
+          - {os: macos-15-intel, target: macos-x86_64}
+          - {os: windows-2025, target: windows-x86_64}
+          - {os: ubuntu-24.04, target: linux-gnu-x86_64}
+          - {os: ubuntu-24.04-arm, target: linux-gnu-arm64}
+          - {os: ubuntu-24.04, target: linux-musl-x86_64}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 48
+    env:
+      RUSTFLAGS: "-D warnings"
+      CANDIDATE: 0bed2359061699d1311247af0c59cfcf4c844134
+    defaults:
+      run: {shell: bash}
     steps:
       - uses: actions/checkout@v6
-        with: {ref: ca43c868c5717e7f63effad7fd5524629443b837, persist-credentials: false}
-      - uses: actions/checkout@v6
-        with: {path: comparison, persist-credentials: false}
+        with: {ref: 0bed2359061699d1311247af0c59cfcf4c844134, persist-credentials: false}
       - uses: actions/setup-python@v6
         with: {python-version: '3.12'}
-      - uses: actions/download-artifact@v6
-        with:
-          run-id: 48890631704
-          github-token: ${{ github.token }}
-          name: sd300-native-gui-macos-${{ matrix.arch }}
-          path: payload
-      - name: Exercise the regular dashboard with a dark test window
+      - name: Build and verify the native release CLI
         run: |
           set -euo pipefail
-          git apply comparison/.github/diagnostics/native-control-frames.patch
-          python -m pip install --disable-pip-version-check 'psutil==7.2.2'
+          test "$(git rev-parse HEAD)" = "$CANDIDATE"
+          rustup toolchain install 1.95 --profile minimal
+          if [[ '${{ matrix.target }}' == linux-musl-x86_64 ]]; then
+            sudo apt-get update -qq
+            sudo apt-get install -y musl-tools
+            rustup +1.95 target add x86_64-unknown-linux-musl
+            cargo +1.95 build --locked --release --target x86_64-unknown-linux-musl --bin sd300
+          else
+            cargo +1.95 build --locked --release --bin sd300
+          fi
+          python -m pip install --disable-pip-version-check 'psutil==7.2.2' "pywinpty==3.0.5; sys_platform == 'win32'"
+      - name: Measure the complete native process family for 15 minutes
+        run: |
+          set -euo pipefail
+          if [[ '${{ matrix.target }}' == linux-musl-x86_64 ]]; then
+            docker run --rm -e CANDIDATE -v "$PWD:/work" -w /work alpine:3.20 sh -ceu '
+              apk add --no-cache python3 py3-pip gcc musl-dev linux-headers python3-dev
+              python3 -m venv /tmp/measure
+              /tmp/measure/bin/python -m pip install --disable-pip-version-check psutil==7.2.2
+              /tmp/measure/bin/python scripts/measure-tui-unix.py target/x86_64-unknown-linux-musl/release/sd300 --seconds 900 --output terminal.json --revision "$CANDIDATE"'
+          elif [[ "$RUNNER_OS" == Windows ]]; then
+            python scripts/measure-tui-windows.py target/release/sd300.exe --seconds 900 --output terminal.json --revision "$CANDIDATE"
+          else
+            python scripts/measure-tui-unix.py target/release/sd300 --seconds 900 --output terminal.json --revision "$CANDIDATE"
+          fi
           python - <<'PY'
+          import sys,json,platform
           from pathlib import Path
-          p=Path('gui-macos/Qualification.swift')
-          s=p.read_text()
-          key='        try checkThermalInventory()'
-          assert s.count(key)==1
-          p.write_text(s.replace(key,'''        NSApp.appearance = NSAppearance(named: .darkAqua)
-                  guard window.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua else {
-                    throw MonitorError("The window did not adopt dark appearance.")
-                  }
-          '''+key))
+          sys.path.insert(0,'scripts')
+          from resource_policy import resource_verdict
+          d=json.loads(Path('terminal.json').read_text())
+          verdict=resource_verdict(d,'4.2.0',frontend='tui',windows=sys.platform=='win32',darwin=sys.platform=='darwin',seconds=900)
+          Path('verdict.json').write_text(json.dumps(verdict,indent=2))
+          print(verdict)
+          sys.exit(0 if verdict['passed'] else 1)
           PY
-          mkdir check
-          src=payload/target/native-gui-stage/macos-${{ matrix.arch }}/app/zig-out/bin
-          cp "$src/sd300" "$src/libsd300_engine.dylib" check/
-          chmod +x check/sd300
-          xcrun tapi stubify -o check/engine.tbd check/libsd300_engine.dylib
-          xcrun clang -mmacosx-version-min=11.0 -O2 -c gui/src/platform/lifecycle_unix.c -o check/lifecycle.o
-          echo 'let buildVersion = "4.2.0"' > check/BuildVersion.swift
-          xcrun swiftc -swift-version 5 -D QUALIFICATION -target ${{ matrix.arch }}-apple-macosx11.0 -O -whole-module-optimization -import-objc-header gui-macos/Engine.h gui-macos/*.swift check/BuildVersion.swift check/lifecycle.o check/engine.tbd -Xlinker -rpath -Xlinker @executable_path -o check/sd300-gui
-          export SD300_THERMAL_PREVIEW="$PWD/check/thermals-dark.png"
-          python scripts/qualify-gui-interaction.py check/sd300-gui --output check/dark.json --revision "ca43c868c5717e7f63effad7fd5524629443b837-dark-test"
       - uses: actions/upload-artifact@v6
         if: always()
         with:
-          name: complete-header-${{ matrix.arch }}
+          name: terminal-${{ matrix.target }}
           path: |
-            check/dark.json
-            check/thermals-dark.png
+            terminal.json
+            verdict.json
