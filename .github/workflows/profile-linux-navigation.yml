@@ -38,6 +38,13 @@ jobs:
           rustup default 1.95
           python -m pip install 'psutil==7.2.2'
           cargo build --release --locked --bin sd300
+      - name: Build the Linux GUI with its release fonts
+        env:
+          SD300_MAKIRA_FONT_BROTLI_BASE64_PART_1: ${{ secrets.SD300_MAKIRA_FONT_BROTLI_BASE64_PART_1 }}
+          SD300_MAKIRA_FONT_BROTLI_BASE64_PART_2: ${{ secrets.SD300_MAKIRA_FONT_BROTLI_BASE64_PART_2 }}
+          SD300_GAIL_ROCK_FONT_BROTLI_BASE64: ${{ secrets.SD300_GAIL_ROCK_FONT_BROTLI_BASE64 }}
+        run: |
+          set -euo pipefail
           bash scripts/build-native-gui.sh linux-gnu-x86_64
           cp target/release/sd300 target/native-gui-stage/linux-gnu-x86_64/app/zig-out/bin/sd300
       - name: Measure fifteen minutes of live Thermals monitoring
