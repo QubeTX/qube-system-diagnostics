@@ -4,6 +4,9 @@ All notable changes to SD-300 will be documented in this file.
 
 ## 4.2.0 (unreleased)
 
+- Read the three Mac hardware identity properties from the platform root without serializing its descendants. Keep all memory and module readings accessible in Memory details and use the reported module locator.
+- On Linux, convert only the updated area of a retained GTK surface. Convert the full frame on resize or invalid bounds and preserve Cairo premultiplication for every alpha value.
+
 - Enumerate Mac audio device names through CoreAudio and single Bluetooth controllers through IOKit. Fall back to structured System Profiler output when a native query cannot provide a complete inventory. Preserve unknown device health for presence-only observations.
 - Show one total utilization card on the Mac CPU page. Validate each thermal source independently before presenting its values so a failed or stale provider does not replace a current reading.
 

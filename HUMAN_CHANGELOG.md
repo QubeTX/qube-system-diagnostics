@@ -6,6 +6,9 @@ The newest section describes the monitoring update and the evidence behind it.
 
 ## A native Mac monitor
 
+- Memory on the Mac shows the amount used and available, and swap use when configured. Open Memory details for individual readings. The hardware scan uses less memory.
+- The Linux window can update just the area that changed while preserving its colors and controls.
+
 - The Mac reads its sound devices and Bluetooth controller directly when possible. This lowers the memory used during a device scan.
 - The CPU page shows its overall reading once. Thermals keeps displaying the sensors it can still read when another source loses contact.
 

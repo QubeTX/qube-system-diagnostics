@@ -232,6 +232,17 @@
       }
       settings.close()
       window.makeKeyAndOrderFront(nil)
+      _ = try await select(.memory, keyboard: true)
+      guard let memoryDetails: NSButton = view("reading-disclosure", in: window.contentView),
+        !memoryDetails.isHiddenOrHasHiddenAncestor,
+        model.page.metrics.contains(where: { $0.label == "Memory in use" })
+      else { throw MonitorError("The memory summary and its disclosure must be accessible.") }
+      memoryDetails.performClick(nil)
+      try await until("Memory details did not expose the captured readings.") {
+        guard let table: NSTableView = self.view("readings", in: self.window.contentView) else { return false }
+        return !table.isHiddenOrHasHiddenAncestor && table.numberOfRows == self.model.page.rows.count
+          && self.model.page.rows.contains(where: { $0.id == "swap_total_bytes" })
+      }
       _ = try await select(.cpu, keyboard: true)
       guard model.page.metrics.filter({ $0.fraction != nil }).count == 1 else {
         throw MonitorError("Expected one live total CPU utilization reading.")

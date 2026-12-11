@@ -388,6 +388,7 @@ final class Dashboard: NSViewController, NSSearchFieldDelegate, NSMenuDelegate, 
     switch model.section {
     case .thermals: title = "Sensor readings"
     case .cpu: title = "Processor readings"
+    case .memory: title = "Memory details"
     default: title = "System details"
     }
     disclosure.title = title + (model.section == .thermals && count > 0 ? " (\(count))" : "")

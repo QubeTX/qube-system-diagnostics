@@ -13,7 +13,7 @@ enum Section: Int, CaseIterable, Identifiable {
       "list.bullet", "thermometer", "externaldrive.connected.to.line.below",
     ][rawValue]
   }
-  var hasSummary: Bool { self == .overview || self == .cpu || self == .thermals }
+  var hasSummary: Bool { self == .overview || self == .cpu || self == .memory || self == .thermals }
   var topics: [Int] {
     switch self {
     case .overview: return [0, 1, 3, 7, 8]
@@ -152,7 +152,8 @@ struct PageBuilder {
     }
     if section == .overview || section == .memory, let used = used, let total = total, total > 0 {
       page.metrics.append(
-        metric("Memory", byteCount(used), "of " + byteCount(total), .memory, used / total))
+        metric(section == .memory ? "Memory in use" : "Memory", byteCount(used),
+               "of " + byteCount(total), .memory, used / total))
     }
     if section == .overview || section == .gpu, let adapter = adapter,
       let load = adapter.number("utilization_percent")
@@ -163,9 +164,6 @@ struct PageBuilder {
     if section == .overview, let hot = thermal.number("cpu_temp") {
       page.metrics.append(
         metric("Temperature", temperature(hot), "Warmest CPU zone", .thermals, nil, "CPU"))
-    }
-    if section == .memory, let available = memory.number("available_bytes") {
-      page.metrics.append(metric("Available", byteCount(available), "Memory", .memory))
     }
     if section == .network, live(1) {
       for (key, label, icon) in [
@@ -243,7 +241,16 @@ struct PageBuilder {
           ["frequency": frequency], 1, load)
       }
     case .memory:
-      page.summary = "\(byteCount(used)) used of \(byteCount(total))"
+      if live(1) {
+        if let available = memory.number("available_bytes") {
+          page.metrics.append(metric("Available", byteCount(available), "", .memory))
+        }
+        if let swap = memory.number("swap_used_bytes"), let capacity = memory.number("swap_total_bytes"),
+          capacity > 0 {
+          page.metrics.append(metric("Swap in use", byteCount(swap), "of " + byteCount(capacity),
+                                     .memory, swap / capacity, symbol: "internaldrive"))
+        }
+      }
       for (key, name) in [
         ("used_bytes", "Used"), ("available_bytes", "Available"), ("total_bytes", "Total memory"),
         ("swap_used_bytes", "Swap in use"), ("swap_total_bytes", "Total swap"),
@@ -252,7 +259,7 @@ struct PageBuilder {
       }
       for (i, m) in inventory.objects("memory_modules").enumerated() {
         row(
-          "module:\(i)", m.text("bank_label") ?? "Memory module",
+          "module:\(i)", m.text("locator") ?? "Memory module",
           byteCount(m.number("capacity_bytes")), m, 0)
       }
       let status = inventory.object("memory_module_status")

@@ -14,6 +14,8 @@ The documented physical checklist passes on at least one real Mac.
 
 ## Verification
 
+- 2026-12-11 — The physical memory summary opens its native detail table and preserves the swap and module readings. The two redacted exports and shutdown pass. A before/after static collection on the M6 produced identical system, memory, display and network payloads.
+
 - 2026-12-11 — Native and reference inventory names match on the M6 for two audio endpoints, one Bluetooth controller, seventeen HID devices and eight network ports. The native host regression test, both Rust suites, Clippy and the ARM64 GUI self-test pass.
 
 - 2026-12-11 — Physical M6 hidden mode passes its complete half-hour run. The candidate using per-provider framework loading independently enumerates one active display, one GPU and 86 valid temperature channels, and reads nominal thermal pressure and a stopped fan.
@@ -32,9 +34,11 @@ The documented physical checklist passes on at least one real Mac.
 
 ## Status
 
-The M6 validates the grouped thermal dashboard, compact controls, and native audio, Bluetooth and HID inventory. Physical installation from the published candidate and the remaining performance gates are still open.
+The M6 exposes grouped CPU, memory and thermal summaries, live fan speed, all validated channels and compact input. Publication and managed installation are pending performance qualification.
 
 ## Activity
+
+- 2026-12-11 — The platform root query returns the same three identity properties in 2,899 bytes instead of approximately 2.1 MB. The isolated scan peak fell from 18.48 to 7.66 MiB. Repeat the full Thermals run.
 
 - 2026-12-11 — The actual device scan now uses CoreAudio and IOKit with structured fallbacks. The CPU page presents a single total reading. Fixtures distinguish unavailable drive temperatures, stale thermal samples and a measured zero-speed fan. Physical AppKit interaction verified both redacted exports.
 

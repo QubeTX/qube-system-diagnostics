@@ -12,7 +12,7 @@
 ## To-Do
 
 ## Active
-- [ ] **Restore original CPU and memory budgets after v4** - M6 foreground 1.36% CPU and 155.89 MiB peak RSS over 15 minutes on 4de0e8e; native inventory passed a two-minute foreground repeat at 146.66 MiB; verify the sustained peak (owner codex) #r17
+- [ ] **Restore original CPU and memory budgets after v4** - M6 foreground 1.56% CPU and 154.69 MiB peak RSS over 15 minutes on 31c7ba8; repeat after reducing the isolated static scan peak by 10.82 MiB (owner codex) #r17
 - [ ] **Qualify Apple Silicon and ship the native macOS interface** - physical M6 baseline, Mac-only SwiftUI/AppKit interface, sensors, universal package and six-target gates (owner codex) #mac
 - [ ] **Restore original frame and input targets after v4** - qualify 4.2.0 native AppKit and byte-equivalent Windows/Linux drawing against original limits; owner Codex #r16
 - [ ] **Replace SD-300 app/tray identity and fix Windows icon delivery** - PUBLIC in v3.1.3 with selected artwork, embedded Win32 identity, cross-platform packages, and update/uninstall proof; only the operator-visible Windows taskbar/Alt+Tab/tray appearance check remains (ms #v3n) (owner codex) #n7k

@@ -92,7 +92,7 @@ index 248fb21..bf16c88 100644
          .menus = options.menus,
          .shortcuts = shortcuts,
 diff --git a/src/platform/linux/gtk_host.c b/src/platform/linux/gtk_host.c
-index 06fcb48..767ae24 100644
+index 06fcb48694316f2dde4ceda9df3252615b22d4ba..92da6ecab63d5a6b90defd427746b9e9209116cb 100644
 --- a/src/platform/linux/gtk_host.c
 +++ b/src/platform/linux/gtk_host.c
 @@ -2412,11 +2412,13 @@ static gboolean native_sdk_frame_tick(gpointer data) {
@@ -124,7 +124,93 @@ index 06fcb48..767ae24 100644
  }
  
  static void on_resize(GtkWidget *widget, GParamSpec *pspec, gpointer data) {
-@@ -5515,6 +5523,7 @@ static char *native_sdk_bytes_to_string(const char *bytes, size_t len) {
+@@ -3657,25 +3665,49 @@ int native_sdk_gtk_request_gpu_surface_frame(native_sdk_gtk_host_t *host, uint64
+     return 1;
+ }
+ 
++/* Cairo consumes native-endian premultiplied ARGB words. Opaque pixels
++ * are common in a desktop window and need only a channel reorder. */
++static void native_sdk_cairo_copy_pixels(uint32_t *dst, const uint8_t *src, size_t count) {
++    for (size_t i = 0; i < count; i++, src += 4) {
++        uint32_t r = src[0], g = src[1], b = src[2], a = src[3];
++        if (a != 255) {
++            r = (r * a + 127) / 255;
++            g = (g * a + 127) / 255;
++            b = (b * a + 127) / 255;
++        }
++        dst[i] = (a << 24) | (r << 16) | (g << 8) | b;
++    }
++}
++
++typedef struct { size_t left, top, right, bottom; } native_sdk_pixel_bounds_t;
++
++static native_sdk_pixel_bounds_t native_sdk_cairo_copy_bounds(size_t width, size_t height,
++        int retained, int dirty, double scale, double x, double y, double w, double h) {
++    native_sdk_pixel_bounds_t full = {0, 0, width, height};
++    if (!retained || !dirty || !isfinite(scale) || scale <= 0 ||
++        !isfinite(x) || !isfinite(y) || !isfinite(w) || !isfinite(h) || w <= 0 || h <= 0) return full;
++    const double left = fmax(0, floor(x * scale)), top = fmax(0, floor(y * scale));
++    const double right = fmin((double)width, ceil((x + w) * scale));
++    const double bottom = fmin((double)height, ceil((y + h) * scale));
++    if (right <= left || bottom <= top) return full;
++    return (native_sdk_pixel_bounds_t){(size_t)left, (size_t)top, (size_t)right, (size_t)bottom};
++}
++
+ int native_sdk_gtk_present_gpu_surface_pixels(native_sdk_gtk_host_t *host, uint64_t window_id, const char *label, size_t label_len, size_t width, size_t height, double scale, int has_dirty_rect, double dirty_x, double dirty_y, double dirty_width, double dirty_height, const uint8_t *rgba8, size_t rgba8_len) {
+-    (void)scale;
+-    (void)has_dirty_rect;
+-    (void)dirty_x;
+-    (void)dirty_y;
+-    (void)dirty_width;
+-    (void)dirty_height;
+     native_sdk_gtk_window_t *win = native_sdk_find_window(host, window_id);
+     char *label_copy = label_len > 0 ? native_sdk_strndup(label, label_len) : NULL;
+     native_sdk_gtk_native_view_t *view = native_sdk_find_native_view(win, label_copy);
+     free(label_copy);
+     if (!view || view->kind != NATIVE_SDK_GTK_VIEW_GPU_SURFACE || !view->widget) return 0;
+     if (!rgba8 || width == 0 || height == 0) return 0;
+-    if (width > INT_MAX || height > INT_MAX) return 0;
++    if (width > INT_MAX || height > INT_MAX || width > SIZE_MAX / 4 / height) return 0;
+     if (rgba8_len != width * height * 4) return 0;
+ 
+     const int stride = cairo_format_stride_for_width(CAIRO_FORMAT_ARGB32, (int)width);
+-    if (stride <= 0) return 0;
+-    if (view->gpu_buf_width != (int)width || view->gpu_buf_height != (int)height || view->gpu_buf_stride != stride || !view->gpu_argb) {
++    if (stride <= 0 || (size_t)stride > SIZE_MAX / height) return 0;
++    const int retained = view->gpu_argb && view->gpu_buf_width == (int)width &&
++        view->gpu_buf_height == (int)height && view->gpu_buf_stride == stride;
++    if (!retained) {
+         unsigned char *buffer = malloc((size_t)stride * height);
+         if (!buffer) return 0;
+         free(view->gpu_argb);
+@@ -3685,20 +3717,12 @@ int native_sdk_gtk_present_gpu_surface_pixels(native_sdk_gtk_host_t *host, uint6
+         view->gpu_buf_stride = stride;
+     }
+ 
+-    /* Straight RGBA8 -> premultiplied native-endian ARGB32 for cairo. */
+-    for (size_t row = 0; row < height; row++) {
+-        const uint8_t *src = rgba8 + row * width * 4;
+-        uint32_t *dst = (uint32_t *)(view->gpu_argb + (size_t)row * (size_t)stride);
+-        for (size_t col = 0; col < width; col++) {
+-            const uint32_t r = src[col * 4 + 0];
+-            const uint32_t g = src[col * 4 + 1];
+-            const uint32_t b = src[col * 4 + 2];
+-            const uint32_t a = src[col * 4 + 3];
+-            const uint32_t pr = (r * a + 127) / 255;
+-            const uint32_t pg = (g * a + 127) / 255;
+-            const uint32_t pb = (b * a + 127) / 255;
+-            dst[col] = (a << 24) | (pr << 16) | (pg << 8) | pb;
+-        }
++    const native_sdk_pixel_bounds_t bounds = native_sdk_cairo_copy_bounds(width, height, retained,
++        has_dirty_rect, scale, dirty_x, dirty_y, dirty_width, dirty_height);
++    for (size_t row = bounds.top; row < bounds.bottom; row++) {
++        const uint8_t *src = rgba8 + (row * width + bounds.left) * 4;
++        uint32_t *dst = (uint32_t *)(view->gpu_argb + row * (size_t)stride) + bounds.left;
++        native_sdk_cairo_copy_pixels(dst, src, bounds.right - bounds.left);
+     }
+ 
+     const size_t sample_index = ((height / 2) * width + width / 2) * 4;
+@@ -5515,6 +5539,7 @@ static char *native_sdk_bytes_to_string(const char *bytes, size_t len) {
      return bytes && len > 0 ? native_sdk_strndup(bytes, len) : NULL;
  }
  
@@ -132,7 +218,7 @@ index 06fcb48..767ae24 100644
  static void native_sdk_open_dialog_done(GObject *source, GAsyncResult *result, gpointer data) {
      native_sdk_file_dialog_state_t *state = data;
      GError *error = NULL;
-@@ -5626,12 +5635,141 @@ size_t native_sdk_gtk_show_save_dialog(native_sdk_gtk_host_t *host, const native
+@@ -5626,12 +5651,141 @@ size_t native_sdk_gtk_show_save_dialog(native_sdk_gtk_host_t *host, const native
      g_object_unref(dialog);
      return written;
  }
@@ -274,7 +360,7 @@ index 06fcb48..767ae24 100644
  static void native_sdk_alert_done(GObject *source, GAsyncResult *result, gpointer data) {
      native_sdk_alert_state_t *state = data;
      GError *error = NULL;
-@@ -5674,3 +5812,52 @@ int native_sdk_gtk_show_message_dialog(native_sdk_gtk_host_t *host, const native
+@@ -5674,3 +5828,52 @@ int native_sdk_gtk_show_message_dialog(native_sdk_gtk_host_t *host, const native
      if (state.response == 1) return 1;
      return 2;
  }

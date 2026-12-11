@@ -688,7 +688,9 @@ pub fn hardware(data: &mut SystemInfoData) {
     data.cpu_groups = cpu_groups();
     match super::macos::command_plist(
         "/usr/sbin/ioreg",
-        &["-a", "-r", "-c", "IOPlatformExpertDevice"],
+        // All three identity fields belong to the root platform service.
+        // Descendants contain unrelated device data and can occupy megabytes.
+        &["-a", "-r", "-c", "IOPlatformExpertDevice", "-d", "1"],
     ) {
         Ok(value) => {
             let row = value
