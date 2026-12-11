@@ -1,19 +1,17 @@
-name: Compare first-window backing allocation in the production Mac interface
+name: Check the native dashboard in macOS dark appearance
 on:
   push:
     branches: [codex/sd300-420-linux-navigation-profile]
 permissions:
-  contents: read
   actions: read
+  contents: read
 jobs:
-  memory:
+  dark:
     runs-on: macos-15
-    timeout-minutes: 18
+    timeout-minutes: 9
     steps:
       - uses: actions/checkout@v6
-        with: {path: trial, persist-credentials: false}
-      - uses: actions/checkout@v6
-        with: {path: product, ref: ff970d933cac90657835bd5d956f84834c8723ee, persist-credentials: false}
+        with: {ref: ff970d933cac90657835bd5d956f84834c8723ee, persist-credentials: false}
       - uses: actions/setup-python@v6
         with: {python-version: '3.12'}
       - uses: actions/download-artifact@v6
@@ -22,33 +20,36 @@ jobs:
           github-token: ${{ github.token }}
           name: sd300-native-gui-macos-arm64
           path: payload
-      - name: Build production interfaces with identical collectors and startup geometry
-        working-directory: product
+      - name: Exercise the regular dashboard with a dark test window
         run: |
           set -euo pipefail
           python -m pip install --disable-pip-version-check 'psutil==7.2.2'
-          for build in normal deferred; do
-            if [[ $build = deferred ]]; then git apply ../trial/scripts/defer-native-window.patch; fi
-            mkdir -p "$build"
-            src="../payload/target/native-gui-stage/macos-arm64/app/zig-out/bin"
-            cp "$src/sd300" "$src/libsd300_engine.dylib" "$build/"
-            chmod +x "$build/sd300"
-            xcrun tapi stubify -o "$build/engine.tbd" "$build/libsd300_engine.dylib"
-            xcrun clang -mmacosx-version-min=11.0 -O2 -c gui/src/platform/lifecycle_unix.c -o "$build/lifecycle.o"
-            echo 'let buildVersion = "4.2.0"' > "$build/BuildVersion.swift"
-            xcrun swiftc -swift-version 5 -target arm64-apple-macosx11.0 -O -whole-module-optimization -import-objc-header gui-macos/Engine.h gui-macos/*.swift "$build/BuildVersion.swift" "$build/lifecycle.o" "$build/engine.tbd" -Xlinker -rpath -Xlinker @executable_path -o "$build/sd300-gui"
-          done
-      - name: Compare peak memory, window geometry, and required collectors in balanced order
-        working-directory: product
-        run: |
-          set -euo pipefail
-          mkdir -p results
-          for trial in normal-1 deferred-1 deferred-2 normal-2; do
-            binary="${trial%-*}/sd300-gui"
-            python scripts/measure-gui-unix.py "$binary" --seconds 95 --section Thermals --revision "$GITHUB_SHA" --output "results/$trial.json"
-          done
+          python - <<'PY'
+          from pathlib import Path
+          p=Path('gui-macos/Qualification.swift')
+          s=p.read_text()
+          key='        try checkThermalInventory()'
+          assert s.count(key)==1
+          p.write_text(s.replace(key,'''        NSApp.appearance = NSAppearance(named: .darkAqua)
+                  guard window.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua else {
+                    throw MonitorError("The window did not adopt dark appearance.")
+                  }
+          '''+key))
+          PY
+          mkdir check
+          src=payload/target/native-gui-stage/macos-arm64/app/zig-out/bin
+          cp "$src/sd300" "$src/libsd300_engine.dylib" check/
+          chmod +x check/sd300
+          xcrun tapi stubify -o check/engine.tbd check/libsd300_engine.dylib
+          xcrun clang -mmacosx-version-min=11.0 -O2 -c gui/src/platform/lifecycle_unix.c -o check/lifecycle.o
+          echo 'let buildVersion = "4.2.0"' > check/BuildVersion.swift
+          xcrun swiftc -swift-version 5 -D QUALIFICATION -target arm64-apple-macosx11.0 -O -whole-module-optimization -import-objc-header gui-macos/Engine.h gui-macos/*.swift check/BuildVersion.swift check/lifecycle.o check/engine.tbd -Xlinker -rpath -Xlinker @executable_path -o check/sd300-gui
+          export SD300_THERMAL_PREVIEW="$PWD/check/thermals-dark.png"
+          python scripts/qualify-gui-interaction.py check/sd300-gui --output check/dark.json --revision "ff970d933cac90657835bd5d956f84834c8723ee-dark-test"
       - uses: actions/upload-artifact@v6
         if: always()
         with:
-          name: deferred-appkit-window
-          path: product/results/*.json
+          name: dark-native-thermal-dashboard
+          path: |
+            check/dark.json
+            check/thermals-dark.png
