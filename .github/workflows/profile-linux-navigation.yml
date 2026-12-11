@@ -1,64 +1,40 @@
-name: Size native Mac controls using their alignment rectangles
+name: Compare native registry property decoding on both Macs
 on:
   push:
     branches: [codex/sd300-420-linux-navigation-profile]
 permissions:
-  actions: read
   contents: read
 jobs:
-  dark:
-    runs-on: macos-15
-    timeout-minutes: 9
+  collectors:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-15-intel]
+    timeout-minutes: 26
     steps:
       - uses: actions/checkout@v6
-        with: {ref: ff970d933cac90657835bd5d956f84834c8723ee, persist-credentials: false}
-      - uses: actions/setup-python@v6
-        with: {python-version: '3.12'}
-      - uses: actions/download-artifact@v6
-        with:
-          run-id: 48890631704
-          github-token: ${{ github.token }}
-          name: sd300-native-gui-macos-arm64
-          path: payload
-      - name: Exercise the regular dashboard with a dark test window
+        with: {path: trial, persist-credentials: false}
+      - uses: actions/checkout@v6
+        with: {path: product, ref: ca43c868c5717e7f63effad7fd5524629443b837, persist-credentials: false}
+      - name: Compare the same captured Core Foundation values and measure the native workers
+        working-directory: product
         run: |
           set -euo pipefail
-          python -m pip install --disable-pip-version-check 'psutil==7.2.2'
-          python - <<'PY'
-          from pathlib import Path
-          d=Path('gui-macos/Dashboard.swift')
-          txt=d.read_text()
-          import json
-          for before,after in json.loads("[[\"    let sizes = controls.map(\\\\.intrinsicContentSize)\",\"    let sizes = controls.map { control in\\n      control.frame(forAlignmentRect: NSRect(origin: .zero, size: control.intrinsicContentSize)).size\\n    }\"],[\"    let fixed = controls.filter\",\"    let sizeForControl: (NSView) -> NSSize = { control in\\n      control.frame(forAlignmentRect: NSRect(origin: .zero, size: control.intrinsicContentSize)).size\\n    }\\n    let fixed = controls.filter\"],[\"$0 + max(0, $1.intrinsicContentSize.width)\",\"$0 + max(0, sizeForControl($1).width)\"],[\"      let size = control.intrinsicContentSize\",\"      let size = sizeForControl(control)\"]]"):
-              assert txt.count(before)==1
-              txt=txt.replace(before,after)
-          txt=txt.replace("    metrics.onSelect =", '    header.identifier = NSUserInterfaceItemIdentifier("diag-header")\n    metrics.onSelect =',1)
-          txt=txt.replace("      if control.frame != frame", "      if let button = control as? NSButton, self.identifier?.rawValue == \"diag-header\" {\n        let natural = button.intrinsicContentSize\n        let converted = button.frame(forAlignmentRect: NSRect(origin: .zero, size: natural))\n        let native = button.cell?.cellSize ?? .zero\n        let rect = button.cell?.titleRect(forBounds: NSRect(origin: .zero, size: frame.size)) ?? .zero\n        let ideal = (button.title as NSString).size(withAttributes: [.font: button.font ?? NSFont.systemFont(ofSize: 13)])\n        print(\"CONTROL\",button.title,NSStringFromRect(frame), \"intrinsic\", NSStringFromSize(natural), \"converted\", NSStringFromRect(converted), \"cell\",NSStringFromSize(native),\"titleRect\",NSStringFromRect(rect),\"text\",NSStringFromSize(ideal))\n      }"+"\n      if control.frame != frame",1)
-          d.write_text(txt)
-          p=Path('gui-macos/Qualification.swift')
-          s=p.read_text()
-          key='        try checkThermalInventory()'
-          assert s.count(key)==1
-          p.write_text(s.replace(key,'''        NSApp.appearance = NSAppearance(named: .darkAqua)
-                  guard window.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua else {
-                    throw MonitorError("The window did not adopt dark appearance.")
-                  }
-          '''+key))
-          PY
-          mkdir check
-          src=payload/target/native-gui-stage/macos-arm64/app/zig-out/bin
-          cp "$src/sd300" "$src/libsd300_engine.dylib" check/
-          chmod +x check/sd300
-          xcrun tapi stubify -o check/engine.tbd check/libsd300_engine.dylib
-          xcrun clang -mmacosx-version-min=11.0 -O2 -c gui/src/platform/lifecycle_unix.c -o check/lifecycle.o
-          echo 'let buildVersion = "4.2.0"' > check/BuildVersion.swift
-          xcrun swiftc -swift-version 5 -D QUALIFICATION -target arm64-apple-macosx11.0 -O -whole-module-optimization -import-objc-header gui-macos/Engine.h gui-macos/*.swift check/BuildVersion.swift check/lifecycle.o check/engine.tbd -Xlinker -rpath -Xlinker @executable_path -o check/sd300-gui
-          export SD300_THERMAL_PREVIEW="$PWD/check/thermals-dark.png"
-          python scripts/qualify-gui-interaction.py check/sd300-gui --output check/dark.json --revision "ff970d933cac90657835bd5d956f84834c8723ee-control-frame-test"
+          rustup toolchain install 1.95 --profile minimal
+          mkdir -p "$RUNNER_TEMP"/{original,binary,equality}
+          for version in original binary equality; do
+            if [[ $version != original ]]; then
+              git restore src/collectors/apple_inventory.rs
+              python3 ../trial/.github/diagnostics/registry-format.py "$version"
+            fi
+            cargo build --release --locked --bin sd300
+            cp target/release/sd300 "$RUNNER_TEMP/$version/"
+          done
+          python3 ../trial/.github/diagnostics/compare-registry.py "$RUNNER_TEMP/equality/sd300"
+          python3 ../trial/.github/diagnostics/compare-registry.py "$RUNNER_TEMP/original/sd300" "$RUNNER_TEMP/binary/sd300" "$RUNNER_TEMP/binary/sd300" "$RUNNER_TEMP/original/sd300"
       - uses: actions/upload-artifact@v6
         if: always()
         with:
-          name: native-control-frames
-          path: |
-            check/dark.json
-            check/thermals-dark.png
+          name: registry-${{ matrix.os }}
+          path: product/registry-trial.json
