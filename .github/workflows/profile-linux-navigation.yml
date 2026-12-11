@@ -1,27 +1,33 @@
-name: Compare native Mac system socket inventory with netstat
+name: Measure the native Intel Mac storage health fallback
 on:
   push:
     branches: [codex/sd300-420-linux-navigation-profile]
 permissions:
   contents: read
 jobs:
-  compare:
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-15, macos-15-intel]
+  storage:
+    runs-on: macos-15-intel
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - name: Compare system-wide counts and owned loopback TCP and UDP sockets
+      - name: Identify whole-media providers and time hardware health queries
         run: |
           set -euo pipefail
-          xcrun clang -Wall -O2 scripts/compare-pcb.c -o pcb-probe
-          python3 scripts/compare-pcb.py | tee socket-counts.txt
-      - uses: actions/upload-artifact@v6
-        with:
-          name: system-socket-counts-${{ matrix.os }}
-          path: socket-counts.txt
+          xcrun clang -O2 scripts/inspect-storage-media.c -framework CoreFoundation -framework IOKit -o "$RUNNER_TEMP/media"
+          "$RUNNER_TEMP/media"
+          python3 - <<'PY'
+          import plistlib, resource, statistics, subprocess
+          def read(*args):
+              r=resource.getrusage(resource.RUSAGE_CHILDREN)
+              data=plistlib.loads(subprocess.check_output(['/usr/sbin/diskutil',*args]))
+              s=resource.getrusage(resource.RUSAGE_CHILDREN)
+              return data, round(1000*((s.ru_utime+s.ru_stime)-(r.ru_utime+r.ru_stime)),2)
+          for _ in range(3):
+              drives,cost=read('list','-plist','physical')
+              print('physical disk list CPU ms',cost)
+              for entry in drives['WholeDisks']:
+                  obj,cost=read('info','-plist',entry)
+                  print('whole-disk info CPU ms',cost,{k:obj.get(k) for k in ('MediaName','DeviceModel','BusProtocol','SolidState','SMARTStatus','VirtualOrPhysical')})
+          PY
