@@ -6,6 +6,8 @@ The newest section describes the monitoring update and the evidence behind it.
 
 ## A native Mac monitor
 
+- Windows and Linux spend less time preparing letters when you switch between lists.
+
 - Windows and Linux reuse letter spacing when drawing lists. Behind the scenes, Mac performance checks can show how much time the app spends working while the display updates.
 
 - Switching between Processes and Drivers reuses the rows already on screen. Selections and spoken labels follow the right reading when the list changes.
