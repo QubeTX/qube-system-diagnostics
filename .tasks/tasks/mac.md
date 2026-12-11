@@ -14,6 +14,8 @@ The documented physical checklist passes on at least one real Mac.
 
 ## Verification
 
+- 2026-12-11 — Quitting during an in-flight diagnostic helper now restores the physical M6 terminal and reaps the helper. The original release executable left that helper running with parent PID 1. Both the isolated end-to-end check and the worker regression passed after the fix.
+
 - 2026-12-11 — In Windows run 48877675718 the original restricted PowerShell fixture passed with both output methods at its original deadline. Run 48876178804 had timed out in this fixture on the GUI runner while the Windows Rust job passed. A later failure will identify the shell and output method.
 
 - 2026-12-11 — The 4c9b480 candidate passed fresh managed install, missing-engine repair, damaged-checksum rollback, upgrade from published 4.1.0, independent GUI self-test, 36 terminal section/mode/size combinations and composite uninstall in a fresh M6 home. Both GUI architecture slices and engines matched CI 48871712868. The private test used an ad hoc universal app. The real home still runs public 4.1.0.
@@ -61,6 +63,8 @@ The documented physical checklist passes on at least one real Mac.
 The M6 passed all three sustained resource workloads. Hosted navigation, the remaining hosted resource checks, physical Windows display verification and publication remain open.
 
 ## Activity
+
+- 2026-12-11 — PR CI 48881901257 passed the hosted Ubuntu Rust suite but the unrelated Microsoft APT feed returned HTTP 403 when installing fish. Limit that setup step to Ubuntu distribution sources and retain the native fresh-shell discovery test.
 
 - 2026-12-11 — The physical M6 terminal passed at 1.629% CPU and 62.58 MiB over 900.20 seconds with wake-driven input, including all four persistent collector roles, restoration and shutdown. All 36 PTY combinations passed. Hosted Intel CPU remains above target in 48877165876.
 

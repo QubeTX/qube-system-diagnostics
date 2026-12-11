@@ -86,8 +86,16 @@ jobs:
         if: runner.os == 'Linux'
         shell: bash
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends fish
+          if ! command -v fish >/dev/null; then
+            # Fish comes from Ubuntu. An unrelated vendor feed can reject
+            # hosted requests even while the distribution packages are healthy.
+            sources=/etc/apt/sources.list.d/ubuntu.sources
+            if [[ ! -f "$sources" ]]; then sources=/etc/apt/sources.list; fi
+            apt_source=(-o "Dir::Etc::sourcelist=$sources" -o Dir::Etc::sourceparts=-)
+            sudo apt-get "${apt_source[@]}" update
+            sudo apt-get "${apt_source[@]}" install -y --no-install-recommends fish
+          fi
+          fish --version
 
       - name: Verify managed shell destinations and fresh-shell command discovery
         if: runner.os != 'Windows'
