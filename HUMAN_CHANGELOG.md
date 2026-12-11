@@ -6,6 +6,8 @@ The newest section describes the monitoring update and the evidence behind it.
 
 ## A native Mac monitor
 
+- The terminal uses less CPU between readings. Live data, keyboard controls and export progress stay responsive.
+
 - The Mac temperature chart shows the full names beside the colors for CPU and GPU when their readings are available.
 
 - The Mac monitor now shows each readable battery and power-management temperature even when several sensors have the same name.

@@ -14,6 +14,8 @@ The documented physical checklist passes on at least one real Mac.
 
 ## Verification
 
+- 2026-12-11 — Exact ff970d9 Windows installers passed all four lifecycle tests in 48892177451. M6 compact Processes focus and all four visits passed. Hidden resources passed. Foreground summed RSS and the return to CPU missed their targets.
+
 - 2026-12-11 — The M6 app displayed both CPU and GPU series names, including every letter of the purple GPU label. Native label bounds, isolated exports and clean closure passed in the physical interaction check. Run 48889409249 verified closure and exports on both hosted Mac architectures. Navigation still exceeds the frame limit.
 
 - 2026-12-11 — The M6 exposed 47 valid HID readings under 38 product names. The fixed worker returned all 47 identities in 20 consecutive captures and 95 total temperature channels plus one fan. Both TUI audience modes retained the distinct rows.
@@ -64,9 +66,11 @@ The documented physical checklist passes on at least one real Mac.
 
 ## Status
 
-The Mac18,1 thermal worker keeps all live same-name HID channels. The M6 passed the prior sustained resource tests and the separate managed install lifecycle. Universal notarization, physical Windows display verification, target timings and publication remain open.
+Both frontends reported the M6 sensor inventory. Compact Processes, keyboard focus, isolated exports and hidden GUI resources passed. Foreground memory and navigation still block publication.
 
 ## Activity
+
+- 2026-12-11 — Verify the native installer and terminal on the M6. Qualify the Intel-tested terminal notifications through the ordinary PR matrix.
 
 - 2026-12-11 — Fixed the clipped thermal legend seen in the M6 screenshot. Built and self-tested the production and qualification ARM64 apps. Check the new app in the sustained visible and hidden profiles.
 

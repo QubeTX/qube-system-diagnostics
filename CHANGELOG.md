@@ -4,6 +4,8 @@ All notable changes to SD-300 will be documented in this file.
 
 ## 4.2.0 (unreleased)
 
+- Wake the terminal on completed collector samples. Coalesce deliveries within the existing 50 ms window, refresh reading ages each second and continue polling pending exports and explicit actions. Keyboard input wakes independently.
+
 - Lay out the Mac Thermals chart title and its available CPU and GPU series names in one full-width AppKit label. Check the rendered label's available width during native interaction qualification.
 
 - On Mac18,1, read valid HID temperature events by IOKit service identity. Distinct battery and PMU channels can share a product label. Preserve the provider identity in both frontends and retain the existing fallback when HID cannot return readings.

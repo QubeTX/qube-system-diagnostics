@@ -2,7 +2,7 @@ use crossterm::event::{Event, KeyCode, KeyEventKind, KeyModifiers};
 use futures::StreamExt;
 use ratatui::DefaultTerminal;
 use std::time::Duration;
-use tokio::time::interval;
+use tokio::time::{sleep_until, Instant};
 
 use crate::collectors::SystemSnapshot;
 use crate::error::Result;
@@ -165,9 +165,14 @@ impl App {
         self.preferences.ascii |= std::env::var_os("SD300_ASCII").is_some()
             || std::env::var("TERM").is_ok_and(|s| s == "dumb");
         let _mouse = MouseSession::new(self.preferences.mouse_enabled)?;
-        self.monitor = Some(Monitor::start(Profile::Full));
-        let mut poll = interval(Duration::from_millis(50));
-        poll.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        let updates = std::sync::Arc::new(tokio::sync::Notify::new());
+        self.monitor = Some(Monitor::start_notifying(
+            Profile::Full,
+            Some(updates.clone()),
+        ));
+        let mut next_poll = Instant::now();
+        let mut next_age = next_poll;
+        let mut requested = true;
         // Crossterm checks a mutex shared with its blocking input reader on every
         // poll. Give the stream its own waker so a collector timer tick does
         // not contend for that mutex. Input still wakes this loop immediately.
@@ -187,8 +192,26 @@ impl App {
                 self.monitor.take();
                 return Ok(());
             }
+            // Batch provider arrivals within the existing 50 ms presentation window.
+            // A quiet monitor needs only the next age boundary. Explicit actions
+            // retain their normal completion polling, and input wakes independently.
+            let active = self.exporter.running()
+                || self.companion.state.running
+                || self.storage_probe.state.running
+                || self.optional_setup.state.running;
+            let deadline = if requested || active {
+                next_poll.min(next_age)
+            } else {
+                next_age
+            };
             tokio::select! {
-                _ = poll.tick() => {
+                _ = updates.notified(), if !requested => { requested = true; }
+                _ = sleep_until(deadline) => {
+                    requested = false;
+                    let now = Instant::now();
+                    next_poll = now + Duration::from_millis(50);
+                    let wall = crate::collectors::sampling::unix_ms();
+                    next_age = now + Duration::from_millis(1000 - wall % 1000);
                     if self.exporter.poll() { dirty = true; }
                     if self.storage_probe.poll() {
                         self.live_while_paused.as_mut().unwrap_or(&mut self.snapshot).storage_probe = self.storage_probe.state.clone();
@@ -221,6 +244,7 @@ impl App {
                     }
                 }
                 event = events.next() => {
+                    requested = true;
                     match event {
                         Some(Ok(event)) => { self.handle_event(event); dirty = true; }
                         Some(Err(error)) => return Err(error.into()),
