@@ -1,58 +1,79 @@
-name: Validate SD-300 glyph rendering
+name: Profile SD-300 native navigation
 on:
   push:
     branches: [codex/sd300-420-linux-navigation-profile]
 permissions:
   contents: read
+  actions: read
 jobs:
-  canvas:
-    runs-on: ubuntu-22.04
-    timeout-minutes: 15
+  mac:
+    name: Compare native disclosure layout (${{ matrix.target }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 24
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: macos-15, target: macos-arm64, arch: arm64}
+          - {os: macos-15-intel, target: macos-x86_64, arch: x86_64}
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-python@v6
         with:
-          node-version: 24
-          cache: npm
-          cache-dependency-path: gui/package-lock.json
-      - uses: mlugg/setup-zig@v2
-        with:
-          version: 0.16.0
-      - name: Apply the pinned patch and test the complete canvas
+          python-version: '3.12'
+      - name: Prepare the measured collector and engine
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          set -euo pipefail
-          npm --prefix gui ci --ignore-scripts
-          node scripts/prepare-native-sdk.mjs gui
-          node scripts/check-native-distribution.mjs gui
-          cd gui/node_modules/@native-sdk/cli
-          zig build test-canvas -Dcpu=baseline -Doptimize=ReleaseFast --summary all
-      - name: Verify optimized glyph scratch initialization
-        run: |
-          set -euo pipefail
-          exe=$(python3 - <<'PY'
-          import os,pathlib,subprocess
-          root=pathlib.Path(os.environ["ZIG_LOCAL_CACHE_DIR"])/"o"
-          for p in root.glob("*/*"):
-              if not p.is_file() or not os.access(p,os.X_OK) or p.stat().st_size < 1000000: continue
-              out=subprocess.run(["nm","-an",str(p)],capture_output=True)
-              if b"ReferenceRenderSurface.drawGlyphBox" in out.stdout:
-                  print(p)
-                  break
-          else: raise SystemExit("No canvas test binary with a glyph drawing symbol in "+str(root))
+          gh run download 48855785565 -n sd300-native-gui-${{ matrix.target }} -D target/download
+          gh run download 48855785565 -n sd300-gui-resource-smoke-${{ matrix.target }} -D target/reports
+          python3 - <<'PY'
+          import hashlib,json,pathlib,shutil
+          base=next(pathlib.Path("target/download").glob("**/zig-out/bin/sd300-gui")).parent
+          meta=json.loads(next(pathlib.Path("target/reports").rglob("foreground.json")).read_text())
+          out=pathlib.Path("target/trace")
+          out.mkdir(parents=True)
+          for name,key in [("libsd300_engine.dylib","engine_sha256"),("sd300","collector_sha256")]:
+              path=base/name
+              assert hashlib.sha256(path.read_bytes()).hexdigest()==meta[key],name
+              shutil.copyfile(path,out/name)
+              (out/name).chmod(0o755)
           PY
-          )
-          objdump -d --no-show-raw-insn "$exe" | python3 -c '
-          import sys,re
-          active=False
-          glyph=False
-          for line in sys.stdin:
-              header=re.match(r"^[0-9a-f]+ <(.+)>:",line)
-              if header:
-                  active="drawGlyphBox" in header[1]
-                  glyph=glyph or active
-              if active and "0x9a20," in line and "%edx" in line:
-                  sys.exit("Compiled glyph function still bulk-clears the path array")
-          assert glyph,"Could not identify the glyph function"
-          print("No 39,456-byte path initialization in the optimized glyph function")'
+      - name: Compile an isolated AppKit stack-sampling binary
+        run: |
+          set -euo pipefail
+          cp -R gui-macos target/trace/src
+          echo 'let buildVersion = "4.2.0"' > target/trace/BuildVersion.swift
+          xcrun tapi stubify -o target/trace/engine.tbd target/trace/libsd300_engine.dylib
+          xcrun clang -arch ${{ matrix.arch }} -mmacosx-version-min=11.0 -O2 -c gui/src/platform/lifecycle_unix.c -o target/trace/lifecycle.o
+          for version in original candidate; do
+            if [[ "$version" == candidate ]]; then
+              patch target/trace/src/Dashboard.swift < scripts/compare-mac-disclosure.patch
+            fi
+          xcrun swiftc -swift-version 5 -target ${{ matrix.arch }}-apple-macosx11.0 -O -whole-module-optimization -import-objc-header gui-macos/Engine.h -D QUALIFICATION target/trace/src/*.swift target/trace/BuildVersion.swift target/trace/lifecycle.o target/trace/engine.tbd -Xlinker -rpath -Xlinker @executable_path -o "target/trace/$version"
+          done
+      - name: Compare the disclosure implementations in independent GUI sessions
+        run: |
+          set -euo pipefail
+          python -m pip install 'psutil==7.2.2'
+          for trial in original1 candidate1 candidate2 original2; do
+            cp "target/trace/${trial%[12]}" target/trace/sd300-gui
+            python scripts/qualify-gui-interaction.py target/trace/sd300-gui --output "target/trace/$trial.json" --revision '${{ github.sha }}' || echo "See the original timing verdict for $trial"
+            python - "target/trace/$trial.json" <<'PY'
+          import json,sys
+          d=json.load(open(sys.argv[1]))
+          if not d.get('clean_shutdown') or len(d.get('cohorts',[]))!=12:
+              print("Incomplete trial", sys.argv[1], d.get('failure_type'), d.get('failure'), flush=True)
+              sys.exit(0)
+          cold=d['cohorts'][0]['navigation_samples']
+          print(sys.argv[1], [(n['section'],n['frame_work_us']) for n in cold if n['section']=='Drivers'], flush=True)
+          PY
+          done
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: native-disclosure-comparison-${{ matrix.target }}
+          if-no-files-found: error
+          path: target/trace/*.json
