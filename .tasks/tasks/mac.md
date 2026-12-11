@@ -42,9 +42,11 @@ The documented physical checklist passes on at least one real Mac.
 
 ## Status
 
-Both audience modes passed keyboard, exports and clean shutdown on the unlocked M6. Finish navigation timing, full resource gates, public release and managed installation.
+Both compact navigation cohorts passed on the physical M6. Wide CPU navigation and sustained terminal CPU still exceed the release limits. Continue qualification before publishing.
 
 ## Activity
+
+- 2026-12-11 — PR #18 at c9e5d7c passed physical compact User navigation at 15.190 ms. The native metric-cell trial measured 14.079 ms in compact User mode, 16.700 ms in compact Technician mode and exceeded 16.7 ms in both wide windows. Exports, keyboard navigation and shutdown passed.
 
 - 2026-12-11 — Both audience modes passed keyboard, exports and clean shutdown on the unlocked M6. Finish navigation timing, full resource gates, public release and managed installation. Baseline PR #18 at 12b6a81 and CI 48781460970.
 

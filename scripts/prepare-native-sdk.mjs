@@ -17,7 +17,7 @@ const required = {
   tarball: "https://registry.npmjs.org/@native-sdk/cli/-/cli-0.5.4.tgz",
   integrity: "sha512-8ixE8TjN2zQ+9rnnpjOnmHDeloyvKBc9CKXVUdYxge63fSKn6AH3rodRcdE6EYQiAIDYzQiJSr8AKT1qdFcABA==",
   zigHash: "native_sdk-0.1.0-hzDzQo8l5gCK6W8hPyRC4voBqyQU8bhy6ktUDXKIqWlb",
-  patchHash: "1fd571ddd5fb64e1bcebecd57c47f6d41dbf29425695180231ca17c5cc197cdb",
+  patchHash: "6f7f6aff9e1eb4da0c00d9cffff62e19a326f3b7a3cb1a98023afbc3d8720c6d",
 };
 
 const files = new Map([
@@ -34,7 +34,7 @@ const files = new Map([
   ["src/primitives/canvas/layout_audit.zig", ["6c1a6d7b132c6494ea45159fc045bc4f3135eaa393f43d02af6eeb56dd32484f", "509722ff7489bb621b2adda0d834b6f7b4deb2a97f37c4b76d0422373c70f455"]],
   ["build/app.zig", ["0b224d560c66f0a111c1cc333c3f81002ab25811dabb81d85d174a89ed491595", "26cf51a704eef3be95471b364b989808c10eed9905ffb4f993d689c7ae248e28"]],
   ["src/app_runner/root.zig", ["e085afe9f414a5ef0c21388e0bb1436bf05cb346349d6e87ca7e352c38b0c4e0", "5a3cbdbe53a4a68c93a49defb6024d20f335bda176697342a3c79163ce880340"]],
-  ["src/platform/linux/gtk_host.c", ["da73fa340df0f577cc09873ae0c6d5e6d94bc7ca8024a68ad51d2df94cd93af7", "971158d5a870caa2021250e07e9e8ed2d05ae6f02e49d057160bc9ce8a53680c"]],
+  ["src/platform/linux/gtk_host.c", ["da73fa340df0f577cc09873ae0c6d5e6d94bc7ca8024a68ad51d2df94cd93af7", "3031fa613514d534c385dff9243189a77de55281b505ec9ea9d869a00b05cac6"]],
   ["src/platform/macos/appkit_host.h", ["56e44b321b7011ef6bd2b85d97b2e9f6d1b502ceb3421032dfe15b53eb1b6d32", "6f5c6f6756667cf740d6181548141befd3a01970da4d09872de81d806cd90aa5"]],
   ["src/platform/macos/appkit_host.m", ["df07d1e67688b307752f5ff850108664d76e5c3f44335970d21fa0139f9ec7d5", "37a128c808a95bb0e6db59ef87d62f268e96ccc5c54ed82ad1fc8d1ef3b9fee3"]],
   ["src/platform/macos/root.zig", ["980888b6c53acf2dac2bca908f878214dce8707a71c7c8f4365aa0ade821ffc6", "920fe57a917ba11f5bfef358458e50ec3a6ca00f92ee0a5e0672f31292830f23"]],

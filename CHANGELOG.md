@@ -4,6 +4,9 @@ All notable changes to SD-300 will be documented in this file.
 
 ## 4.2.0 (unreleased)
 
+- Draw metric text with native AppKit cells inside each accessible button. Preserve focus, activation and native level indicators across section changes.
+- Pair the default Linux Cairo presentation with the GTK version’s software-display options. Honor explicit renderer and GDK options. On little-endian ARM64, convert sixteen RGBA pixels at a time for Cairo and preserve exact premultiplied alpha.
+
 - Use AppKit intrinsic sizes for the Mac page header, chart legend, inventory filters and paging. Keep search flexible on resize and update only the metric fields that changed.
 - Read only storage statistics and whole-media identity from the Mac I/O Registry. Parse Internet rows from netstat without allocating columns for other socket families.
 

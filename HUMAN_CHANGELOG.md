@@ -6,6 +6,9 @@ The newest section describes the monitoring update and the evidence behind it.
 
 ## A native Mac monitor
 
+- Mac summary cards take less work to display as you switch sections. You can still select each card with the keyboard or VoiceOver.
+- Behind the scenes, the Linux window can open without loading unused graphics drivers. Custom graphics settings still work. Linux on Arm can also display the same colors with less work per frame.
+
 - The Mac window sizes its search and navigation controls to fit, and refreshes only the parts of a summary card that changed.
 - Behind the scenes, checking disk activity and network connections on the Mac does less work on each reading.
 

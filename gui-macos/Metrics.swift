@@ -14,9 +14,9 @@ struct Metric: Equatable {
 /// single hit target for its label, live value and level indicator.
 private final class MetricButton: NSButton {
   private let icon = NSImageView()
-  private let name = NSTextField(labelWithString: "")
-  private let reading = NSTextField(labelWithString: "")
-  private let caption = NSTextField(labelWithString: "")
+  private let name = NSTextFieldCell(textCell: "")
+  private let reading = NSTextFieldCell(textCell: "")
+  private let caption = NSTextFieldCell(textCell: "")
   private var level: NSLevelIndicator?
   var metric: Metric?
   var onSelect: ((Metric) -> Void)?
@@ -27,7 +27,6 @@ private final class MetricButton: NSButton {
     title = ""
     focusRingType = .exterior
     wantsLayer = true
-    layer?.cornerRadius = 10
     target = self
     action = #selector(openMetric)
     name.font = .systemFont(ofSize: 12, weight: .semibold)
@@ -36,12 +35,12 @@ private final class MetricButton: NSButton {
     caption.textColor = .secondaryLabelColor
     for label in [name, reading, caption] {
       label.lineBreakMode = .byTruncatingTail
-      label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+      label.isBordered = false
+      label.drawsBackground = false
+      label.usesSingleLineMode = true
     }
-    for child in [icon, name, reading, caption] {
-      child.setAccessibilityElement(false)
-      addSubview(child)
-    }
+    icon.setAccessibilityElement(false)
+    addSubview(icon)
   }
 
   override var isFlipped: Bool { true }
@@ -49,30 +48,36 @@ private final class MetricButton: NSButton {
     super.layout()
     let width = max(0, bounds.width - 24)
     icon.frame = NSRect(x: 12, y: 11, width: 16, height: 16)
-    let nameHeight = ceil(name.intrinsicContentSize.height)
-    name.frame = NSRect(
-      x: 34, y: 19 - nameHeight / 2, width: max(0, width - 22), height: nameHeight)
-    let readingHeight = ceil(reading.intrinsicContentSize.height)
-    reading.frame = NSRect(x: 12, y: 29, width: width, height: readingHeight)
-    caption.frame = NSRect(
-      x: 12, y: reading.frame.maxY + 1, width: width,
-      height: ceil(caption.intrinsicContentSize.height))
     level?.frame = NSRect(x: 12, y: bounds.height - 11, width: width, height: 4)
+  }
+  override var wantsUpdateLayer: Bool { false }
+  override func draw(_ dirtyRect: NSRect) {
+    let panel = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.25, dy: 0.25),
+                             xRadius: 10, yRadius: 10)
+    NSColor.controlBackgroundColor.setFill()
+    panel.fill()
+    NSColor.separatorColor.setStroke()
+    panel.lineWidth = 0.5
+    panel.stroke()
+    super.draw(dirtyRect)
+    let width = max(0, bounds.width - 24)
+    let nameHeight = ceil(name.cellSize.height)
+    name.drawInterior(withFrame: NSRect(x: 34, y: 19 - nameHeight / 2,
+                                        width: max(0, width - 22), height: nameHeight), in: self)
+    let readingHeight = ceil(reading.cellSize.height)
+    reading.drawInterior(withFrame: NSRect(x: 12, y: 29, width: width, height: readingHeight), in: self)
+    caption.drawInterior(withFrame: NSRect(x: 12, y: 30 + readingHeight, width: width,
+                                            height: ceil(caption.cellSize.height)), in: self)
   }
   required init?(coder: NSCoder) { return nil }
   override func hitTest(_ point: NSPoint) -> NSView? { super.hitTest(point) == nil ? nil : self }
-  override func updateLayer() {
-    layer?.backgroundColor = NSColor.controlBackgroundColor.cgColor
-    layer?.borderColor = NSColor.separatorColor.cgColor
-    layer?.borderWidth = 0.5
-  }
-  override var wantsUpdateLayer: Bool { true }
   override func viewDidChangeEffectiveAppearance() {
     super.viewDidChangeEffectiveAppearance()
     needsDisplay = true
   }
   func display(_ value: Metric) {
     guard metric != value else { return }
+    needsDisplay = true
     let previous = metric
     if previous?.symbol != value.symbol {
       icon.image = NSImage(systemSymbolName: value.symbol, accessibilityDescription: nil)

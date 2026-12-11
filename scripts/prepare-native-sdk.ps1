@@ -15,7 +15,7 @@ $requiredVersion = "0.5.4"
 $requiredTarball = "https://registry.npmjs.org/@native-sdk/cli/-/cli-0.5.4.tgz"
 $requiredIntegrity = "sha512-8ixE8TjN2zQ+9rnnpjOnmHDeloyvKBc9CKXVUdYxge63fSKn6AH3rodRcdE6EYQiAIDYzQiJSr8AKT1qdFcABA=="
 $requiredZigHash = "native_sdk-0.1.0-hzDzQo8l5gCK6W8hPyRC4voBqyQU8bhy6ktUDXKIqWlb"
-$requiredPatchHash = "1fd571ddd5fb64e1bcebecd57c47f6d41dbf29425695180231ca17c5cc197cdb"
+$requiredPatchHash = "6f7f6aff9e1eb4da0c00d9cffff62e19a326f3b7a3cb1a98023afbc3d8720c6d"
 
 if (-not (Test-Path -LiteralPath $sdkRoot -PathType Container)) {
     throw "The project-local Native SDK is missing. Run npm ci in '$gui' first."
@@ -97,7 +97,7 @@ $files = [ordered]@{
     }
     "src/platform/linux/gtk_host.c" = @{
         Pristine = "da73fa340df0f577cc09873ae0c6d5e6d94bc7ca8024a68ad51d2df94cd93af7"
-        Patched = "971158d5a870caa2021250e07e9e8ed2d05ae6f02e49d057160bc9ce8a53680c"
+        Patched = "3031fa613514d534c385dff9243189a77de55281b505ec9ea9d869a00b05cac6"
     }
     "src/platform/macos/appkit_host.h" = @{
         Pristine = "56e44b321b7011ef6bd2b85d97b2e9f6d1b502ceb3421032dfe15b53eb1b6d32"
