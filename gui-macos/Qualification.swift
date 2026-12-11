@@ -1,5 +1,6 @@
 #if QUALIFICATION
   import AppKit
+  import Darwin
   import QuartzCore
 
   // Observe the main loop itself, including AppKit layout and transaction submission.
@@ -71,10 +72,13 @@
       let laidOut = now
       window.displayIfNeeded()
       let drawn = now
+      let commitCPU = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
       CATransaction.flush()
+      let committed = now
+      phases["commitMainCPU"] = Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - commitCPU) / 1000
       phases["layout"] = (laidOut - begin) * 1_000_000
       phases["display"] = (drawn - laidOut) * 1_000_000
-      phases["commit"] = (now - drawn) * 1_000_000
+      phases["commit"] = (committed - drawn) * 1_000_000
     }
     private func until(
       _ message: @autoclosure () -> String, timeout: Double = 5, condition: () -> Bool

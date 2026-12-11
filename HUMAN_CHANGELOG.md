@@ -6,6 +6,8 @@ The newest section describes the monitoring update and the evidence behind it.
 
 ## A native Mac monitor
 
+- Windows and Linux reuse letter spacing when drawing lists. Behind the scenes, Mac performance checks can show how much time the app spends working while the display updates.
+
 - Switching between Processes and Drivers reuses the rows already on screen. Selections and spoken labels follow the right reading when the list changes.
 - Behind the scenes, a performance test now fails if monitoring workers are missing, even when CPU use looks low.
 - On Macs that show only your own network connections, the monitor spends less time checking for data the system omitted. New and closed connections still appear as they change.

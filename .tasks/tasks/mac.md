@@ -14,6 +14,8 @@ The documented physical checklist passes on at least one real Mac.
 
 ## Verification
 
+- 2026-12-11 — On 61fd208 the terminal ran for 900.054 seconds, with all four persistent workers, at 1.911% CPU, 61.47 MiB summed RSS and 23.14 MiB physical footprint. Terminal restoration and shutdown passed. In PR CI 48841146584, committing the first hosted Thermals-to-Drivers frame took 173.891 ms. Combining the backing layers of each table row was rejected after physical navigation exceeded the frame limit.
+
 - 2026-12-11 — The M6 completed compact and wide navigation in both modes, keyboard switching, live refresh, both exports and shutdown. Retained the original cohort thresholds. Full CI 48838955945 was requested on f1c7c8b. The four persistent processes are present in the normal executable retest.
 
 - 2026-12-11 — Physical foreground qualification observed both modes and widths. Existing install, repair and removal checks passed in an isolated prefix. The newest control layout awaits a foreground rerun after the Mac locked.
@@ -44,9 +46,11 @@ The documented physical checklist passes on at least one real Mac.
 
 ## Status
 
-All twelve focused interaction cohorts passed on the M6 with AppKit row reuse. Finish terminal CPU and native platform checks before publication and installation.
+The physical M6 passed all twelve GUI interaction cohorts and the full TUI resource test. Resolve hosted responsiveness and complete platform qualification before deployment.
 
 ## Activity
+
+- 2026-12-11 — The physical M6 passed all twelve GUI interaction cohorts and the full TUI resource test. Resolve hosted responsiveness and complete platform qualification before deployment. PR #18, run 48841146584.
 
 - 2026-12-11 — All twelve focused interaction cohorts passed on the M6 with AppKit row reuse. Finish terminal CPU and native platform checks before publication and installation. PR #18, previous candidate f1c7c8b.
 

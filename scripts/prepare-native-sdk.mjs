@@ -17,7 +17,7 @@ const required = {
   tarball: "https://registry.npmjs.org/@native-sdk/cli/-/cli-0.5.4.tgz",
   integrity: "sha512-8ixE8TjN2zQ+9rnnpjOnmHDeloyvKBc9CKXVUdYxge63fSKn6AH3rodRcdE6EYQiAIDYzQiJSr8AKT1qdFcABA==",
   zigHash: "native_sdk-0.1.0-hzDzQo8l5gCK6W8hPyRC4voBqyQU8bhy6ktUDXKIqWlb",
-  patchHash: "6f7f6aff9e1eb4da0c00d9cffff62e19a326f3b7a3cb1a98023afbc3d8720c6d",
+  patchHash: "29ac652beb039c5184385911a6c71ea2528da280e3f488a719e5f070d8529ca8",
 };
 
 const files = new Map([
@@ -43,8 +43,8 @@ const files = new Map([
   ["src/platform/windows/root.zig", ["76b0c53e8f217ce177d1b4c4c5c7c3029deb26e3984706b1087785b1be404e30", "09b1119e6212d12ba366292d05fca8586c9a0ee9f6c3c1a906f3395526160721"]],
   ["src/platform/windows/webview2_host.cpp", ["93d9843a411de4364310bbd4f87be19381c085828152b1c975249064d0c6e8a3", "acb9d381ed51d307dff9aa1430e8e0e0a07f4e6c93f088185afdbce901a2ddc7"]],
   ["src/primitives/canvas/reference_memo.zig", ["ebb7d49035d993b11b30c784e362f9cb12ed625a5e6ce19a44059bb20b34d592", "ea69ec3d6f4024062f4ac8aad88b4482258c8c0f4328dae7dcc33b89621b8196"]],
-  ["src/primitives/canvas/reference.zig", ["56ef9cec4f76ee6cbff8a56dc5f579d3b9ee2daa79ad4cdb1f40073c3a053ecb", "b9e45646f06fa31a4f2817bf3d206d5866b659ba93e56a3e3caf3a8b8bceeb1c"]],
-  ["src/primitives/canvas/reference_tests.zig", ["3accd42966c9465b28859cd73a33684619926d18082a32f7c6faac8b0f3b326a", "12de22d15dd7466e55d3f5bb8d242db91b411240ad25a59db92845ef07269e1a"]],
+  ["src/primitives/canvas/reference.zig", ["56ef9cec4f76ee6cbff8a56dc5f579d3b9ee2daa79ad4cdb1f40073c3a053ecb", "876cfdd519bcc43d300d19afdb651cc086872ed6f19df2774e5755d305998748"]],
+  ["src/primitives/canvas/reference_tests.zig", ["3accd42966c9465b28859cd73a33684619926d18082a32f7c6faac8b0f3b326a", "592f3f1f2132da41718722df56f44302726df56b35835602cf351dab82cc9d1e"]],
   ["src/runtime/bridge_permission_tests.zig", ["d048b23298d75c225476e2708c695c4bb4feca26c09131648d13112067cce9c1", "e083b02a70108f669077306efcd564bd6b3de37c1f2d76feb4da01015275d9c4"]],
   ["src/runtime/canvas_frame.zig", ["d2eb5ff8c63a391a695a2a47bfef6c315ddafa98e7b35cd91253437eb066a0ce", "224604be9ca5311901aef5a5698341ae473af1941e331794d0353d5bff473b2e"]],
   ["src/runtime/canvas_frame_patch_tests.zig", ["c24d345ae4c26b073b84442bad64b2378ab7a4f424813df0b0a7d3ffcbb96d79", "c83a1327674e9e7b8b36accdaf8ed2e63ca140ec00a81c1f81347b375c6cf462"]],
@@ -53,8 +53,8 @@ const files = new Map([
   ["src/runtime/ui_app.zig", ["eedba5eef9470959f75aa97574c1343466798a4e093476fff2fb5dd9ac465e26", "f1f5d5aef7eccd36af9ceec2a1e1df4d423a9975caa3742887806fa90804b301"]],
   ["src/runtime/ui_app_tests.zig", ["eaf4c33dfca9858e9070faedb3809be5ba330893bb71fad7c6fdc416b29570af", "7c27ef3b85fb927c4b7abe7e6ac93f95a73f7afeebb42aaf2fa00206009472d7"]],
   ["src/runtime/validation.zig", ["96790d675894fca8b1af1233ef81161433932d2ac00777f61809ff82a7bdef36", "41cf8fb540a20f1084551c93543f1f0d480d54d716a28145b3a9d021b5cb0a28"]],
-  ["src/primitives/canvas/text_metrics.zig", ["be496292b19ddaa8b53f286873b8f0cc708030c974921d38841e0854446b120e", "2e8890f187d529652ffdcca76fc9b8f4a4dffc1e8fb79b3e4bf239b2a91bb09a"]],
-  ["src/runtime/canvas_fonts.zig", ["1e7ae44e142d49d64c1d87f50d04488a8661af122e114eb3009adec32eef261c", "748e7212c0415a04d41632ee6959dd2d17de3fce455f6e4c53a37d202d258b86"]],
+  ["src/primitives/canvas/text_metrics.zig", ["be496292b19ddaa8b53f286873b8f0cc708030c974921d38841e0854446b120e", "847906a770131ebf44db2fb862e5170b04101b4537e64d73e54ad49d4466e1bb"]],
+  ["src/runtime/canvas_fonts.zig", ["1e7ae44e142d49d64c1d87f50d04488a8661af122e114eb3009adec32eef261c", "8140c8b3736b6f05746d813d31dcf7341f175ca3ee79b813ad59921f0b45a932"]],
 ]);
 
 function fail(message) {

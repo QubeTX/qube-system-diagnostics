@@ -4,6 +4,8 @@ All notable changes to SD-300 will be documented in this file.
 
 ## 4.2.0 (unreleased)
 
+- Paint registered-font text from its per-character measurements on Windows and Linux. Preserve the exact rounded positions of wrapped and clipped text, and keep contextual font providers on their own measurement path. Mac interaction reports now distinguish main-thread CPU from elapsed time inside Core Animation commits.
+
 - Retain native AppKit rows as an inventory grows or shrinks. Keep accessible text and identity-based selection current, including when filtering, sorting or scrolling. Record the preceding section and the timing around page delivery in Mac navigation reports.
 - Reject terminal resource qualification when any of the four persistent collector processes was absent from the measurement.
 - On macOS, retry a successfully empty system socket table after 15 seconds when libproc sees live endpoints. Resample libproc every collection and retry the system query immediately on explicit retry or if the fallback becomes empty.
