@@ -6,6 +6,8 @@ The newest section describes the monitoring update and the evidence behind it.
 
 ## A native Mac monitor
 
+- The Linux app uses less memory on older desktops that load a second graphics driver when opening the window.
+
 - Behind the scenes, the Windows and Linux apps on Intel and AMD computers do less arithmetic when blending text and edges. The displayed colors stay the same.
 
 - On supported Macs, the terminal and app show the internal drive’s temperature alongside the other sensors. The reading works without an administrator password.

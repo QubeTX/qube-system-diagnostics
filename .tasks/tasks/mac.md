@@ -14,6 +14,10 @@ The documented physical checklist passes on at least one real Mac.
 
 ## Verification
 
+- 2026-12-11 — The 4c9b480 candidate passed fresh managed install, missing-engine repair, damaged-checksum rollback, upgrade from published 4.1.0, independent GUI self-test, 36 terminal section/mode/size combinations and composite uninstall in a fresh M6 home. Both GUI architecture slices and engines matched CI 48871712868. The private test used an ad hoc universal app. The real home still runs public 4.1.0.
+
+- 2026-12-11 — The full half-hour M6 hidden run on 314f056 passed at 0.156% CPU and 103.91 MiB peak summed RSS. Window visibility and clean shutdown passed.
+
 - 2026-12-11 — On 314f056 the physical M6 passed 900 seconds each of Thermals and terminal monitoring. It averaged 1.281% and 1.728% CPU respectively, with peak summed RSS of 148.52 and 58.42 MiB. Four persistent collectors ran. Both apps exited cleanly and terminal restoration passed.
 
 - 2026-12-11 — The native health collector matched the complete diskutil physical inventory, model and health state on this M6. The named-disk route returned the same device and the partition route was rejected. The abb685e collector returned no SSD temperature. The candidate returned a live temperature without elevation. ARM64 build, engine self-test, path scan and Intel C compilation passed.
@@ -52,9 +56,11 @@ The documented physical checklist passes on at least one real Mac.
 
 ## Status
 
-The M6 passed both sustained foreground workloads. Hosted navigation, full resource qualification, the physical Windows display check and the release lifecycle remain open.
+The M6 passed all three sustained resource workloads. Hosted navigation, the remaining hosted resource checks, physical Windows display verification and publication remain open.
 
 ## Activity
+
+- 2026-12-11 — M6 GUI foreground, terminal and hidden resource gates passed. The next foreground trace on 4c9b480 was blocked by the locked display. Earlier unlocked keyboard focus, both compact Processes modes and redacted exports passed.
 
 - 2026-12-11 — Both native Mac builds in 48863147328 exported redacted data and shut down cleanly. First Drivers frame work measured 238.469 ms on Apple Silicon and 230.887 ms on Intel.
 
