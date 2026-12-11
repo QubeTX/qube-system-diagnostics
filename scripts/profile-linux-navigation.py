@@ -36,8 +36,8 @@ with tempfile.TemporaryDirectory() as work:
             time.sleep(.07)
             key = selected()
             positions.setdefault(key, []).append(y)
-        # Use the first observed transition. Empty space below the last item
-        # retains its selection and contributes no new hit target.
+        # A transition while sweeping validates the click target. Skip the first
+        # and last values in a band's span to avoid edges and inactive gaps.
         centers = {k: ys[0]+6 for k,ys in positions.items() if k in (1,6,7,8)}
         print("Located sidebar sections", centers, flush=True)
         if centers.keys() != {1,6,7,8}:
@@ -49,7 +49,7 @@ with tempfile.TemporaryDirectory() as work:
             if selected() != k:
                 raise RuntimeError(f"Section {k} did not activate")
         data = str(home / "perf.data")
-        sampler = subprocess.Popen(["sudo","-n",perf,"record","-q","--no-inherit","-e","cpu-clock:u","-F","997","-p",str(app.pid),"-o",data,"--","sleep","16"])
+        sampler = subprocess.Popen(["sudo","-n",perf,"record","-q","--no-inherit","--call-graph","dwarf,8192","-e","cpu-clock:u","-F","499","-p",str(app.pid),"-o",data,"--","sleep","16"])
         time.sleep(.35)
         completed = 0
         while sampler.poll() is None:
@@ -65,7 +65,22 @@ with tempfile.TemporaryDirectory() as work:
             raise RuntimeError(f"Only {completed} transitions; perf exit {sampler.returncode}")
         print("Observed transitions",completed,flush=True)
         report = subprocess.check_output(["sudo","-n",perf,"report","--stdio","--no-children","--sort","dso,symbol","--percent-limit","0.50","-i",data],text=True)
-        print(report[:18000])
+        stacks = subprocess.check_output(["sudo","-n",perf,"script","-i",data,"--no-inline"],text=True)
+        from collections import Counter
+        chains = Counter()
+        leaves = Counter()
+        for event in stacks.split("\n\n"):
+            frames = [ln.strip() for ln in event.splitlines()[1:] if ln.startswith(("\t"," "))]
+            if not frames:
+                continue
+            symbols = [f.split(" ", 1)[-1].split("+0x")[0].split(" (")[0][:190] for f in frames]
+            if any(w in symbols[0] for w in ["memset","blendPixelCoverage","round.roundf","memcpyFast"]):
+                chains[tuple(symbols[:6])] += 1
+                leaves[symbols[0]] += 1
+        lines = ["LEAF " + str(v) + " " + k for k,v in leaves.most_common()]
+        lines.extend(str(v) + " " + " <- ".join(k) for k,v in chains.most_common(45))
+        report = "\n".join(lines) + "\n" + report
+        print(report[:6500])
         Path("navigation-profile.txt").write_text(f"Observed {completed} transitions\n"+report)
     finally:
         try:
