@@ -125,29 +125,36 @@ private final class MetricButton: NSButton {
 
 final class MetricGrid: NSView {
   private var buttons: [MetricButton] = []
-  private var reusableButtons: [MetricButton] = []
+  private var visibleCount = 0
   var onSelect: ((Metric) -> Void)?
-  private func columns(at width: CGFloat) -> Int { width >= 720 ? (buttons.count > 4 ? 3 : 4) : 2 }
+  private func columns(at width: CGFloat) -> Int { width >= 720 ? (visibleCount > 4 ? 3 : 4) : 2 }
   private let heightPerRow: CGFloat = 92
   private let gap: CGFloat = 8
   func height(for width: CGFloat) -> CGFloat {
     let columns = columns(at: width)
-    let rows = (buttons.count + columns - 1) / columns
+    let rows = (visibleCount + columns - 1) / columns
     return CGFloat(rows) * heightPerRow + CGFloat(max(0, rows - 1)) * gap
   }
   func show(_ values: [Metric]) {
-    if buttons.count != values.count {
-      while buttons.count > values.count {
-        let button = buttons.removeLast()
-        button.removeFromSuperview()
-        if reusableButtons.count < 8 { reusableButtons.append(button) }
+    if visibleCount != values.count {
+      // Keep a small set of existing controls in the window across section changes.
+      // Hidden slots cannot receive an action, keyboard focus or VoiceOver focus.
+      while buttons.count > values.count + 8 {
+        buttons.removeLast().removeFromSuperview()
       }
       while buttons.count < values.count {
-        let button = reusableButtons.popLast() ?? MetricButton()
+        let button = MetricButton()
         button.onSelect = { [weak self] in self?.onSelect?($0) }
         addSubview(button)
         buttons.append(button)
       }
+      for (index, button) in buttons.enumerated() {
+        let shouldHide = index >= values.count
+        guard button.isHidden != shouldHide else { continue }
+        button.isHidden = shouldHide
+        button.isEnabled = !shouldHide
+      }
+      visibleCount = values.count
       needsLayout = true
     }
     for (button, value) in zip(buttons, values) { button.display(value) }
@@ -155,13 +162,18 @@ final class MetricGrid: NSView {
   }
   override func layout() {
     super.layout()
-    let n = min(columns(at: bounds.width), max(1, buttons.count))
-    let width = (bounds.width - CGFloat(n - 1) * gap) / CGFloat(n)
-    for (index, button) in buttons.enumerated() {
+    let n = min(columns(at: bounds.width), max(1, visibleCount))
+    let available = max(0, bounds.width - CGFloat(n - 1) * gap)
+    for (index, button) in buttons.prefix(visibleCount).enumerated() {
+      let column = index % n
+      let gutter = CGFloat(column) * gap
+      let left = floor(available * CGFloat(column) / CGFloat(n)) + gutter
+      let right = column + 1 == n
+        ? bounds.width : floor(available * CGFloat(column + 1) / CGFloat(n)) + gutter
       button.frame = NSRect(
-        x: CGFloat(index % n) * (width + gap),
+        x: left,
         y: bounds.height - CGFloat(index / n + 1) * heightPerRow - CGFloat(index / n) * gap,
-        width: width, height: heightPerRow)
+        width: max(0, right - left), height: heightPerRow)
     }
   }
 }

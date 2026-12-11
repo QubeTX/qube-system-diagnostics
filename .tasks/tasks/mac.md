@@ -14,6 +14,8 @@ The documented physical checklist passes on at least one real Mac.
 
 ## Verification
 
+- 2026-12-11 — The current-candidate 900-second run passed at 1.519% CPU, 148.859 MiB peak summed RSS and 45.269 MiB footprint. Find, expanded Memory details, accessible card labels, compact navigation, both exports, and clean shutdown were exercised before detecting the locked display.
+
 - 2026-12-11 — The physical memory summary opens its native detail table and preserves the swap and module readings. The two redacted exports and shutdown pass. A before/after static collection on the M6 produced identical system, memory, display and network payloads.
 
 - 2026-12-11 — Native and reference inventory names match on the M6 for two audio endpoints, one Bluetooth controller, seventeen HID devices and eight network ports. The native host regression test, both Rust suites, Clippy and the ARM64 GUI self-test pass.
@@ -34,9 +36,11 @@ The documented physical checklist passes on at least one real Mac.
 
 ## Status
 
-The M6 exposes grouped CPU, memory and thermal summaries, live fan speed, all validated channels and compact input. Publication and managed installation are pending performance qualification.
+The physical M6 passed the full foreground resource test and functional checks. Repeat focused keyboard and pointer navigation in an unlocked desktop session, then qualify the public managed install.
 
 ## Activity
+
+- 2026-12-11 — A directly launched interaction binary received events while its window was inactive. The Mac reported a locked console. The qualification now stages the three exact executables together, opens the bundle with Launch Services and checks that its owned window receives focus. An unlocked desktop is required for the physical foreground verdict.
 
 - 2026-12-11 — The platform root query returns the same three identity properties in 2,899 bytes instead of approximately 2.1 MB. The isolated scan peak fell from 18.48 to 7.66 MiB. Repeat the full Thermals run.
 

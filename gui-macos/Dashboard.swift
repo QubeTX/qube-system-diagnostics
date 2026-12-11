@@ -445,6 +445,7 @@ final class Dashboard: NSViewController, NSSearchFieldDelegate, NSMenuDelegate, 
   func focusSearch() {
     detailsOpen = true
     updateDetailVisibility()
+    updateRows()
     view.window?.makeFirstResponder(search)
     search.selectText(nil)
   }

@@ -10,6 +10,7 @@ import hashlib
 import importlib.util
 import json
 import os
+import plistlib
 from pathlib import Path
 import re
 import signal
@@ -318,8 +319,30 @@ def qualify_appkit(binary, output, report, product_version):
     with tempfile.TemporaryDirectory(prefix="sd300-appkit-") as directory:
         evidence = Path(directory) / "interaction.json"
         env = dict(os.environ, HOME=directory)
-        proc = subprocess.Popen([str(binary), "--qualify-interaction", str(evidence)], env=env)
+        bundle = Path(directory) / "SD-300 Qualification.app"
+        executables = bundle / "Contents/MacOS"
+        executables.mkdir(parents=True)
+        for name in (binary.name, "sd300", "libsd300_engine.dylib"):
+            shutil.copy2(binary.parent / name, executables / name)
+        with (bundle / "Contents/Info.plist").open("wb") as info:
+            plistlib.dump({
+                "CFBundleExecutable": binary.name, "CFBundlePackageType": "APPL",
+                "CFBundleIdentifier": "com.qubetx.sd300.qualification",
+                "CFBundleName": "SD-300 Qualification", "CFBundleVersion": product_version,
+            }, info)
+        proc = subprocess.Popen([str(executables / binary.name), "--qualify-interaction", str(evidence)], env=env)
         try:
+            ready = Path(directory) / "window-ready"
+            deadline = time.monotonic() + 25
+            while not ready.exists():
+                if proc.poll() is not None or time.monotonic() >= deadline:
+                    raise RuntimeError("The owned AppKit window did not become ready for activation")
+                time.sleep(0.05)
+            if ready.read_text() != str(proc.pid):
+                raise RuntimeError("AppKit window belongs to a different process")
+            # The public sd300 gui command opens the bundle with Launch Services.
+            # Retain ownership of the executable so crashes and exit status stay observable.
+            subprocess.run(["/usr/bin/open", str(bundle)], check=True, timeout=15)
             proc.wait(timeout=400)
             if proc.returncode or not evidence.exists():
                 raise RuntimeError(f"Native interaction exited {proc.returncode} without complete evidence")

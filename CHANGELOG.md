@@ -4,6 +4,8 @@ All notable changes to SD-300 will be documented in this file.
 
 ## 4.2.0 (unreleased)
 
+- Reuse attached native Mac summary controls across section changes and align card edges to whole points. Find immediately populates the current section’s detail table. Check foreground input in an isolated app bundle and report a missing active window with an explicit error.
+
 - Read the three Mac hardware identity properties from the platform root without serializing its descendants. Keep all memory and module readings accessible in Memory details and use the reported module locator.
 - On Linux, convert only the updated area of a retained GTK surface. Convert the full frame on resize or invalid bounds and preserve Cairo premultiplication for every alpha value.
 

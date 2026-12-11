@@ -98,9 +98,23 @@
       return nil
     }
 
+    private func visibleMetrics(_ grid: MetricGrid, matching metrics: [Metric]) -> Bool {
+      let controls = grid.subviews.compactMap { $0 as? NSButton }
+      let visible = controls.filter { !$0.isHiddenOrHasHiddenAncestor }
+      return visible.count == metrics.count
+        && zip(visible, metrics).allSatisfy { button, metric in
+          button.isEnabled && button.accessibilityLabel() == metric.label
+            && grid.bounds.contains(button.frame) && button.frame.height > 0
+        }
+        && controls.filter(\.isHidden).allSatisfy { !$0.isEnabled }
+    }
+
     private func select(_ section: Section, keyboard: Bool) async throws -> Timing {
       guard let table: NSTableView = view("sections", in: window.contentView) else {
         throw MonitorError("Section sidebar missing.")
+      }
+      guard NSApp.isActive, window.isKeyWindow else {
+        throw MonitorError("The diagnostic window lost keyboard focus before navigating to " + section.title)
       }
       let start = now
       let workStart = MainLoopWork.shared.seconds
@@ -148,7 +162,7 @@
           if !self.model.page.metrics.isEmpty {
             guard let grid: MetricGrid = self.view("summary-metrics", in: self.window.contentView),
               !grid.isHiddenOrHasHiddenAncestor,
-              grid.subviews.count == self.model.page.metrics.count
+              grid.subviews.filter({ !$0.isHiddenOrHasHiddenAncestor }).count == self.model.page.metrics.count
             else { return false }
           }
           return true
@@ -157,6 +171,19 @@
         return readings?.numberOfRows == self.model.page.rows.count
       }
       var sample = Timing(since: start, workStart: workStart)
+      if section.hasSummary && !model.page.metrics.isEmpty {
+        guard let grid: MetricGrid = view("summary-metrics", in: window.contentView),
+          visibleMetrics(grid, matching: model.page.metrics)
+        else {
+          let grid: MetricGrid? = view("summary-metrics", in: window.contentView)
+          let controls = grid?.subviews.compactMap { $0 as? NSButton }.map { button in
+            "hidden=\(button.isHidden) enabled=\(button.isEnabled) frame=\(NSStringFromRect(button.frame))"
+          } ?? []
+          throw MonitorError(
+            "Invalid \(section.title) summary. Expected \(model.page.metrics.count) controls in "
+              + "\(NSStringFromRect(grid?.bounds ?? .zero)), observed \(controls)")
+        }
+      }
       sample.phases = phases.merging(model.lastNavigationPhases) { current, _ in current }
       sample.phases["dispatch"] = (dispatched - start) * 1_000_000
       sample.section = section
@@ -237,6 +264,20 @@
         !memoryDetails.isHiddenOrHasHiddenAncestor,
         model.page.metrics.contains(where: { $0.label == "Memory in use" })
       else { throw MonitorError("The memory summary and its disclosure must be accessible.") }
+      guard let findEvent = NSEvent.keyEvent(
+        with: .keyDown, location: .zero, modifierFlags: [.command], timestamp: now,
+        windowNumber: window.windowNumber, context: nil, characters: "f",
+        charactersIgnoringModifiers: "f", isARepeat: false, keyCode: 3),
+        NSApp.mainMenu?.performKeyEquivalent(with: findEvent) == true,
+        let field: NSSearchField = view("reading-search", in: window.contentView),
+        field.currentEditor() != nil,
+        let memoryTable: NSTableView = view("readings", in: window.contentView),
+        !memoryTable.isHiddenOrHasHiddenAncestor, memoryTable.numberOfRows == model.page.rows.count
+      else { throw MonitorError("Find did not immediately display the current memory readings.") }
+      memoryDetails.performClick(nil)
+      guard memoryTable.isHiddenOrHasHiddenAncestor else {
+        throw MonitorError("Memory details left its readings visible after collapsing.")
+      }
       memoryDetails.performClick(nil)
       try await until("Memory details did not expose the captured readings.") {
         guard let table: NSTableView = self.view("readings", in: self.window.contentView) else { return false }
@@ -326,6 +367,12 @@
       var evidence: Object = [:]
       do {
         try checkThermalInventory()
+        // Launch Services activates the same window that receives normal user input.
+        let ready = output.deletingLastPathComponent().appendingPathComponent("window-ready")
+        try Data(String(ProcessInfo.processInfo.processIdentifier).utf8).write(to: ready, options: .atomic)
+        try await until("Launch Services did not activate the diagnostic window.", timeout: 15) {
+          NSApp.isActive && self.window.isKeyWindow
+        }
         try await until("Initial live processor and memory sample missing.", timeout: 25) {
           self.model.tooltip.contains("CPU ")
         }
@@ -374,8 +421,7 @@
         }
         if !model.page.metrics.isEmpty {
           guard let grid: MetricGrid = view("summary-metrics", in: window.contentView),
-            grid.subviews.count == model.page.metrics.count,
-            grid.subviews.allSatisfy({ grid.bounds.contains($0.frame) && $0.frame.height > 0 }),
+            visibleMetrics(grid, matching: model.page.metrics),
             disclosure.frame.minY >= grid.frame.maxY
           else { throw MonitorError("Temperature summaries were clipped or overlapped the reading list.") }
         }
@@ -401,7 +447,7 @@
         if let groupMetric = model.page.metrics.first(where: { $0.sensorGroup == "CPU" }),
           let grid: MetricGrid = view("summary-metrics", in: window.contentView),
           let button = grid.subviews.compactMap({ $0 as? NSButton }).first(where: {
-            $0.accessibilityLabel() == groupMetric.label
+            !$0.isHiddenOrHasHiddenAncestor && $0.accessibilityLabel() == groupMetric.label
           })
         {
           disclosure.performClick(nil)

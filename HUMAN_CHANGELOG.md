@@ -6,6 +6,8 @@ The newest section describes the monitoring update and the evidence behind it.
 
 ## A native Mac monitor
 
+- The Mac reuses its summary cards as you move between screens. Find opens the current readings immediately, and cards fit within the window at intermediate widths. Behind the scenes, keyboard checks now verify that the monitor has focus.
+
 - Memory on the Mac shows the amount used and available, and swap use when configured. Open Memory details for individual readings. The hardware scan uses less memory.
 - The Linux window can update just the area that changed while preserving its colors and controls.
 
