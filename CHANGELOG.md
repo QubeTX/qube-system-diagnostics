@@ -4,6 +4,8 @@ All notable changes to SD-300 will be documented in this file.
 
 ## 4.2.0 (unreleased)
 
+- On Mac18,1, read valid HID temperature events by IOKit service identity. Distinct battery and PMU channels can share a product label. Preserve the provider identity in both frontends and retain the existing fallback when HID cannot return readings.
+
 - On Unix, notify an active collector to cancel and reap its helper process group before forcing the collector to exit. Cover cancellation with a real collector running a controlled ping command. Install the Linux shell-discovery test dependency from Ubuntu when it is missing.
 
 - Give the terminal input stream its own wake notification. Collector ticks no longer contend for the keyboard reader mutex. Unix terminal qualification now records the role and state of any surviving owned process when shutdown fails.

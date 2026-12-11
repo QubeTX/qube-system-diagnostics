@@ -14,6 +14,8 @@ The documented physical checklist passes on at least one real Mac.
 
 ## Verification
 
+- 2026-12-11 — The M6 exposed 47 valid HID readings under 38 product names. The fixed worker returned all 47 identities in 20 consecutive captures and 95 total temperature channels plus one fan. Both TUI audience modes retained the distinct rows.
+
 - 2026-12-11 — Quitting during an in-flight diagnostic helper now restores the physical M6 terminal and reaps the helper. The original release executable left that helper running with parent PID 1. Both the isolated end-to-end check and the worker regression passed after the fix.
 
 - 2026-12-11 — In Windows run 48877675718 the original restricted PowerShell fixture passed with both output methods at its original deadline. Run 48876178804 had timed out in this fixture on the GUI runner while the Windows Rust job passed. A later failure will identify the shell and output method.
@@ -60,9 +62,11 @@ The documented physical checklist passes on at least one real Mac.
 
 ## Status
 
-The M6 passed all three sustained resource workloads. Hosted navigation, the remaining hosted resource checks, physical Windows display verification and publication remain open.
+The Mac18,1 thermal worker keeps all live same-name HID channels. The M6 passed the prior sustained resource tests and the separate managed install lifecycle. Universal notarization, physical Windows display verification, target timings and publication remain open.
 
 ## Activity
+
+- 2026-12-11 — On 053fa8b the M6 installer passed fresh install, engine repair, checksum rollback, upgrade from public 4.1.0, GUI self-test and 36 terminal interactions. Both universal app slices matched CI 48883075364. The hardware scan then identified nine missing same-name HID channels. Compare each live service by registry ID and keep the model-specific provider gated to Mac18,1.
 
 - 2026-12-11 — PR CI 48881901257 passed the hosted Ubuntu Rust suite but the unrelated Microsoft APT feed returned HTTP 403 when installing fish. Limit that setup step to Ubuntu distribution sources and retain the native fresh-shell discovery test.
 
