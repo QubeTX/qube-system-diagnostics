@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       resource_seconds:
-        description: "Sequential before/after TUI and foreground/hidden GUI resource windows"
+        description: "900s runs full qualification including 30-minute hidden monitoring and the two-hour Windows Processes soak"
         type: choice
         options: ["0", "330", "900"]
         default: "0"
@@ -364,7 +364,7 @@ jobs:
 
       - name: Measure native release resources before and after
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.resource_seconds != '0' }}
-        timeout-minutes: 120
+        timeout-minutes: ${{ runner.os == 'Windows' && 285 || 165 }}
         shell: bash
         run: python scripts/qualify-native-resources.py 'target/resource-qualification/${{ matrix.target }}' --seconds '${{ inputs.resource_seconds }}' --target '${{ matrix.target }}'
       - uses: actions/upload-artifact@v6

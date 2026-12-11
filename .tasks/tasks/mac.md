@@ -18,6 +18,7 @@ The documented physical checklist passes on at least one real Mac.
 - [x] Read-only installed 4.1.0 baseline on macOS 27.2.1 with 12 logical CPUs and 40 temperature channels.
 - [ ] M6 collector accuracy, full GUI and TUI parity, resource and latency targets, and exact-candidate CI.
 - [ ] Physical install/update/uninstall lifecycle passes
+- [ ] Verify the published crate and public release, public installer checksums and stable routes. Update the installed Mac CLI and application from those released bytes and launch both.
 - [ ] GUI interaction and status-item behavior pass
 - [ ] Notarization/Gatekeeper first-run experience is clean
 
@@ -26,6 +27,10 @@ The documented physical checklist passes on at least one real Mac.
 Physical M6 qualification is active. The AppKit dashboard, compact sidebar, temperature history and HID inventory are implemented. Full timing, resource and installer gates remain open.
 
 ## Activity
+
+- 2026-12-11 — Current AppKit panels passed complete functional navigation, both redacted exports and a two-minute physical resource smoke. Worst Mac navigation p95 29.579 ms still exceeds 16.7 ms. Gate release on functional installer checks, full resources, timing and verified public installation.
+
+- 2026-12-11 — Operator requires publication, deployment and installation on this Mac before completion. GitHub latest, crates.io, the installed CLI and the installed app all report 4.1.0.
 
 - 2026-12-11 — The M6 candidate verifies native settings, search, inspection, both redacted exports and all twelve interaction cohorts. The compact-cell build reached all nine sections by pointer at 650 by 420, then verified temperature units, search, inspection and both exports. PR #18 remains in qualification.
 

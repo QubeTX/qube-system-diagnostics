@@ -239,6 +239,11 @@
       editor.selectAll(nil)
       editor.deleteBackward(nil)
       try await until("Clearing the filter did not restore readings.") { table.numberOfRows > 0 }
+      guard let cell = table.view(atColumn: 0, row: 0, makeIfNecessary: true),
+        cell.accessibilityRole() == .staticText,
+        let title = cell.accessibilityValue() as? String,
+        self.model.page.rows.contains(where: { $0.title == title })
+      else { throw MonitorError("The reading cell did not expose the displayed label to accessibility.") }
       table.selectRowIndexes(IndexSet(integer: 0), byExtendingSelection: false)
       inspector.performClick(nil)
       try await until("Reading inspector did not open for the selected row.") {
@@ -306,6 +311,13 @@
         guard let disclosure: NSButton = view("reading-disclosure", in: window.contentView) else {
           throw MonitorError("Sensor disclosure missing.")
         }
+        if !model.page.metrics.isEmpty {
+          guard let grid: MetricGrid = view("summary-metrics", in: window.contentView),
+            grid.subviews.count == model.page.metrics.count,
+            grid.subviews.allSatisfy({ grid.bounds.contains($0.frame) && $0.frame.height > 0 }),
+            disclosure.frame.minY >= grid.frame.maxY
+          else { throw MonitorError("Temperature summaries were clipped or overlapped the reading list.") }
+        }
         if let path = ProcessInfo.processInfo.environment["SD300_THERMAL_PREVIEW"] {
           let capture = Process()
           capture.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
@@ -331,10 +343,12 @@
             $0.accessibilityLabel() == groupMetric.label
           })
         {
+          disclosure.performClick(nil)
           button.performClick(nil)
           try await until("The CPU tile did not reveal its individual channels.") {
             let table: NSTableView? = self.view("readings", in: self.window.contentView)
-            return table?.numberOfRows == self.model.page.rows.filter { $0.group == "CPU" }.count
+            return table?.isHiddenOrHasHiddenAncestor == false
+              && table?.numberOfRows == self.model.page.rows.filter { $0.group == "CPU" }.count
           }
         }
         window.setContentSize(NSSize(width: 650, height: 420))

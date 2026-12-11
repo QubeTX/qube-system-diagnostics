@@ -2,6 +2,16 @@
 import math
 
 
+def gui_measurement_windows(seconds, *, windows, candidate):
+    """A full candidate run includes sustained hidden monitoring and the Windows soak."""
+    full = seconds == 900
+    result = [("gui-foreground", "Thermals", False, seconds),
+              ("gui-hidden", "Overview", True, 1800 if full else seconds)]
+    if full and windows and candidate:
+        result.append(("processes-soak-2h", "Processes", False, 7200))
+    return result
+
+
 def resource_verdict(report, version, *, frontend, hidden=False, windows=False, darwin=False, seconds=900):
     if frontend not in ("tui", "gui") or (frontend == "tui" and hidden):
         raise ValueError("Invalid resource measurement mode")

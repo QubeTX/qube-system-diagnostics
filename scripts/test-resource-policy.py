@@ -1,10 +1,21 @@
 """The approved exception changes resource ceilings, never missing/failing evidence."""
 import copy
 import unittest
-from resource_policy import resource_verdict
+from resource_policy import gui_measurement_windows, resource_verdict
 
 
 class ResourcePolicyTests(unittest.TestCase):
+    def test_release_windows_include_hidden_duration_and_candidate_windows_soak(self):
+        for windows in (False, True):
+            for candidate in (False, True):
+                short = gui_measurement_windows(330, windows=windows, candidate=candidate)
+                self.assertEqual([row[3] for row in short], [330, 330])
+                full = gui_measurement_windows(900, windows=windows, candidate=candidate)
+                self.assertEqual(full[:2], [("gui-foreground", "Thermals", False, 900),
+                                            ("gui-hidden", "Overview", True, 1800)])
+                self.assertEqual(full[2:], [("processes-soak-2h", "Processes", False, 7200)]
+                                 if windows and candidate else [])
+
     def report(self):
         return dict(build="release", measured_seconds=900, samples=3000,
                     cpu_percent_one_core=4, rss_mib_max=200, private_mib_max=300,

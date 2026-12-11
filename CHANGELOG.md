@@ -4,6 +4,11 @@ All notable changes to SD-300 will be documented in this file.
 
 ## 4.2.0 (unreleased)
 
+- Lay out Mac dashboard panels at their measured heights and draw reusable native table cells with accessible values. Verify thermal card bounds and opening the CPU sensor group from the collapsed state.
+
+- Avoid redundant blending of transparent pixels in the Windows and Linux renderer. Verify exact output for every destination channel and alpha byte, including transparent destinations with nonzero color data.
+- Include the 30-minute hidden measurement and Windows two-hour Processes soak in the full native resource dispatch.
+
 - Build the Mac reading table on demand, reuse sidebar cells, allocate fan level indicators when a ratio is available, and coalesce section preference writes off the navigation path.
 - Exercise compact navigation, temperature units, search, inspection and both redacted exports through AppKit controls. Check Darwin physical footprint in extended qualification and keep successful RSS reads for short-lived helpers. Update both Rust lockfiles to pin-project-lite 0.2.19.
 

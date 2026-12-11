@@ -6,6 +6,10 @@ The newest section describes the monitoring update and the evidence behind it.
 
 ## A native Mac monitor
 
+- The dashboard fits the temperature summaries and history to the window. Selecting the processor temperature opens its individual sensors. The readings table exposes each displayed value to assistive software.
+
+- Behind the scenes, Windows and Linux skip unnecessary work when drawing transparent parts of the window. The full performance run now also checks sustained background monitoring and a long Windows process-monitoring session.
+
 - The Mac window opens with the summaries you use first and loads the full list when you open it. Moving between sections takes less work.
 - Behind the scenes, the Mac checks now exercise the smallest window, switching temperature units, searching readings, inspecting a row and opening both export actions. They also check memory used by short-lived helpers. A shared dependency was refreshed.
 

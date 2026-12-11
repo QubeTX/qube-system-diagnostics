@@ -985,7 +985,7 @@ index 5ad2932..9e84877 100644
      if (!host || !host->tray_active) return 0;
      host->tray_items.clear();
 diff --git a/src/primitives/canvas/reference.zig b/src/primitives/canvas/reference.zig
-index bbf819b..ca060b5 100644
+index bbf819b583b28eb21eead3f69fb1baec6c92cfc1..4f424ac2cce8e7dcdd0c106ca454104c7f54fe20 100644
 --- a/src/primitives/canvas/reference.zig
 +++ b/src/primitives/canvas/reference.zig
 @@ -84,6 +84,56 @@ const referenceDistanceToSegment = reference_paths.referenceDistanceToSegment;
@@ -1620,10 +1620,16 @@ index bbf819b..ca060b5 100644
          return true;
      }
  
-@@ -915,6 +1385,14 @@ pub const ReferenceRenderSurface = struct {
+@@ -915,6 +1385,20 @@ pub const ReferenceRenderSurface = struct {
  
      fn blendPixel(self: ReferenceRenderSurface, x: usize, y: usize, color: Color, opacity: f32) void {
          const index = (y * self.width + x) * 4;
++        if (color.a == 0 or opacity == 0) {
++            // An empty destination is canonical transparent black even if it
++            // contained nonzero RGB. All other byte colors round-trip unchanged.
++            if (self.pixels[index + 3] == 0) @memset(self.pixels[index..][0..4], 0);
++            return;
++        }
 +        if (opacity >= 1 and color.a >= 1) {
 +            const out = colorToRgba8(color);
 +            self.pixels[index + 0] = out[0];
@@ -1635,7 +1641,7 @@ index bbf819b..ca060b5 100644
          const dst = [4]u8{
              self.pixels[index + 0],
              self.pixels[index + 1],
-@@ -934,6 +1412,14 @@ pub const ReferenceRenderSurface = struct {
+@@ -934,6 +1418,14 @@ pub const ReferenceRenderSurface = struct {
      /// `CoverageBlend`).
      fn blendPixelCoverage(self: ReferenceRenderSurface, x: usize, y: usize, color: Color, coverage: f32, opacity: f32, blend: CoverageBlend) void {
          const index = (y * self.width + x) * 4;
@@ -1650,7 +1656,7 @@ index bbf819b..ca060b5 100644
          const dst = [4]u8{
              self.pixels[index + 0],
              self.pixels[index + 1],
-@@ -988,8 +1474,10 @@ const ReferenceCoverageSink = struct {
+@@ -988,8 +1480,10 @@ const ReferenceCoverageSink = struct {
      transform: Affine,
      opacity: f32,
      coverage_blend: CoverageBlend,
@@ -1661,7 +1667,7 @@ index bbf819b..ca060b5 100644
          if (x < 0 or y < 0) return;
          const px: usize = @intCast(x);
          const py: usize = @intCast(y);
-@@ -1000,6 +1488,22 @@ const ReferenceCoverageSink = struct {
+@@ -1000,6 +1494,22 @@ const ReferenceCoverageSink = struct {
      }
  };
  
@@ -1684,7 +1690,7 @@ index bbf819b..ca060b5 100644
  fn referenceVectorClip(pixel_rect: ReferencePixelRect) vector.ClipRect {
      return .{
          .x0 = @intCast(pixel_rect.x),
-@@ -1047,6 +1551,88 @@ fn referenceMemoParamsHash(kind: u8, command: RenderCommand, value: anytype) u64
+@@ -1047,6 +1557,88 @@ fn referenceMemoParamsHash(kind: u8, command: RenderCommand, value: anytype) u64
      return hasher.final();
  }
  
@@ -1773,7 +1779,7 @@ index bbf819b..ca060b5 100644
  /// Recursively hash a plain value BIT-EXACTLY: floats hash their bit
  /// patterns (so -0.0 and 0.0, or two NaNs, are distinct keys — stricter
  /// than `==`, which can only cause a spurious miss, never a wrong hit).
-@@ -1124,6 +1710,93 @@ fn referenceScaleRect(rect: geometry.RectF, scale: f32) geometry.RectF {
+@@ -1124,6 +1716,93 @@ fn referenceScaleRect(rect: geometry.RectF, scale: f32) geometry.RectF {
      return geometry.RectF.init(rect.x * scale, rect.y * scale, rect.width * scale, rect.height * scale);
  }
  
@@ -1867,7 +1873,7 @@ index bbf819b..ca060b5 100644
  
  fn referencePixelCenter(x: usize, y: usize) geometry.PointF {
      return geometry.PointF.init(@as(f32, @floatFromInt(x)) + 0.5, @as(f32, @floatFromInt(y)) + 0.5);
-@@ -1193,6 +1866,90 @@ fn referenceSampleLinearGradient(gradient: LinearGradient, transform: Affine, po
+@@ -1193,6 +1872,106 @@ fn referenceSampleLinearGradient(gradient: LinearGradient, transform: Affine, po
      return previous.color;
  }
  
@@ -1935,6 +1941,22 @@ index bbf819b..ca060b5 100644
 +        return stops[stops.len - 1].color;
 +    }
 +};
++
++test "transparent fills preserve every destination channel and alpha" {
++    var pixels: [4]u8 = undefined;
++    const surface = try ReferenceRenderSurface.init(1, 1, &pixels);
++    for (0..256) |alpha| {
++        for (0..256) |channel| {
++            const c: u8 = @intCast(channel);
++            const dest = [4]u8{ c, 255 - c, c / 2, @intCast(alpha) };
++            for ([_]Color{ Color.rgba8(255, 94, 26, 0), Color.rgb8(11, 22, 33) }, [_]f32{ 1, 0 }) |color, opacity| {
++                pixels = dest;
++                surface.blendPixel(0, 0, color, opacity);
++                try std.testing.expectEqual(blendRgba8(dest, color, opacity), pixels);
++            }
++        }
++    }
++}
 +
 +test "prepared gradient preserves scalar samples across clipped and fractional spans" {
 +    const stops = [_]drawing_model.GradientStop{

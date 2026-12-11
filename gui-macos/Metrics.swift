@@ -127,15 +127,13 @@ final class MetricGrid: NSView {
   private var buttons: [MetricButton] = []
   private var reusableButtons: [MetricButton] = []
   var onSelect: ((Metric) -> Void)?
-  private var columns: Int { bounds.width >= 720 ? (buttons.count > 4 ? 3 : 4) : 2 }
-  private var measuredColumns = 2
+  private func columns(at width: CGFloat) -> Int { width >= 720 ? (buttons.count > 4 ? 3 : 4) : 2 }
   private let heightPerRow: CGFloat = 92
   private let gap: CGFloat = 8
-  override var intrinsicContentSize: NSSize {
+  func height(for width: CGFloat) -> CGFloat {
+    let columns = columns(at: width)
     let rows = (buttons.count + columns - 1) / columns
-    return NSSize(
-      width: NSView.noIntrinsicMetric,
-      height: CGFloat(rows) * heightPerRow + CGFloat(max(0, rows - 1)) * gap)
+    return CGFloat(rows) * heightPerRow + CGFloat(max(0, rows - 1)) * gap
   }
   func show(_ values: [Metric]) {
     if buttons.count != values.count {
@@ -150,7 +148,6 @@ final class MetricGrid: NSView {
         addSubview(button)
         buttons.append(button)
       }
-      invalidateIntrinsicContentSize()
       needsLayout = true
     }
     for (button, value) in zip(buttons, values) { button.display(value) }
@@ -158,11 +155,7 @@ final class MetricGrid: NSView {
   }
   override func layout() {
     super.layout()
-    if columns != measuredColumns {
-      measuredColumns = columns
-      invalidateIntrinsicContentSize()
-    }
-    let n = min(columns, max(1, buttons.count))
+    let n = min(columns(at: bounds.width), max(1, buttons.count))
     let width = (bounds.width - CGFloat(n - 1) * gap) / CGFloat(n)
     for (index, button) in buttons.enumerated() {
       button.frame = NSRect(

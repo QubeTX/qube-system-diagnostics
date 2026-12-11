@@ -1,5 +1,47 @@
 import AppKit
 
+/// The table owns selection and accessibility rows. Each reusable cell draws
+/// one read-only string using the native font, truncation and selection color.
+private final class ReadingCell: NSTableCellView {
+  private static let paragraph: NSParagraphStyle = {
+    let style = NSMutableParagraphStyle()
+    style.lineBreakMode = .byTruncatingTail
+    return style
+  }()
+  private static let font = NSFont.systemFont(ofSize: NSFont.systemFontSize)
+  private var text = ""
+  override init(frame: NSRect) {
+    super.init(frame: frame)
+    setAccessibilityElement(true)
+    setAccessibilityRole(.staticText)
+  }
+  required init?(coder: NSCoder) { return nil }
+  override var backgroundStyle: NSView.BackgroundStyle {
+    didSet { if backgroundStyle != oldValue { needsDisplay = true } }
+  }
+  func display(_ value: String) {
+    guard value != text else { return }
+    text = value
+    toolTip = value
+    setAccessibilityValue(value)
+    needsDisplay = true
+  }
+  override func draw(_ dirtyRect: NSRect) {
+    let font = Self.font
+    let height = ceil(font.ascender - font.descender + font.leading)
+    let rect = NSRect(
+      x: 2, y: floor(bounds.midY - height / 2), width: max(0, bounds.width - 4), height: height)
+    let color = backgroundStyle == .emphasized ? NSColor.alternateSelectedControlTextColor : .labelColor
+    (text as NSString).draw(in: rect, withAttributes: [
+      .font: font, .foregroundColor: color, .paragraphStyle: Self.paragraph,
+    ])
+  }
+  override func viewDidChangeEffectiveAppearance() {
+    super.viewDidChangeEffectiveAppearance()
+    needsDisplay = true
+  }
+}
+
 final class ReadingTable: NSObject, NSTableViewDataSource, NSTableViewDelegate {
   var selectionChanged: (String?) -> Void = { _ in }
   var inspect: (String) -> Void = { _ in }
@@ -10,13 +52,11 @@ final class ReadingTable: NSObject, NSTableViewDataSource, NSTableViewDelegate {
   func tableView(_ tableView: NSTableView, viewFor column: NSTableColumn?, row: Int) -> NSView? {
     guard displayed.indices.contains(row), let column = column else { return nil }
     let cell =
-      tableView.makeView(withIdentifier: column.identifier, owner: nil) as? NSTextField
-      ?? NSTextField(labelWithString: "")
+      tableView.makeView(withIdentifier: column.identifier, owner: nil) as? ReadingCell
+      ?? ReadingCell(frame: .zero)
     cell.identifier = column.identifier
-    cell.lineBreakMode = .byTruncatingTail
     let item = displayed[row]
-    cell.stringValue = column.identifier.rawValue == "name" ? item.title : item.value
-    cell.toolTip = cell.stringValue
+    cell.display(column.identifier.rawValue == "name" ? item.title : item.value)
     return cell
   }
   func tableViewSelectionDidChange(_ notification: Notification) {
@@ -60,11 +100,9 @@ final class ReadingTable: NSObject, NSTableViewDataSource, NSTableViewDelegate {
         for (index, column) in table.tableColumns.enumerated() {
           let value = column.identifier.rawValue == "name" ? item.title : item.value
           if let cell = table.view(atColumn: index, row: row, makeIfNecessary: false)
-            as? NSTextField,
-            cell.stringValue != value
+            as? ReadingCell
           {
-            cell.stringValue = value
-            cell.toolTip = value
+            cell.display(value)
           }
         }
       }
