@@ -9,9 +9,16 @@ private final class DashboardDocument: NSView {
 /// search field stretches into the remaining width when the window resizes.
 private final class ControlStrip: NSView {
   private var visibleControls: [NSView] { subviews.filter { !$0.isHidden } }
+  // Native control sizes describe alignment rectangles. Older macOS buttons
+  // draw part of their bezel outside that rectangle.
+  private func controlSize(_ control: NSView) -> NSSize {
+    let size = control.intrinsicContentSize
+    let rect = NSRect(x: 0, y: 0, width: max(0, size.width), height: max(0, size.height))
+    return control.frame(forAlignmentRect: rect).size
+  }
   override var fittingSize: NSSize {
     let controls = visibleControls
-    let sizes = controls.map(\.intrinsicContentSize)
+    let sizes = controls.map(controlSize)
     return NSSize(
       width: sizes.reduce(0) { $0 + max(0, $1.width) } + CGFloat(max(0, sizes.count - 1)) * 8,
       height: sizes.map(\.height).max() ?? 0)
@@ -19,12 +26,13 @@ private final class ControlStrip: NSView {
   override func layout() {
     super.layout()
     let controls = visibleControls
-    let fixed = controls.filter { !($0 is NSSearchField) }.reduce(CGFloat(0)) {
-      $0 + max(0, $1.intrinsicContentSize.width)
+    let sizes = controls.map(controlSize)
+    let items = zip(controls, sizes)
+    let fixed = items.reduce(CGFloat(0)) { width, item in
+      width + (item.0 is NSSearchField ? 0 : item.1.width)
     }
     var x: CGFloat = 0
-    for control in controls {
-      let size = control.intrinsicContentSize
+    for (control, size) in items {
       let width = control is NSSearchField
         ? max(0, bounds.width - fixed - CGFloat(controls.count - 1) * 8)
         : min(max(0, size.width), max(0, bounds.width - x))
@@ -101,6 +109,7 @@ final class Dashboard: NSViewController, NSSearchFieldDelegate, NSMenuDelegate, 
     titleField.setContentHuggingPriority(.defaultLow, for: .horizontal)
     let info = button("Inspector", #selector(showInspector))
     info.identifier = NSUserInterfaceItemIdentifier("reading-inspector")
+    actions.identifier = NSUserInterfaceItemIdentifier("dashboard-actions")
     actions.addItem(withTitle: "Actions")
     actions.menu?.delegate = self
     header = controlStrip([titleField, actions, info])

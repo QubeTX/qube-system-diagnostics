@@ -14,6 +14,8 @@ The documented physical checklist passes on at least one real Mac.
 
 ## Verification
 
+- 2026-12-11 — On macOS 15 the native header clipped Actions and Inspector at their intrinsic sizes. Full AppKit frame sizing displayed both titles. Run 48898419745 exercised their visible bounds on all nine compact pages on both Intel and Apple Silicon. Both exports and shutdown passed. The original navigation limits still failed.
+
 - 2026-12-11 — Exact ff970d9 Windows installers passed all four lifecycle tests in 48892177451. M6 compact Processes focus and all four visits passed. Hidden resources passed. Foreground summed RSS and the return to CPU missed their targets.
 
 - 2026-12-11 — The M6 app displayed both CPU and GPU series names, including every letter of the purple GPU label. Native label bounds, isolated exports and clean closure passed in the physical interaction check. Run 48889409249 verified closure and exports on both hosted Mac architectures. Navigation still exceeds the frame limit.
@@ -69,6 +71,8 @@ The documented physical checklist passes on at least one real Mac.
 Both frontends reported the M6 sensor inventory. Compact Processes, keyboard focus, isolated exports and hidden GUI resources passed. Foreground memory and navigation still block publication.
 
 ## Activity
+
+- 2026-12-11 — Use native alignment insets for dashboard controls. The M6 reports zero insets for the two affected buttons. Compare the physical chart renderer and recheck the shipping window after the M6 terminal measurement on ca43c86.
 
 - 2026-12-11 — Verify the native installer and terminal on the M6. Qualify the Intel-tested terminal notifications through the ordinary PR matrix.
 

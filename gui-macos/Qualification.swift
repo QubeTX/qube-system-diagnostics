@@ -253,6 +253,18 @@
       throw MonitorError("Menu action unavailable: " + title)
     }
 
+    private func checkHeaderButtons() throws {
+      for id in ["dashboard-actions", "reading-inspector"] {
+        guard let button: NSButton = view(id, in: window.contentView),
+          !button.isHiddenOrHasHiddenAncestor else { throw MonitorError("Missing header control: " + id) }
+        let usable = button.alignmentRect(forFrame: button.visibleRect).size
+        let ideal = button.intrinsicContentSize
+        guard usable.width + 0.5 >= ideal.width, usable.height + 0.5 >= ideal.height else {
+          throw MonitorError("Header control clipped: " + button.title + " at " + NSStringFromSize(usable))
+        }
+      }
+    }
+
     private func checkPreferencesAndExports() async throws {
       let hadTemperature = model.page.rows.contains { $0.value.hasSuffix("°C") }
       try menuAction("Settings…")
@@ -493,6 +505,7 @@
             disclosure.frame.minY >= grid.frame.maxY
           else { throw MonitorError("Temperature summaries were clipped or overlapped the reading list.") }
         }
+        try checkHeaderButtons()
         let hasCPUHistory = model.page.chart.contains { $0.value != nil }
         let hasGPUHistory = model.page.secondaryChart.contains { $0.value != nil }
         if hasCPUHistory || hasGPUHistory {
@@ -541,6 +554,7 @@
         settle()
         for section in Section.allCases {
           _ = try await select(section, keyboard: false)
+          try checkHeaderButtons()
         }
         _ = try await select(.thermals, keyboard: true)
         try await checkPreferencesAndExports()
