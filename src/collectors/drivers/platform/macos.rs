@@ -1,10 +1,13 @@
-use crate::collectors::command::{run_output, run_stdout, CommandError, CommandTimeout};
-use crate::collectors::drivers::{
-    DeviceCategory, DeviceInfo, DeviceStatus, DriverData, ServiceInfo,
-};
+#[cfg(target_os = "macos")]
+use crate::collectors::command::run_stdout;
+use crate::collectors::command::{run_output, CommandError, CommandTimeout};
+use crate::collectors::drivers::{DeviceCategory, DeviceInfo, DeviceStatus};
+#[cfg(target_os = "macos")]
+use crate::collectors::drivers::{DriverData, ServiceInfo};
 use crate::observation::Observation;
 use serde_json::Value;
 
+#[cfg(target_os = "macos")]
 pub fn collect() -> DriverData {
     let mut data = DriverData::default();
     match run_stdout(
@@ -290,6 +293,7 @@ mod tests {
         assert_eq!(data.attention_devices().count(), 0);
     }
     #[test]
+    #[cfg(target_os = "macos")]
     fn native_hid_properties_match_the_registry_tool_inventory() {
         let native =
             crate::collectors::apple_inventory::hid_registry().expect("native HID iterator");

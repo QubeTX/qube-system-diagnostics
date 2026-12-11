@@ -27,6 +27,8 @@ Physical M6 qualification is active. The AppKit dashboard, compact sidebar, temp
 
 ## Activity
 
+- 2026-12-11 — CI 48746362542 on 5efa7e5 exposed a Mac-only IOKit reference while compiling portable parser fixtures on other hosts. Restrict live hardware calls to macOS and preserve the shared fixtures.
+
 - 2026-12-11 — Physical Mac18,1 HID inventory matched the registry utility for all 17 entries and their displayed fields. All 12 interaction cohorts completed in the table-update run. Refresh frame-work p95 7.88–9.28 ms. Previous candidate bf0ec43 and CI 48722407335 have no release exception.
 
 - 2026-12-10 — Native libproc verified against owned IPv4 TCP and IPv6 UDP sockets. Physical 120 s foreground run with all required workers closed cleanly, 1.802% CPU and 154.516 MiB peak RSS. Original RSS gate remains open. Candidate TUI passed both modes and restored the terminal. PR #18 previously advanced to 10981c4.

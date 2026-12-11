@@ -4,6 +4,8 @@ All notable changes to SD-300 will be documented in this file.
 
 ## 4.2.0 (unreleased)
 
+- Build the live HID provider and parity check on macOS while testing its portable parsing fixtures on all targets.
+
 - Plot live CPU and GPU temperatures against capture time on macOS, retain gaps, and support Fahrenheit and Celsius. Update visible process cells in place and reuse metric controls during keyboard and pointer navigation.
 - Start hidden Mac monitoring with its saved collection profile and create the dashboard on first open. Query the four displayed HID properties through IOKit, with the registry tool as a fallback. Start canonical collector workers without building the public CLI parser.
 - Reuse gradient stop conversions and fill contiguous opaque spans in the Windows and Linux software renderer. Test exact gradient output against the scalar sampler.
