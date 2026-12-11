@@ -1,0 +1,47 @@
+name: Profile SD-300 Linux navigation
+on:
+  push:
+    branches: [codex/sd300-420-linux-navigation-profile]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  profile:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Fetch the production binary and its qualification hashes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download 48847775216 -n sd300-native-gui-linux-gnu-x86_64 -D target/download
+          gh run download 48847775216 -n sd300-gui-resource-smoke-linux-gnu-x86_64 -D target/reports
+          python3 - <<'PY'
+          import hashlib,json,os,pathlib
+          base=pathlib.Path("target/download")
+          gui=next(base.glob("**/zig-out/bin/sd300-gui"))
+          meta=json.loads(next(pathlib.Path("target/reports").rglob("foreground.json")).read_text())
+          for name,key in [("sd300-gui","sha256"),("libsd300_engine.so","engine_sha256"),("sd300","collector_sha256")]:
+              path=gui.with_name(name)
+              assert hashlib.sha256(path.read_bytes()).hexdigest()==meta[key],name
+              path.chmod(0o755)
+          with open(os.environ["GITHUB_ENV"], "a") as stream:
+              print("SD300_DIAGNOSTIC_GUI="+str(gui.resolve()),file=stream)
+          PY
+      - name: Install profiling and window tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libgtk-4-1 xvfb xauth xdotool dbus-x11 linux-tools-generic
+      - name: Sample the GUI while navigating the live inventory
+        run: |
+          perf_bin=$(find /usr/lib/linux-tools -type f -name perf | sort -V | tail -1)
+          test -x "$perf_bin"
+          GDK_BACKEND=x11 xvfb-run -a dbus-run-session -- python3 scripts/profile-linux-navigation.py "$SD300_DIAGNOSTIC_GUI" "$perf_bin"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: sd300-linux-navigation-profile
+          path: navigation-profile.txt
+          if-no-files-found: error
