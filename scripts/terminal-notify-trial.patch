@@ -1,0 +1,124 @@
+--- a/src/app.rs
++++ b/src/app.rs
+@@ -2,7 +2,7 @@
+ use futures::StreamExt;
+ use ratatui::DefaultTerminal;
+ use std::time::Duration;
+-use tokio::time::interval;
++use tokio::time::{sleep_until, Instant};
+ 
+ use crate::collectors::SystemSnapshot;
+ use crate::error::Result;
+@@ -165,9 +165,14 @@
+         self.preferences.ascii |= std::env::var_os("SD300_ASCII").is_some()
+             || std::env::var("TERM").is_ok_and(|s| s == "dumb");
+         let _mouse = MouseSession::new(self.preferences.mouse_enabled)?;
+-        self.monitor = Some(Monitor::start(Profile::Full));
+-        let mut poll = interval(Duration::from_millis(50));
+-        poll.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
++        let updates = std::sync::Arc::new(tokio::sync::Notify::new());
++        self.monitor = Some(Monitor::start_notifying(
++            Profile::Full,
++            Some(updates.clone()),
++        ));
++        let mut next_poll = Instant::now();
++        let mut next_age = next_poll;
++        let mut requested = true;
+         // Crossterm checks a mutex shared with its blocking input reader on every
+         // poll. Give the stream its own waker so a collector timer tick does
+         // not contend for that mutex. Input still wakes this loop immediately.
+@@ -187,8 +192,26 @@
+                 self.monitor.take();
+                 return Ok(());
+             }
++            // Batch provider arrivals within the existing 50 ms presentation window.
++            // A quiet monitor needs only the next age boundary. Explicit actions
++            // retain their normal completion polling, and input wakes independently.
++            let active = self.exporter.running()
++                || self.companion.state.running
++                || self.storage_probe.state.running
++                || self.optional_setup.state.running;
++            let deadline = if requested || active {
++                next_poll.min(next_age)
++            } else {
++                next_age
++            };
+             tokio::select! {
+-                _ = poll.tick() => {
++                _ = updates.notified(), if !requested => { requested = true; }
++                _ = sleep_until(deadline) => {
++                    requested = false;
++                    let now = Instant::now();
++                    next_poll = now + Duration::from_millis(50);
++                    let wall = crate::collectors::sampling::unix_ms();
++                    next_age = now + Duration::from_millis(1000 - wall % 1000);
+                     if self.exporter.poll() { dirty = true; }
+                     if self.storage_probe.poll() {
+                         self.live_while_paused.as_mut().unwrap_or(&mut self.snapshot).storage_probe = self.storage_probe.state.clone();
+@@ -221,6 +244,7 @@
+                     }
+                 }
+                 event = events.next() => {
++                    requested = true;
+                     match event {
+                         Some(Ok(event)) => { self.handle_event(event); dirty = true; }
+                         Some(Err(error)) => return Err(error.into()),
+--- a/src/monitor.rs
++++ b/src/monitor.rs
+@@ -120,6 +120,7 @@
+     sort: AtomicU8,
+     retry: [AtomicBool; 8],
+     slots: [Mutex<Option<Update>>; 8],
++    updates: Option<Arc<tokio::sync::Notify>>,
+     wakers: [Mutex<Option<thread::Thread>>; 8],
+     inventory: InventoryGate,
+ }
+@@ -171,11 +172,19 @@
+ 
+ impl Monitor {
+     pub fn start(profile: Profile) -> Self {
++        Self::start_notifying(profile, None)
++    }
++
++    pub(crate) fn start_notifying(
++        profile: Profile,
++        updates: Option<Arc<tokio::sync::Notify>>,
++    ) -> Self {
+         let shared = Arc::new(Shared {
+             stop: AtomicBool::new(false),
+             profile: AtomicU8::new(profile as u8),
+             sort: AtomicU8::new(0),
+             retry: std::array::from_fn(|_| AtomicBool::new(false)),
++            updates,
+             slots: std::array::from_fn(|_| Mutex::new(None)),
+             wakers: std::array::from_fn(|_| Mutex::new(None)),
+             inventory: InventoryGate::default(),
+@@ -464,6 +473,9 @@
+             expected,
+             sequence,
+         });
++        if let Some(updates) = &shared.updates {
++            updates.notify_one();
++        }
+         let delay = if failures == 0 {
+             expected
+         } else {
+@@ -485,6 +497,7 @@
+                 profile: AtomicU8::new(0),
+                 sort: AtomicU8::new(0),
+                 retry: std::array::from_fn(|_| AtomicBool::new(false)),
++                updates: None,
+                 slots: std::array::from_fn(|_| Mutex::new(None)),
+                 wakers: std::array::from_fn(|_| Mutex::new(None)),
+                 inventory: InventoryGate::default(),
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -44,7 +44,7 @@
+ [dependencies]
+ ratatui = "0.30.0"
+ crossterm = { version = "0.29", features = ["event-stream"] }
+-tokio = { version = "1", features = ["rt-multi-thread", "macros", "time"] }
++tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "sync"] }
+ sysinfo = { version = "0.39", default-features = false, features = ["component", "disk", "network", "system"] }
+ clap = { version = "4.5", features = ["derive"] }
+ thiserror = "2.0"
