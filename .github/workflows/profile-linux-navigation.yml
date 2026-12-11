@@ -1,4 +1,4 @@
-name: Verify legacy X11 renderer memory
+name: Attribute sustained Intel collector costs
 on:
   push:
     branches: [codex/sd300-420-linux-navigation-profile]
@@ -6,54 +6,25 @@ permissions:
   contents: read
 jobs:
   measure:
-    runs-on: ubuntu-22.04
-    timeout-minutes: 45
+    runs-on: macos-15-intel
+    timeout-minutes: 18
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v6
-        with:
-          node-version: 24
-          cache: npm
-          cache-dependency-path: gui/package-lock.json
-      - uses: mlugg/setup-zig@v2
-        with:
-          version: 0.16.0
-      - uses: actions/setup-python@v6
-        with:
-          python-version: '3.12'
-      - name: Exercise GTK display discovery and renderer overrides
-        run: |
-          set -euo pipefail
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends libgtk-4-dev libglib2.0-dev libgdk-pixbuf-2.0-dev patchelf pax-utils xz-utils xvfb xauth xdotool dbus-x11
-          mkdir -p target
-          cc -Wall -Wextra -Werror scripts/test-linux-window-visibility.c gui/src/platform/window_visibility_linux.c $(pkg-config --cflags --libs gtk4) -o target/test-linux-window-visibility
-          xvfb-run -a target/test-linux-window-visibility
-      - name: Build the production CLI, engine and GUI
+      - name: Measure live Intel volume and thermal sources
         run: |
           set -euo pipefail
           rustup toolchain install 1.95 --profile minimal --component rustfmt,clippy
           rustup default 1.95
-          python -m pip install 'psutil==7.2.2'
-          cargo build --release --locked --bin sd300
-      - name: Build the Linux GUI with its release fonts
-        env:
-          SD300_MAKIRA_FONT_BROTLI_BASE64_PART_1: ${{ secrets.SD300_MAKIRA_FONT_BROTLI_BASE64_PART_1 }}
-          SD300_MAKIRA_FONT_BROTLI_BASE64_PART_2: ${{ secrets.SD300_MAKIRA_FONT_BROTLI_BASE64_PART_2 }}
-          SD300_GAIL_ROCK_FONT_BROTLI_BASE64: ${{ secrets.SD300_GAIL_ROCK_FONT_BROTLI_BASE64 }}
-        run: |
-          set -euo pipefail
-          bash scripts/build-native-gui.sh linux-gnu-x86_64
-          cp target/release/sd300 target/native-gui-stage/linux-gnu-x86_64/app/zig-out/bin/sd300
-      - name: Measure fifteen minutes of live Thermals monitoring
-        run: |
-          set -euo pipefail
-          GDK_BACKEND=x11 xvfb-run -a dbus-run-session -- python scripts/measure-gui-unix.py target/native-gui-stage/linux-gnu-x86_64/app/zig-out/bin/sd300-gui --seconds 900 --section Thermals --enforce-gates --output target/memory/foreground.json --revision '${{ github.sha }}'
+          python3 scripts/intel-provider-stages.py
+          cargo build --release --locked --example profile-monitor
+          target/release/examples/profile-monitor 12 --slow >target/slow.json 2>target/slow.log
+          rg '^CHANNELS|^PROVIDER' target/slow.log
       - uses: actions/upload-artifact@v6
         if: always()
         with:
-          name: sustained-cairo-x11-memory
-          if-no-files-found: error
-          path: target/memory/foreground.json
+          name: intel-live-provider-attribution
+          path: |
+            target/slow.json
+            target/slow.log
