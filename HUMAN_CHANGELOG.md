@@ -6,6 +6,8 @@ The newest section describes the monitoring update and the evidence behind it.
 
 ## A native Mac monitor
 
+- Behind the scenes, the Windows and Linux apps on Intel and AMD computers do less arithmetic when blending text and edges. The displayed colors stay the same.
+
 - On supported Macs, the terminal and app show the internal drive’s temperature alongside the other sensors. The reading works without an administrator password.
 
 - Windows and Linux spend less time preparing letters when you switch between lists.

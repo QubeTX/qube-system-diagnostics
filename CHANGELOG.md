@@ -4,6 +4,8 @@ All notable changes to SD-300 will be documented in this file.
 
 ## 4.2.0 (unreleased)
 
+- On x86-64, quantize software-rendered color channels and light-table indexes using a widened half-step and integer conversion. Boundary tests cover every byte and lookup index.
+
 - On macOS, read the NVMe SMART health log from whole physical drives using the read-only IOKit interface. The collector reports the composite temperature and its source in the terminal, native app and diagnostic export. Unknown storage stacks, unsupported devices and denied reads use the existing diskutil inventory and health provider.
 
 - Initialize the glyph path builder by resetting its cursor and length. The previous optimized x86-64 binary cleared 39,456 bytes for an uncached outline. The renderer reads only the elements appended for the current glyph.

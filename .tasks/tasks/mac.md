@@ -14,6 +14,8 @@ The documented physical checklist passes on at least one real Mac.
 
 ## Verification
 
+- 2026-12-11 — On 314f056 the physical M6 passed 900 seconds each of Thermals and terminal monitoring. It averaged 1.281% and 1.728% CPU respectively, with peak summed RSS of 148.52 and 58.42 MiB. Four persistent collectors ran. Both apps exited cleanly and terminal restoration passed.
+
 - 2026-12-11 — The native health collector matched the complete diskutil physical inventory, model and health state on this M6. The named-disk route returned the same device and the partition route was rejected. The abb685e collector returned no SSD temperature. The candidate returned a live temperature without elevation. ARM64 build, engine self-test, path scan and Intel C compilation passed.
 
 - 2026-12-11 — Compact User Processes took 15.140 ms in the unlocked M6 repeat. Technician navigation from Processes to CPU took 17.923 ms compact and 17.903 ms wide. All exports and shutdown passed.
@@ -50,9 +52,11 @@ The documented physical checklist passes on at least one real Mac.
 
 ## Status
 
-On abb685e, all Windows and Linux interface checks passed. The M6 returned a sourced internal SSD temperature through the read-only NVMe interface. Repeat physical resource qualification with the updated health collector. The hosted Mac timing gates remain open.
+The M6 passed both sustained foreground workloads. Hosted navigation, full resource qualification, the physical Windows display check and the release lifecycle remain open.
 
 ## Activity
+
+- 2026-12-11 — Both native Mac builds in 48863147328 exported redacted data and shut down cleanly. First Drivers frame work measured 238.469 ms on Apple Silicon and 230.887 ms on Intel.
 
 - 2026-12-11 — On the unlocked M6, both compact Processes visits were within 14.094 ms in User mode and 6.957 ms in Technician mode. The return to CPU in compact Technician mode took 17.490 ms, both exports passed, and the app shut down cleanly. PR #18, abb685e, CI 48855785565.
 
