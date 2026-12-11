@@ -14,6 +14,10 @@ The documented physical checklist passes on at least one real Mac.
 
 ## Verification
 
+- 2026-12-11 — Physical M6 hidden mode passes its complete half-hour run. The candidate using per-provider framework loading independently enumerates one active display, one GPU and 86 valid temperature channels, and reads nominal thermal pressure and a stopped fan.
+
+- 2026-12-11 — Both installed components and both public version channels remain at 4.1.0 while 4.2.0 is qualifying.
+
 - 2026-12-11 — Filter-controls native qualification passed compact controls, preferences, grouped thermals, mixed fan/drive fixtures and both exports. Timing and full resource checks remain open.
 
 - 2026-12-11 — Root tests, engine tests, Clippy and the native build self-test pass. Compact navigation reaches all nine sections in both audiences.
@@ -29,6 +33,8 @@ The documented physical checklist passes on at least one real Mac.
 Physical M6 qualification is active. The AppKit dashboard, compact sidebar, temperature history and HID inventory are implemented. Full timing, resource and installer gates remain open.
 
 ## Activity
+
+- 2026-12-11 — The 4de0e8e source passes physical Mac functional navigation and exposes 86 valid temperature channels in the grouped dashboard. Physical foreground resource and hosted interaction gates are still open. After publication, use the existing managed update and validate the installed TUI and GUI.
 
 - 2026-12-11 — The physical CPU summary exposes processor groups and total load, with a native disclosure for every individual processor reading. A mixed fan/SMART fixture and both redacted exports pass. Missing, active, abandoned and invalid Unix endpoint fixtures passed; qualification leaves any active app alone.
 

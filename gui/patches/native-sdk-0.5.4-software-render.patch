@@ -985,7 +985,7 @@ index 5ad2932..9e84877 100644
      if (!host || !host->tray_active) return 0;
      host->tray_items.clear();
 diff --git a/src/primitives/canvas/reference.zig b/src/primitives/canvas/reference.zig
-index bbf819b583b28eb21eead3f69fb1baec6c92cfc1..832a4b4db6fd33a3f425982cf7ffe40df581cc3f 100644
+index bbf819b583b28eb21eead3f69fb1baec6c92cfc1..fe72c17947e78de769b9320dbb892b2e4950149f 100644
 --- a/src/primitives/canvas/reference.zig
 +++ b/src/primitives/canvas/reference.zig
 @@ -84,6 +84,56 @@ const referenceDistanceToSegment = reference_paths.referenceDistanceToSegment;
@@ -1425,10 +1425,45 @@ index bbf819b583b28eb21eead3f69fb1baec6c92cfc1..832a4b4db6fd33a3f425982cf7ffe40d
      pub fn pixelRgba8(self: ReferenceRenderSurface, x: usize, y: usize) [4]u8 {
          if (x >= self.width or y >= self.height) return .{ 0, 0, 0, 0 };
          const index = (y * self.width + x) * 4;
-@@ -313,11 +679,28 @@ pub const ReferenceRenderSurface = struct {
+@@ -311,13 +677,63 @@ pub const ReferenceRenderSurface = struct {
+         }
+     }
  
++    /// A fully transparent source leaves ordinary RGBA pixels unchanged. A
++    /// transparent destination carrying hidden color is the exception: normal
++    /// source-over canonicalizes it to transparent black. Check whole vectors
++    /// before skipping coverage, memo hashing and scalar blending for a shape.
++    fn transparentFillUnchanged(self: ReferenceRenderSurface, rect: ReferencePixelRect, fill: Fill, opacity: f32) bool {
++        const color = switch (fill) {
++            .color => |value| value,
++            else => return false,
++        };
++        // Test the very same effective alpha used by source-over, including
++        // clamping and non-finite behavior.
++        if (std.math.clamp(color.a * std.math.clamp(opacity, 0, 1), 0, 1) != 0) return false;
++        const alpha_mask: u32 = @bitCast([4]u8{ 0, 0, 0, 255 });
++        const Block = @Vector(4, u32);
++        const zero: Block = @splat(0);
++        const mask: Block = @splat(alpha_mask);
++        for (rect.y..rect.y + rect.height) |y| {
++            const start = (y * self.width + rect.x) * 4;
++            const row = std.mem.bytesAsSlice(u32, self.pixels[start..][0 .. rect.width * 4]);
++            var x: usize = 0;
++            while (x + 4 <= row.len) : (x += 4) {
++                const pixels: Block = row[x..][0..4].*;
++                const transparent = (pixels & mask) == zero;
++                if (@reduce(.Or, @select(u32, transparent, pixels, zero)) != 0) return false;
++            }
++            for (row[x..]) |pixel| {
++                if (pixel != 0 and (pixel & alpha_mask) == 0) return false;
++            }
++        }
++        return true;
++    }
++
      fn fillRect(self: ReferenceRenderSurface, command: RenderCommand, value: FillRect, draw_bounds: geometry.RectF) Error!void {
          const pixel_rect = referencePixelRect(draw_bounds, self.width, self.height) orelse return;
++        if (self.transparentFillUnchanged(pixel_rect, value.fill, command.opacity)) return;
 +        // Opaque flat fills overwrite their background. Drawing the bytes
 +        // directly is cheaper than hashing and retaining a second full panel.
 +        if (referenceOpaqueSolidColor(value.fill, command.opacity)) |color| {
@@ -1454,9 +1489,11 @@ index bbf819b583b28eb21eead3f69fb1baec6c92cfc1..832a4b4db6fd33a3f425982cf7ffe40d
          var y = pixel_rect.y;
          while (y < pixel_rect.y + pixel_rect.height) : (y += 1) {
              var x = pixel_rect.x;
-@@ -333,15 +716,18 @@ pub const ReferenceRenderSurface = struct {
+@@ -332,16 +748,20 @@ pub const ReferenceRenderSurface = struct {
+     fn fillRoundedRect(self: ReferenceRenderSurface, command: RenderCommand, value: FillRoundedRect, draw_bounds: geometry.RectF) Error!void {
          const rect = command.transform.transformRect(value.rect).normalized();
          const pixel_rect = referencePixelRect(draw_bounds, self.width, self.height) orelse return;
++        if (self.transparentFillUnchanged(pixel_rect, value.fill, command.opacity)) return;
          const radius = referenceScaleRadius(value.radius, command.transform);
 -        // Render memo: a large rounded fill (a dialog surface) tests the
 -        // corner mask per pixel; it reads only the pixel it blends into,
@@ -1480,7 +1517,7 @@ index bbf819b583b28eb21eead3f69fb1baec6c92cfc1..832a4b4db6fd33a3f425982cf7ffe40d
          var y = pixel_rect.y;
          while (y < pixel_rect.y + pixel_rect.height) : (y += 1) {
              var x = pixel_rect.x;
-@@ -358,6 +744,39 @@ pub const ReferenceRenderSurface = struct {
+@@ -358,6 +778,39 @@ pub const ReferenceRenderSurface = struct {
          self.memoStore(probe, pixel_rect);
      }
  
@@ -1520,7 +1557,7 @@ index bbf819b583b28eb21eead3f69fb1baec6c92cfc1..832a4b4db6fd33a3f425982cf7ffe40d
      fn strokeRect(self: ReferenceRenderSurface, command: RenderCommand, value: StrokeRect, draw_bounds: geometry.RectF) Error!void {
          const stroke_width = nonNegative(value.stroke.width) * referenceTransformScale(command.transform);
          if (stroke_width <= 0) return;
-@@ -368,12 +787,14 @@ pub const ReferenceRenderSurface = struct {
+@@ -368,12 +821,14 @@ pub const ReferenceRenderSurface = struct {
          const radius = referenceScaleRadius(value.radius, command.transform);
          const outer_radius = referenceOutsetRadius(radius, half_width);
          const inner_radius = referenceInsetRadius(radius, half_width);
@@ -1536,7 +1573,7 @@ index bbf819b583b28eb21eead3f69fb1baec6c92cfc1..832a4b4db6fd33a3f425982cf7ffe40d
          if (self.memoReplay(probe, pixel_rect)) return;
          // Square-cornered borders keep the legacy binary ring test
          // (bit-identical on integer bounds). Rounded borders derive
-@@ -388,6 +809,14 @@ pub const ReferenceRenderSurface = struct {
+@@ -388,6 +843,14 @@ pub const ReferenceRenderSurface = struct {
              var x = pixel_rect.x;
              while (x < pixel_rect.x + pixel_rect.width) : (x += 1) {
                  const point = referencePixelCenter(x, y);
@@ -1551,7 +1588,7 @@ index bbf819b583b28eb21eead3f69fb1baec6c92cfc1..832a4b4db6fd33a3f425982cf7ffe40d
                  if (binary) {
                      if (referencePointInRoundedRect(point, outer, outer_radius) and !referencePointInRoundedRect(point, inner, inner_radius)) {
                          self.blendPixel(@intCast(x), @intCast(y), referenceSampleFill(value.stroke.fill, command.transform, point), command.opacity);
-@@ -865,12 +1294,50 @@ pub const ReferenceRenderSurface = struct {
+@@ -865,12 +1328,50 @@ pub const ReferenceRenderSurface = struct {
          // placement, then apply the command transform on top.
          const local = Affine{ .a = scale, .b = 0, .c = 0, .d = -scale, .tx = pen_x + cell_inset, .ty = baseline };
          const total = command.transform.multiply(local);
@@ -1603,7 +1640,7 @@ index bbf819b583b28eb21eead3f69fb1baec6c92cfc1..832a4b4db6fd33a3f425982cf7ffe40d
          // Glyph coverage blends in sRGB, not linear light (see
          // `CoverageBlend`): apparent text weight is set by how edge
          // pixels darken, and re-blending them in linear light thins
-@@ -881,6 +1348,7 @@ pub const ReferenceRenderSurface = struct {
+@@ -881,6 +1382,7 @@ pub const ReferenceRenderSurface = struct {
              .transform = command.transform,
              .opacity = command.opacity,
              .coverage_blend = .srgb,
@@ -1611,7 +1648,7 @@ index bbf819b583b28eb21eead3f69fb1baec6c92cfc1..832a4b4db6fd33a3f425982cf7ffe40d
          };
          // The outline is already in device space; TrueType interiorness
          // is the nonzero rule. The glyph raster budgets are derived from
-@@ -898,6 +1366,8 @@ pub const ReferenceRenderSurface = struct {
+@@ -898,6 +1400,8 @@ pub const ReferenceRenderSurface = struct {
              referenceVectorClip(pixel_rect),
              &sink,
          ) catch return false;
@@ -1620,7 +1657,7 @@ index bbf819b583b28eb21eead3f69fb1baec6c92cfc1..832a4b4db6fd33a3f425982cf7ffe40d
          return true;
      }
  
-@@ -915,6 +1385,20 @@ pub const ReferenceRenderSurface = struct {
+@@ -915,6 +1419,20 @@ pub const ReferenceRenderSurface = struct {
  
      fn blendPixel(self: ReferenceRenderSurface, x: usize, y: usize, color: Color, opacity: f32) void {
          const index = (y * self.width + x) * 4;
@@ -1641,7 +1678,7 @@ index bbf819b583b28eb21eead3f69fb1baec6c92cfc1..832a4b4db6fd33a3f425982cf7ffe40d
          const dst = [4]u8{
              self.pixels[index + 0],
              self.pixels[index + 1],
-@@ -934,6 +1418,14 @@ pub const ReferenceRenderSurface = struct {
+@@ -934,6 +1452,14 @@ pub const ReferenceRenderSurface = struct {
      /// `CoverageBlend`).
      fn blendPixelCoverage(self: ReferenceRenderSurface, x: usize, y: usize, color: Color, coverage: f32, opacity: f32, blend: CoverageBlend) void {
          const index = (y * self.width + x) * 4;
@@ -1656,7 +1693,7 @@ index bbf819b583b28eb21eead3f69fb1baec6c92cfc1..832a4b4db6fd33a3f425982cf7ffe40d
          const dst = [4]u8{
              self.pixels[index + 0],
              self.pixels[index + 1],
-@@ -988,8 +1480,10 @@ const ReferenceCoverageSink = struct {
+@@ -988,8 +1514,10 @@ const ReferenceCoverageSink = struct {
      transform: Affine,
      opacity: f32,
      coverage_blend: CoverageBlend,
@@ -1667,7 +1704,7 @@ index bbf819b583b28eb21eead3f69fb1baec6c92cfc1..832a4b4db6fd33a3f425982cf7ffe40d
          if (x < 0 or y < 0) return;
          const px: usize = @intCast(x);
          const py: usize = @intCast(y);
-@@ -1000,6 +1494,22 @@ const ReferenceCoverageSink = struct {
+@@ -1000,6 +1528,22 @@ const ReferenceCoverageSink = struct {
      }
  };
  
@@ -1690,7 +1727,7 @@ index bbf819b583b28eb21eead3f69fb1baec6c92cfc1..832a4b4db6fd33a3f425982cf7ffe40d
  fn referenceVectorClip(pixel_rect: ReferencePixelRect) vector.ClipRect {
      return .{
          .x0 = @intCast(pixel_rect.x),
-@@ -1047,6 +1557,88 @@ fn referenceMemoParamsHash(kind: u8, command: RenderCommand, value: anytype) u64
+@@ -1047,6 +1591,88 @@ fn referenceMemoParamsHash(kind: u8, command: RenderCommand, value: anytype) u64
      return hasher.final();
  }
  
@@ -1779,7 +1816,7 @@ index bbf819b583b28eb21eead3f69fb1baec6c92cfc1..832a4b4db6fd33a3f425982cf7ffe40d
  /// Recursively hash a plain value BIT-EXACTLY: floats hash their bit
  /// patterns (so -0.0 and 0.0, or two NaNs, are distinct keys — stricter
  /// than `==`, which can only cause a spurious miss, never a wrong hit).
-@@ -1124,6 +1716,93 @@ fn referenceScaleRect(rect: geometry.RectF, scale: f32) geometry.RectF {
+@@ -1124,6 +1750,93 @@ fn referenceScaleRect(rect: geometry.RectF, scale: f32) geometry.RectF {
      return geometry.RectF.init(rect.x * scale, rect.y * scale, rect.width * scale, rect.height * scale);
  }
  
@@ -1873,7 +1910,7 @@ index bbf819b583b28eb21eead3f69fb1baec6c92cfc1..832a4b4db6fd33a3f425982cf7ffe40d
  
  fn referencePixelCenter(x: usize, y: usize) geometry.PointF {
      return geometry.PointF.init(@as(f32, @floatFromInt(x)) + 0.5, @as(f32, @floatFromInt(y)) + 0.5);
-@@ -1193,6 +1872,120 @@ fn referenceSampleLinearGradient(gradient: LinearGradient, transform: Affine, po
+@@ -1193,6 +1906,141 @@ fn referenceSampleLinearGradient(gradient: LinearGradient, transform: Affine, po
      return previous.color;
  }
  
@@ -1956,6 +1993,27 @@ index bbf819b583b28eb21eead3f69fb1baec6c92cfc1..832a4b4db6fd33a3f425982cf7ffe40d
 +    }
 +}
 +
++test "transparent fill skip only accepts canonical clipped destinations" {
++    const width = 11;
++    var bytes = [_]u8{0} ** (width * 4 * 3);
++    const surface = try ReferenceRenderSurface.init(width, 3, &bytes);
++    const fill = Fill{ .color = Color.rgba8(30, 60, 90, 0) };
++    const bounds = ReferencePixelRect{ .x = 1, .y = 1, .width = 9, .height = 1 };
++    try std.testing.expect(surface.transparentFillUnchanged(bounds, fill, 1));
++    try std.testing.expect(!surface.transparentFillUnchanged(bounds, .{ .color = Color.rgb8(1, 2, 3) }, 1));
++    for (0..width * 3) |index| {
++        for (0..3) |channel| {
++            bytes[index * 4 + channel] = 127;
++            const inside = index >= width + 1 and index < width + 10;
++            try std.testing.expectEqual(!inside, surface.transparentFillUnchanged(bounds, fill, 1));
++            bytes[index * 4 + 3] = 1;
++            try std.testing.expect(surface.transparentFillUnchanged(bounds, fill, 1));
++            bytes[index * 4 + 3] = 0;
++            bytes[index * 4 + channel] = 0;
++        }
++    }
++}
++
 +test "transparent fills preserve every destination channel and alpha" {
 +    var pixels: [4]u8 = undefined;
 +    const surface = try ReferenceRenderSurface.init(1, 1, &pixels);
@@ -1994,7 +2052,7 @@ index bbf819b583b28eb21eead3f69fb1baec6c92cfc1..832a4b4db6fd33a3f425982cf7ffe40d
  fn referenceMixColor(a: Color, b: Color, t: f32) Color {
      const value = std.math.clamp(t, 0, 1);
      return .{
-@@ -1654,6 +2447,25 @@ fn rgba8ToColor(pixel: [4]u8) Color {
+@@ -1654,6 +2502,25 @@ fn rgba8ToColor(pixel: [4]u8) Color {
  
  fn blendRgba8(dst: [4]u8, src: Color, opacity: f32) [4]u8 {
      const src_a = std.math.clamp(src.a * std.math.clamp(opacity, 0, 1), 0, 1);

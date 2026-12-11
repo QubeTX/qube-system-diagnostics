@@ -6,6 +6,9 @@ The newest section describes the monitoring update and the evidence behind it.
 
 ## A native Mac monitor
 
+- Behind the scenes, each Mac collector loads the system components it uses.
+- Windows and Linux can skip drawing invisible parts of a control while keeping its visible appearance.
+
 - The CPU screen shows total use and the processor groups the Mac reports. Open Processor readings to inspect individual cores. Behind the scenes, the monitor loads fewer system components, and a previously interrupted test can restart without closing an open app.
 
 - Behind the scenes, Windows and Linux use fewer calculations to draw translucent elements over the window background. The colors and controls are preserved.

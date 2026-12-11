@@ -6,7 +6,11 @@ use super::{
     thermals::BatteryInfo,
 };
 use crate::observation::Observation;
-use std::{ffi::c_void, ptr};
+use std::{
+    ffi::{c_void, CStr},
+    ptr,
+    sync::OnceLock,
+};
 type CfRef = *const c_void;
 struct Owned(CfRef);
 impl Owned {
@@ -25,11 +29,47 @@ struct Size {
     width: f64,
     height: f64,
 }
-#[link(name = "CoreGraphics", kind = "framework")]
-unsafe extern "C" {
-    fn CGGetActiveDisplayList(max: u32, displays: *mut u32, count: *mut u32) -> i32;
-    fn CGDisplayScreenSize(display: u32) -> Size;
-    fn CGDisplayIsBuiltin(display: u32) -> u32;
+// Each owned worker only loads the frameworks its topic actually uses. Retain
+// system framework handles for the worker lifetime, including Objective-C classes.
+struct Framework(*mut c_void);
+// dlopen handles may be used from any thread; these are never closed or mutated.
+unsafe impl Send for Framework {}
+unsafe impl Sync for Framework {}
+impl Framework {
+    fn open(path: &CStr) -> Option<Self> {
+        let handle = unsafe { libc::dlopen(path.as_ptr(), libc::RTLD_LOCAL | libc::RTLD_LAZY) };
+        (!handle.is_null()).then_some(Self(handle))
+    }
+    // The caller supplies the exact ABI of the named public framework function.
+    unsafe fn function<T: Copy>(&self, symbol: &CStr) -> Option<T> {
+        let ptr = unsafe { libc::dlsym(self.0, symbol.as_ptr()) };
+        if ptr.is_null() || std::mem::size_of::<T>() != std::mem::size_of_val(&ptr) {
+            return None;
+        }
+        Some(unsafe { std::mem::transmute_copy(&ptr) })
+    }
+}
+struct DisplayApi {
+    list: unsafe extern "C" fn(u32, *mut u32, *mut u32) -> i32,
+    size: unsafe extern "C" fn(u32) -> Size,
+    builtin: unsafe extern "C" fn(u32) -> u32,
+}
+impl DisplayApi {
+    fn get() -> Option<&'static Self> {
+        static API: OnceLock<Option<DisplayApi>> = OnceLock::new();
+        API.get_or_init(|| {
+            let library =
+                Framework::open(c"/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics")?;
+            unsafe {
+                Some(Self {
+                    list: library.function(c"CGGetActiveDisplayList")?,
+                    size: library.function(c"CGDisplayScreenSize")?,
+                    builtin: library.function(c"CGDisplayIsBuiltin")?,
+                })
+            }
+        })
+        .as_ref()
+    }
 }
 #[link(name = "IOKit", kind = "framework")]
 unsafe extern "C" {
@@ -76,10 +116,6 @@ unsafe extern "C" {
     fn CFDataGetBytePtr(data: CfRef) -> *const u8;
 }
 
-#[link(name = "Metal", kind = "framework")]
-unsafe extern "C" {
-    fn MTLCopyAllDevices() -> CfRef;
-}
 #[link(name = "objc")]
 unsafe extern "C" {
     fn objc_msgSend();
@@ -97,7 +133,18 @@ impl Drop for Pool {
 
 pub fn gpus() -> (Vec<super::gpu::GpuAdapter>, Observation) {
     let _pool = Pool(unsafe { objc_autoreleasePoolPush() });
-    let Some(devices) = Owned::new(unsafe { MTLCopyAllDevices() }) else {
+    type CopyDevices = unsafe extern "C" fn() -> CfRef;
+    static COPY_DEVICES: OnceLock<Option<CopyDevices>> = OnceLock::new();
+    let Some(copy_devices) = COPY_DEVICES.get_or_init(|| {
+        let metal = Framework::open(c"/System/Library/Frameworks/Metal.framework/Metal")?;
+        unsafe { metal.function(c"MTLCopyAllDevices") }
+    }) else {
+        return (
+            vec![],
+            Observation::unavailable("Metal", "Device enumeration is unavailable"),
+        );
+    };
+    let Some(devices) = Owned::new(unsafe { copy_devices() }) else {
         return (
             vec![],
             Observation::unavailable("Metal", "Metal returned no device array"),
@@ -231,7 +278,16 @@ pub fn displays() -> DisplayData {
     // Cap the allocation and perform the query in one native call so hotplug
     // cannot invalidate a separately queried allocation size.
     let mut ids = [0u32; 64];
-    let result = unsafe { CGGetActiveDisplayList(ids.len() as u32, ids.as_mut_ptr(), &mut count) };
+    let Some(api) = DisplayApi::get() else {
+        return DisplayData {
+            inventory_status: Observation::unavailable(
+                "CoreGraphics",
+                "Display enumeration is unavailable",
+            ),
+            ..Default::default()
+        };
+    };
+    let result = unsafe { (api.list)(ids.len() as u32, ids.as_mut_ptr(), &mut count) };
     if result != 0 || count as usize > ids.len() {
         return DisplayData {
             inventory_status: Observation::error(
@@ -242,8 +298,8 @@ pub fn displays() -> DisplayData {
         };
     }
     let displays = ids[..count as usize].iter().map(|id| {
-        let size = unsafe { CGDisplayScreenSize(*id) };
-        let builtin = unsafe { CGDisplayIsBuiltin(*id) } != 0;
+        let size = unsafe { (api.size)(*id) };
+        let builtin = unsafe { (api.builtin)(*id) } != 0;
         let dimension = |mm: f64| (mm.is_finite() && mm > 0.0 && mm < 655_350.0).then(|| (mm / 10.0).round() as u16);
         DisplayInfo { label: format!("{} display {id}", if builtin { "Built-in" } else { "External" }), active: Some(true),
             connection: if builtin { "Internal" } else { "External (connector type not exposed by CoreGraphics)" }.into(),
@@ -438,10 +494,13 @@ fn power_sources() -> Option<Vec<plist::Value>> {
     Some(rows)
 }
 
-#[link(name = "Foundation", kind = "framework")]
-unsafe extern "C" {}
-
 pub fn thermal_pressure() -> Option<String> {
+    static FOUNDATION: OnceLock<Option<Framework>> = OnceLock::new();
+    FOUNDATION
+        .get_or_init(|| {
+            Framework::open(c"/System/Library/Frameworks/Foundation.framework/Foundation")
+        })
+        .as_ref()?;
     let _pool = Pool(unsafe { objc_autoreleasePoolPush() });
     let class = unsafe { objc_getClass(c"NSProcessInfo".as_ptr()) };
     if class.is_null() {

@@ -4,6 +4,9 @@ All notable changes to SD-300 will be documented in this file.
 
 ## 4.2.0 (unreleased)
 
+- Load CoreGraphics, Metal and Foundation when their Mac probe first needs them. A physical M6 snapshot still reports displays, GPU, thermal pressure, fan speed and 86 valid temperature channels.
+- Skip fully transparent solid rectangles and rounded rectangles on canonical RGBA destinations in the Windows/Linux software renderer. Preserve hidden RGB handling on zero-alpha destinations.
+
 - Show total CPU utilization and detected processor groups in the Mac CPU summary. Prepare the shared inventory controls when the window opens and keep logical-processor frequencies and readings searchable. Disable the unused system user-directory dependency in both Rust builds. Detect abandoned Unix qualification sockets while preserving active sessions.
 
 - Optimize software compositing over opaque destinations on Windows and Linux. Compare RGB and alpha output against straight-alpha reference arithmetic across 393,216 channel, alpha and opacity combinations.
