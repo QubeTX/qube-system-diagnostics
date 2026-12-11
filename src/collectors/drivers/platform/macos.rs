@@ -28,12 +28,34 @@ pub fn collect() -> DriverData {
         ("SPBluetoothDataType", DeviceCategory::Bluetooth),
         ("SPAudioDataType", DeviceCategory::Audio),
     ] {
-        let result = run_stdout(
-            "/usr/sbin/system_profiler",
-            [kind, "-json"],
-            CommandTimeout::Slow,
-        )
-        .and_then(|text| profiler_devices(text.as_bytes(), kind, category.clone()));
+        let native = match category {
+            DeviceCategory::Bluetooth => crate::collectors::apple_inventory::bluetooth_controller()
+                .map(|name| (vec![name], "IOBluetoothHCIController inventory")),
+            DeviceCategory::Audio => crate::collectors::apple_inventory::audio_devices()
+                .map(|names| (names, "CoreAudio device inventory")),
+            _ => None,
+        };
+        let (source, result) = if let Some((names, source)) = native {
+            let devices = names
+                .into_iter()
+                .map(|name| {
+                    present(
+                        name,
+                        category.clone(),
+                        format!("{source}; health not reported"),
+                    )
+                })
+                .collect();
+            (source, Ok(devices))
+        } else {
+            let devices = run_stdout(
+                "/usr/sbin/system_profiler",
+                [kind, "-json"],
+                CommandTimeout::Slow,
+            )
+            .and_then(|text| profiler_devices(text.as_bytes(), kind, category.clone()));
+            (kind, devices)
+        };
         match result {
             Ok(devices) => {
                 if category == DeviceCategory::Bluetooth {
@@ -41,9 +63,9 @@ pub fn collect() -> DriverData {
                 } else {
                     data.audio = devices;
                 }
-                data.observations.push(Observation::available(kind));
+                data.observations.push(Observation::available(source));
             }
-            Err(error) => data.observations.push(error.observation(kind)),
+            Err(error) => data.observations.push(error.observation(source)),
         }
     }
     let result = crate::collectors::apple_inventory::hid_registry()
@@ -290,6 +312,15 @@ mod tests {
             .iter()
             .all(|d| d.extra.starts_with("IOHIDDevice inventory;")
                 && d.status == DeviceStatus::Unknown));
+        for (devices, category) in [
+            (&data.audio, DeviceCategory::Audio),
+            (&data.bluetooth, DeviceCategory::Bluetooth),
+        ] {
+            assert!(devices.iter().all(|device| !device.name.is_empty()
+                && device.category == category
+                && device.status == DeviceStatus::Unknown
+                && device.extra.contains("inventory; health not reported")));
+        }
         assert_eq!(data.attention_devices().count(), 0);
     }
     #[test]

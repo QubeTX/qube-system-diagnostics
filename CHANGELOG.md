@@ -4,6 +4,9 @@ All notable changes to SD-300 will be documented in this file.
 
 ## 4.2.0 (unreleased)
 
+- Enumerate Mac audio device names through CoreAudio and single Bluetooth controllers through IOKit. Fall back to structured System Profiler output when a native query cannot provide a complete inventory. Preserve unknown device health for presence-only observations.
+- Show one total utilization card on the Mac CPU page. Validate each thermal source independently before presenting its values so a failed or stale provider does not replace a current reading.
+
 - Load CoreGraphics, Metal and Foundation when their Mac probe first needs them. A physical M6 snapshot still reports displays, GPU, thermal pressure, fan speed and 86 valid temperature channels.
 - Skip fully transparent solid rectangles and rounded rectangles on canonical RGBA destinations in the Windows/Linux software renderer. Preserve hidden RGB handling on zero-alpha destinations.
 

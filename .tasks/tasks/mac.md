@@ -14,6 +14,8 @@ The documented physical checklist passes on at least one real Mac.
 
 ## Verification
 
+- 2026-12-11 — Native and reference inventory names match on the M6 for two audio endpoints, one Bluetooth controller, seventeen HID devices and eight network ports. The native host regression test, both Rust suites, Clippy and the ARM64 GUI self-test pass.
+
 - 2026-12-11 — Physical M6 hidden mode passes its complete half-hour run. The candidate using per-provider framework loading independently enumerates one active display, one GPU and 86 valid temperature channels, and reads nominal thermal pressure and a stopped fan.
 
 - 2026-12-11 — Both installed components and both public version channels remain at 4.1.0 while 4.2.0 is qualifying.
@@ -30,9 +32,11 @@ The documented physical checklist passes on at least one real Mac.
 
 ## Status
 
-Physical M6 qualification is active. The AppKit dashboard, compact sidebar, temperature history and HID inventory are implemented. Full timing, resource and installer gates remain open.
+The M6 validates the grouped thermal dashboard, compact controls, and native audio, Bluetooth and HID inventory. Physical installation from the published candidate and the remaining performance gates are still open.
 
 ## Activity
+
+- 2026-12-11 — The actual device scan now uses CoreAudio and IOKit with structured fallbacks. The CPU page presents a single total reading. Fixtures distinguish unavailable drive temperatures, stale thermal samples and a measured zero-speed fan. Physical AppKit interaction verified both redacted exports.
 
 - 2026-12-11 — The 4de0e8e source passes physical Mac functional navigation and exposes 86 valid temperature channels in the grouped dashboard. Physical foreground resource and hosted interaction gates are still open. After publication, use the existing managed update and validate the installed TUI and GUI.
 

@@ -102,6 +102,8 @@ unsafe extern "C" {
 unsafe extern "C" {
     fn CFStringCreateWithCString(allocator: CfRef, value: *const i8, encoding: u32) -> CfRef;
     fn CFRelease(value: CfRef);
+    fn CFGetTypeID(value: CfRef) -> usize;
+    fn CFStringGetTypeID() -> usize;
     fn CFStringGetCString(value: CfRef, buffer: *mut i8, size: isize, encoding: u32) -> u8;
     fn CFArrayGetCount(array: CfRef) -> isize;
     fn CFArrayGetValueAtIndex(array: CfRef, index: isize) -> CfRef;
@@ -314,6 +316,147 @@ pub fn displays() -> DisplayData {
         Observation::available("CGGetActiveDisplayList")
     };
     DisplayData { displays, inventory_status, brightness_status: Observation::unsupported("CoreGraphics", "Public CoreGraphics display enumeration does not expose brightness; no private control API is used") }
+}
+
+/// A single registered HCI controller is sufficient to identify the local
+/// Bluetooth controller. Defer unrecognized and multiple-controller layouts
+/// to the existing structured inventory, which can supply model-specific names.
+pub fn bluetooth_controller() -> Option<String> {
+    let matching = unsafe { IOServiceMatching(c"IOBluetoothHCIController".as_ptr()) };
+    let mut raw = 0;
+    if matching.is_null()
+        || unsafe { IOServiceGetMatchingServices(0, matching, &mut raw) } != 0
+        || raw == 0
+    {
+        return None;
+    }
+    let iterator = IoObject(raw);
+    let controller = IoObject(unsafe { IOIteratorNext(iterator.0) });
+    let other = IoObject(unsafe { IOIteratorNext(iterator.0) });
+    if controller.0 == 0 || other.0 != 0 {
+        return None;
+    }
+    let product = Owned::new(unsafe {
+        CFStringCreateWithCString(ptr::null(), c"Product".as_ptr(), 0x08000100)
+    })?;
+    let Some(name) = Owned::new(unsafe {
+        IORegistryEntryCreateCFProperty(controller.0, product.0, ptr::null(), 0)
+    }) else {
+        return Some("Bluetooth Controller".into());
+    };
+    cf_name(&name)
+}
+
+fn cf_name(name: &Owned) -> Option<String> {
+    if unsafe { CFGetTypeID(name.0) } != unsafe { CFStringGetTypeID() } {
+        return None;
+    }
+    let mut buffer = [0i8; 1024];
+    if unsafe {
+        CFStringGetCString(
+            name.0,
+            buffer.as_mut_ptr(),
+            buffer.len() as isize,
+            0x08000100,
+        )
+    } == 0
+    {
+        return None;
+    }
+    let text = unsafe { CStr::from_ptr(buffer.as_ptr()) }
+        .to_str()
+        .ok()?
+        .trim();
+    (!text.is_empty()).then(|| text.to_owned())
+}
+
+/// Names of the current CoreAudio device list. No streams are opened and no
+/// input samples or paired-device information are requested. A hotplug race
+/// or an unreadable name falls back to the structured system profiler.
+pub fn audio_devices() -> Option<Vec<String>> {
+    #[repr(C)]
+    struct Address {
+        selector: u32,
+        scope: u32,
+        element: u32,
+    }
+    type GetSize = unsafe extern "C" fn(u32, &Address, u32, CfRef, &mut u32) -> i32;
+    type GetData = unsafe extern "C" fn(u32, &Address, u32, CfRef, &mut u32, *mut c_void) -> i32;
+    static API: OnceLock<Option<(GetSize, GetData)>> = OnceLock::new();
+    let (get_size, get_data) = API
+        .get_or_init(|| {
+            let library =
+                Framework::open(c"/System/Library/Frameworks/CoreAudio.framework/CoreAudio")?;
+            unsafe {
+                Some((
+                    library.function(c"AudioObjectGetPropertyDataSize")?,
+                    library.function(c"AudioObjectGetPropertyData")?,
+                ))
+            }
+        })
+        .as_ref()?;
+    // AudioHardware.h: kAudioObjectSystemObject, kAudioHardwarePropertyDevices,
+    // kAudioObjectPropertyName, global scope and main element.
+    const SYSTEM: u32 = 1;
+    let global = |selector: [u8; 4]| Address {
+        selector: u32::from_be_bytes(selector),
+        scope: u32::from_be_bytes(*b"glob"),
+        element: 0,
+    };
+    let list = global(*b"dev#");
+    let name = global(*b"lnam");
+    let mut size = 0;
+    if unsafe { get_size(SYSTEM, &list, 0, ptr::null(), &mut size) } != 0
+        || size > 4096
+        || !size.is_multiple_of(4)
+    {
+        return None;
+    }
+    if size == 0 {
+        return Some(Vec::new());
+    }
+    let mut ids = vec![0u32; size as usize / 4];
+    let capacity = size;
+    if unsafe {
+        get_data(
+            SYSTEM,
+            &list,
+            0,
+            ptr::null(),
+            &mut size,
+            ids.as_mut_ptr().cast(),
+        )
+    } != 0
+        || size > capacity
+        || !size.is_multiple_of(4)
+    {
+        return None;
+    }
+    ids.truncate(size as usize / 4);
+    ids.into_iter()
+        .map(|id| {
+            let mut value: CfRef = ptr::null();
+            let mut bytes = std::mem::size_of::<CfRef>() as u32;
+            if unsafe {
+                get_data(
+                    id,
+                    &name,
+                    0,
+                    ptr::null(),
+                    &mut bytes,
+                    (&raw mut value).cast(),
+                )
+            } != 0
+            {
+                return None;
+            }
+            let text = Owned::new(value)?;
+            if bytes as usize != std::mem::size_of::<CfRef>() {
+                return None;
+            }
+            cf_name(&text)
+        })
+        .collect()
 }
 
 struct IoObject(u32);

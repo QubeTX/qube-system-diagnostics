@@ -6,6 +6,9 @@ The newest section describes the monitoring update and the evidence behind it.
 
 ## A native Mac monitor
 
+- The Mac reads its sound devices and Bluetooth controller directly when possible. This lowers the memory used during a device scan.
+- The CPU page shows its overall reading once. Thermals keeps displaying the sensors it can still read when another source loses contact.
+
 - Behind the scenes, each Mac collector loads the system components it uses.
 - Windows and Linux can skip drawing invisible parts of a control while keeping its visible appearance.
 

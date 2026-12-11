@@ -124,7 +124,7 @@ struct PageBuilder {
     let system = inventory.object("system")
     let cpu = fast.object("cpu")
     let memory = fast.object("memory")
-    let thermal = slow.object("thermals")
+    let thermal = live(3) ? slow.object("thermals") : [:]
     let gpu = slow.object("gpu")
     let network = fast.object("network")
     let diagnostics = data[4] ?? [:]
@@ -146,7 +146,7 @@ struct PageBuilder {
         section: target, fraction: fraction, sensorGroup: group)
     }
     let adapter = gpu.objects("adapters").first
-    if section == .overview || section == .cpu, let load = cpuValue {
+    if section == .overview, let load = cpuValue {
       page.metrics.append(
         metric("CPU", percent(load), cpu.text("cpu_model") ?? "Processor", .cpu, load / 100))
     }
@@ -367,7 +367,7 @@ struct PageBuilder {
           speed ?? rpm, group: "Fans")
       }
       var groupTemperatures: [String: [Double]] = [:]
-      for (i, drive) in health.objects("drives").enumerated() {
+      for (i, drive) in health.objects("drives").enumerated() where live(5) {
         if let value = drive.number("temperature_celsius") {
           groupTemperatures["Storage", default: []].append(value)
           let id = drive.text("device_id") ?? String(i)

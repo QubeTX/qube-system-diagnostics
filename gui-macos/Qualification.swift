@@ -233,6 +233,9 @@
       settings.close()
       window.makeKeyAndOrderFront(nil)
       _ = try await select(.cpu, keyboard: true)
+      guard model.page.metrics.filter({ $0.fraction != nil }).count == 1 else {
+        throw MonitorError("Expected one live total CPU utilization reading.")
+      }
       guard let disclosure: NSButton = view("reading-disclosure", in: window.contentView),
         !disclosure.isHiddenOrHasHiddenAncestor else { throw MonitorError("Processor readings disclosure missing.") }
       disclosure.performClick(nil)
@@ -281,9 +284,9 @@
         ["label": "Unavailable fan"], ["label": "Intake", "rpm": 1600],
         ["label": "Exhaust", "speed_percent": 0, "rpm": 0],
       ]
-      let topics: [Int: Object] = [
-        3: ["data": ["thermals": ["fans": fans]]],
-        5: ["data": ["drives": [["device_id": "diskA", "model": "SSD", "temperature_celsius": 42]]]],
+      var topics: [Int: Object] = [
+        3: ["availability": "available", "freshness": "current", "data": ["thermals": ["fans": fans]]],
+        5: ["availability": "available", "freshness": "current", "data": ["drives": [["device_id": "diskA", "model": "SSD", "temperature_celsius": 42]]]],
       ]
       var builder = PageBuilder(.thermals, topics, [:], Preferences())
       let page = builder.build()
@@ -293,6 +296,19 @@
         page.metrics.contains(where: { $0.sensorGroup == "Storage" && $0.value == "42.0 °C" }),
         page.rows.contains(where: { $0.group == "Storage" && $0.id == "sensor:drive:diskA" })
       else { throw MonitorError("The grouped view lost an available fan or drive temperature.") }
+      topics[3]?["freshness"] = "stale"
+      var staleSlow = PageBuilder(.thermals, topics, [:], Preferences())
+      let independentDrive = staleSlow.build()
+      guard independentDrive.metrics.map(\.sensorGroup) == ["Storage"],
+        independentDrive.rows.allSatisfy({ $0.group == "Storage" })
+      else { throw MonitorError("Stale thermal readings hid or replaced fresh drive data.") }
+      topics[3]?["freshness"] = "current"
+      topics[5]?["availability"] = "error"
+      var missingHealth = PageBuilder(.thermals, topics, [:], Preferences())
+      guard missingHealth.build().metrics.map(\.label) == ["Intake", "Exhaust"] else {
+        throw MonitorError("Unavailable drive data appeared in the live thermal summary.")
+      }
+
     }
 
     func run() async {
