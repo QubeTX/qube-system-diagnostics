@@ -1,0 +1,11 @@
+--- a/gui-macos/Application.swift
++++ b/gui-macos/Application.swift
+@@ -65,7 +65,7 @@
+     if let window = window { return window }
+     let monitorWindow = NSWindow(
+       contentRect: NSRect(x: 0, y: 0, width: 1180, height: 760),
+-      styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false
++      styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: true
+     )
+     if let app = NSApp as? MonitorApplication {
+       app.sectionWindow = monitorWindow

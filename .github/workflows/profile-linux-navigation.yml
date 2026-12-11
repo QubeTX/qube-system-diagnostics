@@ -1,13 +1,14 @@
-name: Compare terminal update delivery and sustained CPU on Intel
+name: Compare first-window backing allocation in the production Mac interface
 on:
   push:
     branches: [codex/sd300-420-linux-navigation-profile]
 permissions:
   contents: read
+  actions: read
 jobs:
-  terminal:
-    runs-on: macos-15-intel
-    timeout-minutes: 48
+  memory:
+    runs-on: macos-15
+    timeout-minutes: 18
     steps:
       - uses: actions/checkout@v6
         with: {path: trial, persist-credentials: false}
@@ -15,35 +16,39 @@ jobs:
         with: {path: product, ref: ff970d933cac90657835bd5d956f84834c8723ee, persist-credentials: false}
       - uses: actions/setup-python@v6
         with: {python-version: '3.12'}
-      - name: Build and exercise both terminal delivery paths
-        working-directory: product
-        env:
-          RUSTFLAGS: "-D warnings"
-        run: |
-          set -euo pipefail
-          rustup toolchain install 1.95 --profile minimal --component rustfmt
-          rustup override set 1.95
-          python -m pip install --disable-pip-version-check 'psutil==7.2.2' 'pyte==0.8.2' 'wcwidth==0.8.4'
-          mkdir -p results original notified
-          cargo build --release --locked
-          cp target/release/sd300 original/sd300
-          git apply ../trial/scripts/terminal-notify-trial.patch
-          cargo fmt --check
-          cargo test --locked --lib
-          cargo build --release --locked
-          cp target/release/sd300 notified/sd300
-          python scripts/qualify-tui-pty.py notified/sd300 --output results/pty.json
-      - name: Measure 75-second paired trials and the full 15-minute target
+      - uses: actions/download-artifact@v6
+        with:
+          run-id: 48890631704
+          github-token: ${{ github.token }}
+          name: sd300-native-gui-macos-arm64
+          path: payload
+      - name: Build production interfaces with identical collectors and startup geometry
         working-directory: product
         run: |
           set -euo pipefail
-          for trial in original-1 notified-1 notified-2 original-2; do
-            binary="${trial%-*}/sd300"
-            python scripts/measure-tui-unix.py "$binary" --seconds 75 --revision "$GITHUB_SHA" --output "results/$trial.json"
+          python -m pip install --disable-pip-version-check 'psutil==7.2.2'
+          for build in normal deferred; do
+            if [[ $build = deferred ]]; then git apply ../trial/scripts/defer-native-window.patch; fi
+            mkdir -p "$build"
+            src="../payload/target/native-gui-stage/macos-arm64/app/zig-out/bin"
+            cp "$src/sd300" "$src/libsd300_engine.dylib" "$build/"
+            chmod +x "$build/sd300"
+            xcrun tapi stubify -o "$build/engine.tbd" "$build/libsd300_engine.dylib"
+            xcrun clang -mmacosx-version-min=11.0 -O2 -c gui/src/platform/lifecycle_unix.c -o "$build/lifecycle.o"
+            echo 'let buildVersion = "4.2.0"' > "$build/BuildVersion.swift"
+            xcrun swiftc -swift-version 5 -target arm64-apple-macosx11.0 -O -whole-module-optimization -import-objc-header gui-macos/Engine.h gui-macos/*.swift "$build/BuildVersion.swift" "$build/lifecycle.o" "$build/engine.tbd" -Xlinker -rpath -Xlinker @executable_path -o "$build/sd300-gui"
           done
-          python scripts/measure-tui-unix.py notified/sd300 --enforce-gates --seconds 900 --revision "$GITHUB_SHA" --output results/sustained.json
+      - name: Compare peak memory, window geometry, and required collectors in balanced order
+        working-directory: product
+        run: |
+          set -euo pipefail
+          mkdir -p results
+          for trial in normal-1 deferred-1 deferred-2 normal-2; do
+            binary="${trial%-*}/sd300-gui"
+            python scripts/measure-gui-unix.py "$binary" --seconds 95 --section Thermals --revision "$GITHUB_SHA" --output "results/$trial.json"
+          done
       - uses: actions/upload-artifact@v6
         if: always()
         with:
-          name: terminal-notifications-intel
+          name: deferred-appkit-window
           path: product/results/*.json
