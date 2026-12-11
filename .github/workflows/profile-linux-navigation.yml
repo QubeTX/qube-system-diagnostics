@@ -34,7 +34,7 @@ jobs:
       - name: Build the production CLI, engine and GUI
         run: |
           set -euo pipefail
-          rustup toolchain install 1.95 --profile minimal
+          rustup toolchain install 1.95 --profile minimal --component rustfmt,clippy
           rustup default 1.95
           python -m pip install 'psutil==7.2.2'
           cargo build --release --locked --bin sd300
