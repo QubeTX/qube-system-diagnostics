@@ -159,6 +159,8 @@ final class MonitorModel {
     }
   }
   #if QUALIFICATION
+    private(set) var navigationSampleRequestedAt = 0.0
+    private(set) var navigationAppliedAt = 0.0
     private(set) var lastNavigationPhases: [String: Double] = [:]
     private(set) var qualificationRefreshCount = 0
     private(set) var qualificationRefreshStart = 0.0
@@ -259,11 +261,13 @@ final class MonitorModel {
               self.pageDidChange?(page, navigated)
               #if QUALIFICATION
                 if navigated {
+                  self.navigationSampleRequestedAt = tickStarted
+                  self.navigationAppliedAt = ProcessInfo.processInfo.systemUptime
                   self.lastNavigationPhases = [
                     "queue": (samplingStarted - tickStarted) * 1_000_000,
                     "sample": (sampled - samplingStarted) * 1_000_000,
                     "delivery": (applying - sampled) * 1_000_000,
-                    "apply": (ProcessInfo.processInfo.systemUptime - applying) * 1_000_000,
+                    "apply": (self.navigationAppliedAt - applying) * 1_000_000,
                   ]
                 }
                 if section == .processes && !refresh {

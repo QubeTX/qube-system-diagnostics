@@ -74,7 +74,7 @@ final class ReadingTable: NSObject, NSTableViewDataSource, NSTableViewDelegate {
     let selection =
       displayed.indices.contains(table.selectedRow) ? displayed[table.selectedRow].id : nil
     let sort = table.sortDescriptors.first
-    let old = displayed
+    let oldCount = displayed.count
     displayed = rows
     if let sort = sort {
       displayed.sort {
@@ -90,20 +90,20 @@ final class ReadingTable: NSObject, NSTableViewDataSource, NSTableViewDelegate {
       }
     }
     reloading = true
-    if old.count != displayed.count {
-      table.reloadData()
-    } else {
-      let visible = NSIntersectionRange(
-        table.rows(in: table.visibleRect), NSRange(location: 0, length: displayed.count))
-      for row in visible.location..<NSMaxRange(visible) {
-        let item = displayed[row]
-        for (index, column) in table.tableColumns.enumerated() {
-          let value = column.identifier.rawValue == "name" ? item.title : item.value
-          if let cell = table.view(atColumn: index, row: row, makeIfNecessary: false)
-            as? ReadingCell
-          {
-            cell.display(value)
-          }
+    // Keep existing AppKit row views when a page grows or shrinks. Updating
+    // their text in place preserves accessibility elements and avoids rebuilding
+    // the common rows when switching between the process and driver inventories.
+    if displayed.count > oldCount {
+      table.insertRows(at: IndexSet(integersIn: oldCount..<displayed.count), withAnimation: [])
+    } else if displayed.count < oldCount {
+      table.removeRows(at: IndexSet(integersIn: displayed.count..<oldCount), withAnimation: [])
+    }
+    table.enumerateAvailableRowViews { _, row in
+      guard self.displayed.indices.contains(row) else { return }
+      let item = self.displayed[row]
+      for (index, column) in table.tableColumns.enumerated() {
+        if let cell = table.view(atColumn: index, row: row, makeIfNecessary: false) as? ReadingCell {
+          cell.display(column.identifier.rawValue == "name" ? item.title : item.value)
         }
       }
     }

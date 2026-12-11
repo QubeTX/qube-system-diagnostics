@@ -12,6 +12,14 @@ def gui_measurement_windows(seconds, *, windows, candidate):
     return result
 
 
+def missing_tui_collectors(report, *, windows=False):
+    """The foreground TUI owns four long-lived sub-minute collector processes."""
+    prefix = "sd300:" if windows else "collector:"
+    observed = report.get("diagnostic_live_role_cost") or {}
+    return [topic for topic in ("activity", "slow", "connections", "diagnostics")
+            if prefix + topic not in observed]
+
+
 def resource_verdict(report, version, *, frontend, hidden=False, windows=False, darwin=False, seconds=900):
     if frontend not in ("tui", "gui") or (frontend == "tui" and hidden):
         raise ValueError("Invalid resource measurement mode")
@@ -51,6 +59,7 @@ def resource_verdict(report, version, *, frontend, hidden=False, windows=False, 
         if type(report.get(key)) is not bool:
             failures.append("missing_original_" + key)
     if frontend == "tui":
+        failures.extend("missing_collector_" + topic for topic in missing_tui_collectors(report, windows=windows))
         if report.get("terminal_restored") is not True:
             failures.append("terminal_restored")
         # The Windows ConPTY harness proves bounded shutdown before restoration.

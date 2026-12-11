@@ -23,6 +23,7 @@ import threading
 import time
 
 import psutil
+from resource_policy import missing_tui_collectors
 from resource_metrics import sample_family, descriptor_summary, FamilyAttribution
 from sample_macos import sample_owned_process
 
@@ -160,6 +161,7 @@ def main():
                           **descriptor_summary(samples), process_count_max=max(row[2] for row in samples),
                           observed_process_identities=len(known), terminal_restored=True, clean_shutdown=True,
                           rss_last_window_delta=sum(r[0] for r in samples[-window:])/window-sum(r[0] for r in samples[:window])/window)
+            report["missing_collectors"] = missing_tui_collectors(report)
             if args.profile_cpu:
                 report["cpu_gate"] = report["rss_gate"] = None
     except BaseException as error:
@@ -177,6 +179,8 @@ def main():
         args.output.parent.mkdir(parents=True, exist_ok=True)
         args.output.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
         print(json.dumps(report, indent=2))
+    if args.enforce_gates and report["missing_collectors"]:
+        raise SystemExit("Incomplete TUI workload. Missing collectors: " + ", ".join(report["missing_collectors"]))
     if args.enforce_gates and not (report["cpu_gate"] and report["rss_gate"] and report.get("footprint_gate", True)):
         raise SystemExit("Measured TUI resource gates did not pass")
 

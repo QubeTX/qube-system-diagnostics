@@ -4,6 +4,8 @@ All notable changes to SD-300 will be documented in this file.
 
 ## 4.2.0 (unreleased)
 
+- Retain native AppKit rows as an inventory grows or shrinks. Keep accessible text and identity-based selection current, including when filtering, sorting or scrolling. Record the preceding section and the timing around page delivery in Mac navigation reports.
+- Reject terminal resource qualification when any of the four persistent collector processes was absent from the measurement.
 - On macOS, retry a successfully empty system socket table after 15 seconds when libproc sees live endpoints. Resample libproc every collection and retry the system query immediately on explicit retry or if the fallback becomes empty.
 - Draw metric text with native AppKit cells inside each accessible button. Preserve focus, activation and native level indicators across section changes.
 - Pair the default Linux Cairo presentation with the GTK version’s software-display options. Honor explicit renderer and GDK options. On little-endian ARM64, convert sixteen RGBA pixels at a time for Cairo and preserve exact premultiplied alpha.

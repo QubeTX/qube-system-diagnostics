@@ -14,6 +14,8 @@ The documented physical checklist passes on at least one real Mac.
 
 ## Verification
 
+- 2026-12-11 — The M6 completed compact and wide navigation in both modes, keyboard switching, live refresh, both exports and shutdown. Retained the original cohort thresholds. Full CI 48838955945 was requested on f1c7c8b. The four persistent processes are present in the normal executable retest.
+
 - 2026-12-11 — Physical foreground qualification observed both modes and widths. Existing install, repair and removal checks passed in an isolated prefix. The newest control layout awaits a foreground rerun after the Mac locked.
 
 - 2026-12-11 — A physical M6 exercised the native Disk, GPU and Network disclosures in a 650 × 420 AppKit window and matched 7, 4 and 49 live detail rows respectively. This in-process control test does not establish foreground input timing.
@@ -42,9 +44,11 @@ The documented physical checklist passes on at least one real Mac.
 
 ## Status
 
-Both compact navigation cohorts passed on the physical M6. Wide CPU navigation and sustained terminal CPU still exceed the release limits. Continue qualification before publishing.
+All twelve focused interaction cohorts passed on the M6 with AppKit row reuse. Finish terminal CPU and native platform checks before publication and installation.
 
 ## Activity
+
+- 2026-12-11 — All twelve focused interaction cohorts passed on the M6 with AppKit row reuse. Finish terminal CPU and native platform checks before publication and installation. PR #18, previous candidate f1c7c8b.
 
 - 2026-12-11 — PR #18 at c9e5d7c passed physical compact User navigation at 15.190 ms. The native metric-cell trial measured 14.079 ms in compact User mode, 16.700 ms in compact Technician mode and exceeded 16.7 ms in both wide windows. Exports, keyboard navigation and shutdown passed.
 

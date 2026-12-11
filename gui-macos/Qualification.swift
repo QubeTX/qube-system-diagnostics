@@ -40,6 +40,7 @@
     let elapsed: Double
     let work: Double
     var phases: [String: Double] = [:]
+    var previousSection: Section?
     var section: Section?
     init(since start: Double, workStart: Double) {
       work = (MainLoopWork.shared.seconds - workStart) * 1_000_000
@@ -55,6 +56,7 @@
     let window: NSWindow
     private var cohorts: [Object] = []
     private var phases: [String: Double] = [:]
+    private var lastSettleStarted = 0.0
     private let output: URL
     init(model: MonitorModel, window: NSWindow, output: URL) {
       self.model = model
@@ -64,6 +66,7 @@
     private var now: Double { ProcessInfo.processInfo.systemUptime }
     private func settle() {
       let begin = now
+      lastSettleStarted = begin
       window.contentView?.layoutSubtreeIfNeeded()
       let laidOut = now
       window.displayIfNeeded()
@@ -116,6 +119,7 @@
       guard NSApp.isActive, window.isKeyWindow else {
         throw MonitorError("The diagnostic window lost keyboard focus before navigating to " + section.title)
       }
+      let previousSection = model.section
       let start = now
       let workStart = MainLoopWork.shared.seconds
       if keyboard {
@@ -189,7 +193,12 @@
         sample.phases.merge(dashboard.navigationPresentation) { current, _ in current }
       }
       sample.phases["dispatch"] = (dispatched - start) * 1_000_000
+      sample.previousSection = previousSection
       sample.section = section
+      if model.navigationSampleRequestedAt >= start && model.navigationAppliedAt <= lastSettleStarted {
+        sample.phases["inputToSampleRequest"] = (model.navigationSampleRequestedAt - start) * 1_000_000
+        sample.phases["applyToSettle"] = (lastSettleStarted - model.navigationAppliedAt) * 1_000_000
+      }
       return sample
     }
 
@@ -211,7 +220,7 @@
       }
       if kind == "navigation" {
         row["navigation_samples"] = values.map { sample -> Object in
-          ["section": sample.section?.title ?? "", "elapsed_us": Int(ceil(sample.elapsed)),
+          ["previous_section": sample.previousSection?.title ?? "", "section": sample.section?.title ?? "", "elapsed_us": Int(ceil(sample.elapsed)),
            "frame_work_us": Int(ceil(sample.work)),
            "phase_us": sample.phases.mapValues { Int(ceil($0)) }]
         }

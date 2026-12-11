@@ -65,9 +65,20 @@ class ResourcePolicyTests(unittest.TestCase):
                            ("measured_seconds", 899), ("samples", 0)):
             self.assertFalse(self.assess({**self.report(), key: value})["passed"])
 
+    def test_low_cpu_with_missing_workers_fails_qualification(self):
+        for windows, prefix in [(True, "sd300:"), (False, "collector:")]:
+            report = {**self.report(), "cpu_percent_one_core": 0.85, "rss_mib_max": 12,
+                      "diagnostic_live_role_cost": {prefix + "slow": {}}}
+            failures = resource_verdict(report, "4.2.0", frontend="tui", windows=windows)["failures"]
+            self.assertEqual(failures, ["missing_collector_activity", "missing_collector_connections",
+                                        "missing_collector_diagnostics"])
+
     def test_tui_requires_restored_terminal(self):
         for windows in (True, False):
             report = self.report()
+            prefix = "sd300:" if windows else "collector:"
+            report["diagnostic_live_role_cost"] = {prefix + topic: {} for topic in
+                                                  ("activity", "slow", "connections", "diagnostics")}
             self.assertTrue(resource_verdict(report, "4.0.0", frontend="tui", windows=windows)["passed"])
             report["terminal_restored"] = False
             self.assertFalse(resource_verdict(report, "4.0.0", frontend="tui", windows=windows)["passed"])

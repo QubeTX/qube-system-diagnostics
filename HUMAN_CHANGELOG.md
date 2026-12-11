@@ -6,6 +6,8 @@ The newest section describes the monitoring update and the evidence behind it.
 
 ## A native Mac monitor
 
+- Switching between Processes and Drivers reuses the rows already on screen. Selections and spoken labels follow the right reading when the list changes.
+- Behind the scenes, a performance test now fails if monitoring workers are missing, even when CPU use looks low.
 - On Macs that show only your own network connections, the monitor spends less time checking for data the system omitted. New and closed connections still appear as they change.
 - Mac summary cards take less work to display as you switch sections. You can still select each card with the keyboard or VoiceOver.
 - Behind the scenes, the Linux window can open without loading unused graphics drivers. Custom graphics settings still work. Linux on Arm can also display the same colors with less work per frame.
