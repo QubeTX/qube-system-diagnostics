@@ -62,6 +62,8 @@ The M6 passed all three sustained resource workloads. Hosted navigation, the rem
 
 ## Activity
 
+- 2026-12-11 — The physical M6 terminal passed at 1.629% CPU and 62.58 MiB over 900.20 seconds with wake-driven input, including all four persistent collector roles, restoration and shutdown. All 36 PTY combinations passed. Hosted Intel CPU remains above target in 48877165876.
+
 - 2026-12-11 — M6 GUI foreground, terminal and hidden resource gates passed. The next foreground trace on 4c9b480 was blocked by the locked display. Earlier unlocked keyboard focus, both compact Processes modes and redacted exports passed.
 
 - 2026-12-11 — Both native Mac builds in 48863147328 exported redacted data and shut down cleanly. First Drivers frame work measured 238.469 ms on Apple Silicon and 230.887 ms on Intel.

@@ -12,7 +12,7 @@
 ## To-Do
 
 ## Active
-- [ ] **Restore original CPU and memory budgets after v4** - M6 TUI 1.728% CPU and 58.42 MiB RSS. Thermals GUI 1.281% CPU and 148.52 MiB RSS. M6 hidden GUI passed at 0.156% and 103.91 MiB. GNU x86-64 Thermals passed at 141.45 MiB. Resolve hosted Intel CPU (owner codex) #r17
+- [ ] **Restore original CPU and memory budgets after v4** - M6 TUI 1.629% CPU and 62.58 MiB RSS. Thermals GUI 1.281% CPU and 148.52 MiB RSS. M6 hidden GUI passed at 0.156% and 103.91 MiB. GNU x86-64 Thermals passed at 141.45 MiB. Resolve hosted Intel TUI at 2.426% (owner codex) #r17
 - [ ] **Qualify Apple Silicon and ship the native macOS interface** - native AppKit interface and M6 storage-temperature validation complete; qualify Mac resources, navigation, universal package and six-target gates (owner codex) #mac
 - [ ] **Restore original frame and input targets after v4** - Windows and all three Linux targets passed on 4c9b480. Resolve hosted Mac navigation overruns (owner codex) #r16
 - [ ] **Replace SD-300 app/tray identity and fix Windows icon delivery** - PUBLIC in v3.1.3 with selected artwork, embedded Win32 identity, cross-platform packages, and update/uninstall proof; only the operator-visible Windows taskbar/Alt+Tab/tray appearance check remains (ms #v3n) (owner codex) #n7k

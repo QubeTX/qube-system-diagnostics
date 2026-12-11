@@ -168,7 +168,10 @@ impl App {
         self.monitor = Some(Monitor::start(Profile::Full));
         let mut poll = interval(Duration::from_millis(50));
         poll.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-        let mut events = crossterm::event::EventStream::new();
+        // Crossterm checks a mutex shared with its blocking input reader on every
+        // poll. Give the stream its own waker so a collector timer tick does
+        // not contend for that mutex. Input still wakes this loop immediately.
+        let mut events = futures::stream::select_all([crossterm::event::EventStream::new()]);
         let mut dirty = true;
         loop {
             if dirty {

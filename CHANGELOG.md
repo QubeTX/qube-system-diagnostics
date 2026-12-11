@@ -4,6 +4,8 @@ All notable changes to SD-300 will be documented in this file.
 
 ## 4.2.0 (unreleased)
 
+- Give the terminal input stream its own wake notification. Collector ticks no longer contend for the keyboard reader mutex. Unix terminal qualification now records the role and state of any surviving owned process when shutdown fails.
+
 - Report the PowerShell executable and output capture method when the Windows command-runner qualification fixture fails.
 
 - On older GTK X11 desktops using the default Cairo renderer, select indirect GLX to avoid loading a client-side OpenGL driver merely to open the display. Honor explicit renderer and graphics-driver settings.
