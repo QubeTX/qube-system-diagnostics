@@ -1100,7 +1100,7 @@ index 5ad2932..9e84877 100644
      if (!host || !host->tray_active) return 0;
      host->tray_items.clear();
 diff --git a/src/primitives/canvas/reference.zig b/src/primitives/canvas/reference.zig
-index bbf819b..7037669 100644
+index bbf819b..f7fe4af 100644
 --- a/src/primitives/canvas/reference.zig
 +++ b/src/primitives/canvas/reference.zig
 @@ -84,6 +84,56 @@ const referenceDistanceToSegment = reference_paths.referenceDistanceToSegment;
@@ -1739,14 +1739,18 @@ index bbf819b..7037669 100644
              defer {
                  text_offset = next_offset;
                  x += advance;
-@@ -865,12 +1351,50 @@ pub const ReferenceRenderSurface = struct {
+@@ -865,12 +1351,53 @@ pub const ReferenceRenderSurface = struct {
          // placement, then apply the command transform on top.
          const local = Affine{ .a = scale, .b = 0, .c = 0, .d = -scale, .tx = pen_x + cell_inset, .ty = baseline };
          const total = command.transform.multiply(local);
 +        const mask_key = self.glyphMaskKey(face, glyph, total);
 +        if (self.glyphMaskReplay(mask_key, total, draw_bounds, value.color, command.opacity)) return true;
  
-         var builder = vector.PathBuilder(reference_glyph_path_capacity){};
+-        var builder = vector.PathBuilder(reference_glyph_path_capacity){};
++        // Only the appended prefix contains path elements. Aggregate initialization
++        // can clear the whole 39 KiB array for every uncached glyph on x86-64.
++        var builder: vector.PathBuilder(reference_glyph_path_capacity) = undefined;
++        builder.reset();
          face.glyphOutline(glyph, total, &builder) catch return false;
          if (builder.slice().len == 0) return true; // Space: nothing to ink.
  
@@ -1791,7 +1795,7 @@ index bbf819b..7037669 100644
          // Glyph coverage blends in sRGB, not linear light (see
          // `CoverageBlend`): apparent text weight is set by how edge
          // pixels darken, and re-blending them in linear light thins
-@@ -881,6 +1405,7 @@ pub const ReferenceRenderSurface = struct {
+@@ -881,6 +1408,7 @@ pub const ReferenceRenderSurface = struct {
              .transform = command.transform,
              .opacity = command.opacity,
              .coverage_blend = .srgb,
@@ -1799,7 +1803,7 @@ index bbf819b..7037669 100644
          };
          // The outline is already in device space; TrueType interiorness
          // is the nonzero rule. The glyph raster budgets are derived from
-@@ -898,6 +1423,8 @@ pub const ReferenceRenderSurface = struct {
+@@ -898,6 +1426,8 @@ pub const ReferenceRenderSurface = struct {
              referenceVectorClip(pixel_rect),
              &sink,
          ) catch return false;
@@ -1808,7 +1812,7 @@ index bbf819b..7037669 100644
          return true;
      }
  
-@@ -915,6 +1442,20 @@ pub const ReferenceRenderSurface = struct {
+@@ -915,6 +1445,20 @@ pub const ReferenceRenderSurface = struct {
  
      fn blendPixel(self: ReferenceRenderSurface, x: usize, y: usize, color: Color, opacity: f32) void {
          const index = (y * self.width + x) * 4;
@@ -1829,7 +1833,7 @@ index bbf819b..7037669 100644
          const dst = [4]u8{
              self.pixels[index + 0],
              self.pixels[index + 1],
-@@ -934,6 +1475,14 @@ pub const ReferenceRenderSurface = struct {
+@@ -934,6 +1478,14 @@ pub const ReferenceRenderSurface = struct {
      /// `CoverageBlend`).
      fn blendPixelCoverage(self: ReferenceRenderSurface, x: usize, y: usize, color: Color, coverage: f32, opacity: f32, blend: CoverageBlend) void {
          const index = (y * self.width + x) * 4;
@@ -1844,7 +1848,7 @@ index bbf819b..7037669 100644
          const dst = [4]u8{
              self.pixels[index + 0],
              self.pixels[index + 1],
-@@ -988,8 +1537,10 @@ const ReferenceCoverageSink = struct {
+@@ -988,8 +1540,10 @@ const ReferenceCoverageSink = struct {
      transform: Affine,
      opacity: f32,
      coverage_blend: CoverageBlend,
@@ -1855,7 +1859,7 @@ index bbf819b..7037669 100644
          if (x < 0 or y < 0) return;
          const px: usize = @intCast(x);
          const py: usize = @intCast(y);
-@@ -1000,6 +1551,22 @@ const ReferenceCoverageSink = struct {
+@@ -1000,6 +1554,22 @@ const ReferenceCoverageSink = struct {
      }
  };
  
@@ -1878,7 +1882,7 @@ index bbf819b..7037669 100644
  fn referenceVectorClip(pixel_rect: ReferencePixelRect) vector.ClipRect {
      return .{
          .x0 = @intCast(pixel_rect.x),
-@@ -1047,6 +1614,88 @@ fn referenceMemoParamsHash(kind: u8, command: RenderCommand, value: anytype) u64
+@@ -1047,6 +1617,88 @@ fn referenceMemoParamsHash(kind: u8, command: RenderCommand, value: anytype) u64
      return hasher.final();
  }
  
@@ -1967,7 +1971,7 @@ index bbf819b..7037669 100644
  /// Recursively hash a plain value BIT-EXACTLY: floats hash their bit
  /// patterns (so -0.0 and 0.0, or two NaNs, are distinct keys — stricter
  /// than `==`, which can only cause a spurious miss, never a wrong hit).
-@@ -1124,6 +1773,93 @@ fn referenceScaleRect(rect: geometry.RectF, scale: f32) geometry.RectF {
+@@ -1124,6 +1776,93 @@ fn referenceScaleRect(rect: geometry.RectF, scale: f32) geometry.RectF {
      return geometry.RectF.init(rect.x * scale, rect.y * scale, rect.width * scale, rect.height * scale);
  }
  
@@ -2061,7 +2065,7 @@ index bbf819b..7037669 100644
  
  fn referencePixelCenter(x: usize, y: usize) geometry.PointF {
      return geometry.PointF.init(@as(f32, @floatFromInt(x)) + 0.5, @as(f32, @floatFromInt(y)) + 0.5);
-@@ -1193,6 +1929,172 @@ fn referenceSampleLinearGradient(gradient: LinearGradient, transform: Affine, po
+@@ -1193,6 +1932,172 @@ fn referenceSampleLinearGradient(gradient: LinearGradient, transform: Affine, po
      return previous.color;
  }
  
@@ -2234,7 +2238,7 @@ index bbf819b..7037669 100644
  fn referenceMixColor(a: Color, b: Color, t: f32) Color {
      const value = std.math.clamp(t, 0, 1);
      return .{
-@@ -1654,6 +2556,25 @@ fn rgba8ToColor(pixel: [4]u8) Color {
+@@ -1654,6 +2559,25 @@ fn rgba8ToColor(pixel: [4]u8) Color {
  
  fn blendRgba8(dst: [4]u8, src: Color, opacity: f32) [4]u8 {
      const src_a = std.math.clamp(src.a * std.math.clamp(opacity, 0, 1), 0, 1);

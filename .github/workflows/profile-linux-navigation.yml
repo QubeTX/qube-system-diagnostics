@@ -1,43 +1,49 @@
-name: Profile SD-300 Linux navigation
+name: Validate SD-300 glyph rendering
 on:
   push:
     branches: [codex/sd300-420-linux-navigation-profile]
 permissions:
   contents: read
-  actions: read
 jobs:
-  profile:
+  canvas:
     runs-on: ubuntu-22.04
-    timeout-minutes: 12
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - name: Fetch the production binary and its qualification hashes
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh run download 48847775216 -n sd300-native-gui-linux-gnu-x86_64 -D target/download
-          gh run download 48847775216 -n sd300-gui-resource-smoke-linux-gnu-x86_64 -D target/reports
-          python3 - <<'PY'
-          import hashlib,json,os,pathlib
-          base=pathlib.Path("target/download")
-          gui=next(base.glob("**/zig-out/bin/sd300-gui"))
-          meta=json.loads(next(pathlib.Path("target/reports").rglob("foreground.json")).read_text())
-          for name,key in [("sd300-gui","sha256"),("libsd300_engine.so","engine_sha256"),("sd300","collector_sha256")]:
-              path=gui.with_name(name)
-              assert hashlib.sha256(path.read_bytes()).hexdigest()==meta[key],name
-              path.chmod(0o755)
-          with open(os.environ["GITHUB_ENV"], "a") as stream:
-              print("SD300_DIAGNOSTIC_GUI="+str(gui.resolve()),file=stream)
-          PY
-      - name: Inspect the release binary's glyph drawing loops
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: gui/package-lock.json
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: 0.16.0
+      - name: Apply the pinned patch and test the complete canvas
         run: |
           set -euo pipefail
-          nm -an "$SD300_DIAGNOSTIC_GUI" | grep -E 'drawGlyphBox|compiler_rt.memset|blendPixelCoverage|refreshCanvasWidgetDisplayList' | cut -c1-200
-          objdump -d --no-show-raw-insn "$SD300_DIAGNOSTIC_GUI" | python3 scripts/glyph-clear-sites.py > glyph-clear-sites.txt
-          cat glyph-clear-sites.txt
-      - uses: actions/upload-artifact@v6
-        with:
-          name: glyph-clear-sites
-          path: glyph-clear-sites.txt
+          npm --prefix gui ci --ignore-scripts
+          node scripts/prepare-native-sdk.mjs gui
+          node scripts/check-native-distribution.mjs gui
+          cd gui/node_modules/@native-sdk/cli
+          zig build test-canvas -Dcpu=baseline -Doptimize=ReleaseFast --summary all
+      - name: Verify optimized glyph scratch initialization
+        run: |
+          set -euo pipefail
+          exe=$(find gui/node_modules/@native-sdk/cli/.zig-cache -type f -name test -executable | head -1)
+          test -n "$exe"
+          nm -an "$exe" | grep -F drawGlyphBox | cut -c1-150
+          objdump -d --no-show-raw-insn "$exe" | python3 -c '
+          import sys,re
+          active=False
+          glyph=False
+          for line in sys.stdin:
+              header=re.match(r"^[0-9a-f]+ <(.+)>:",line)
+              if header:
+                  active="drawGlyphBox" in header[1]
+                  glyph=glyph or active
+              if active and "0x9a20," in line and "%edx" in line:
+                  sys.exit("Compiled glyph function still bulk-clears the path array")
+          assert glyph,"Could not identify the glyph function"
+          print("No 39,456-byte path initialization in the optimized glyph function")'
