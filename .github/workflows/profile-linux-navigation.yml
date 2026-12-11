@@ -1,24 +1,33 @@
-name: Check Windows PowerShell redirection after a timeout
+name: Profile SD-300 native navigation
 on:
   push:
     branches: [codex/sd300-420-linux-navigation-profile]
 permissions:
   contents: read
 jobs:
-  verify:
-    runs-on: windows-2025
-    timeout-minutes: 15
+  reference:
+    name: Compare native table commits (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 6
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-15-intel]
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - name: Install the CI toolchain
-        run: |
-          rustup toolchain install 1.95 --profile minimal --component rustfmt,clippy
-          rustup default 1.95
-      - name: Qualify both Windows PowerShell hosts with the original deadline
-        shell: bash
+      - name: Measure cold and warm table displays outside the monitor
         run: |
           set -euo pipefail
-          git apply scripts/report-windows-shell.diff
-          cargo test --locked --lib collectors::command::tests::powershell_hosts_execute_commands_with_null_stdin_and_redirected_output -- --exact --nocapture
+          mkdir -p reference
+          cp scripts/reference-table.swift reference/main.swift
+          xcrun swiftc -O gui-macos/ReadingTable.swift reference/main.swift -o reference/probe
+          for trial in native-a inventory-a inventory-b native-b; do
+            reference/probe "${trial%-*}" | tee "reference/$trial.log"
+          done
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: appkit-table-commit-${{ matrix.os }}
+          path: reference/*.log
