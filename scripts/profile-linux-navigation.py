@@ -36,9 +36,9 @@ with tempfile.TemporaryDirectory() as work:
             time.sleep(.07)
             key = selected()
             positions.setdefault(key, []).append(y)
-        # A transition while sweeping validates the click target. Skip the first
-        # and last values in a band's span to avoid edges and inactive gaps.
-        centers = {k: ys[len(ys)//2] for k,ys in positions.items() if k in (1,6,7,8)}
+        # Use the first observed transition. Empty space below the last item
+        # retains its selection and contributes no new hit target.
+        centers = {k: ys[0]+6 for k,ys in positions.items() if k in (1,6,7,8)}
         print("Located sidebar sections", centers, flush=True)
         if centers.keys() != {1,6,7,8}:
             raise RuntimeError("Could not identify all four navigation destinations")

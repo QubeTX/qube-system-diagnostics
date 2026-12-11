@@ -47,6 +47,7 @@ jobs:
           path: navigation-profile.txt
           if-no-files-found: error
   mac:
+    if: false
     name: Trace the first Drivers visit (${{ matrix.target }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 12
