@@ -1,47 +1,24 @@
-name: Qualify wake-driven terminal input on Intel
+name: Check Windows PowerShell redirection after a timeout
 on:
   push:
     branches: [codex/sd300-420-linux-navigation-profile]
 permissions:
   contents: read
 jobs:
-  measure:
-    runs-on: macos-15-intel
-    timeout-minutes: 42
+  verify:
+    runs-on: windows-2025
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - uses: actions/setup-python@v6
-        with:
-          python-version: '3.12'
-      - name: Build both release binaries with the same toolchain
+      - name: Install the CI toolchain
         run: |
-          set -euo pipefail
           rustup toolchain install 1.95 --profile minimal --component rustfmt,clippy
           rustup default 1.95
-          python -m pip install 'psutil==7.2.2' 'pyte==0.8.2' 'wcwidth==0.8.4'
-          mkdir -p target/original target/candidate target/tui-comparison
-          cargo build --release --locked --bin sd300
-          cp target/release/sd300 target/original/
-          git apply scripts/compare-input-wake.diff
-          cargo build --release --locked --bin sd300
-          cp target/release/sd300 target/candidate/
-          shasum -a 256 target/{original,candidate}/sd300
-      - name: Verify terminal input and restoration
-        run: python scripts/qualify-tui-pty.py target/candidate/sd300 --output target/tui-comparison/terminal-input.json
-      - name: Compare alternating release binaries on this Intel Mac
+      - name: Qualify both Windows PowerShell hosts with the original deadline
+        shell: bash
         run: |
           set -euo pipefail
-          for trial in original-a candidate-a candidate-b original-b; do
-            binary=target/${trial%-*}/sd300
-            python scripts/measure-tui-unix.py "$binary" --seconds 75 --output "target/tui-comparison/$trial.json" --revision '${{ github.sha }}'
-          done
-      - name: Run the full terminal resource gate
-        run: python scripts/measure-tui-unix.py target/candidate/sd300 --seconds 900 --enforce-gates --output target/tui-comparison/sustained.json --revision '${{ github.sha }}'
-      - uses: actions/upload-artifact@v6
-        if: always()
-        with:
-          name: intel-input-wake-resources
-          path: target/tui-comparison/*.json
-          if-no-files-found: error
+          git apply scripts/report-windows-shell.diff
+          cargo test --locked --lib collectors::command::tests::powershell_hosts_execute_commands_with_null_stdin_and_redirected_output -- --exact --nocapture
