@@ -1,4 +1,4 @@
-name: Measure current Mac terminal resource usage
+name: Profile SD-300 native navigation
 on:
   push:
     branches: [codex/sd300-420-linux-navigation-profile]
@@ -6,54 +6,76 @@ permissions:
   contents: read
   actions: read
 jobs:
-  terminal:
-    name: Sustained TUI (${{ matrix.target }})
+  mac:
+    name: Verify native Drivers filter (${{ matrix.target }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 25
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
         include:
-          - {os: macos-15, target: macos-arm64}
-          - {os: macos-15-intel, target: macos-x86_64}
+          - {os: macos-15, target: macos-arm64, arch: arm64}
+          - {os: macos-15-intel, target: macos-x86_64, arch: x86_64}
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: 597d8c4547b307c53ad769466c37f29128ff361e
           persist-credentials: false
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
-      - name: Verify the production CLI identity
+      - name: Prepare the measured collector and engine
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          set -euo pipefail
           gh run download 48863147328 -n sd300-native-gui-${{ matrix.target }} -D target/download
           gh run download 48863147328 -n sd300-gui-resource-smoke-${{ matrix.target }} -D target/reports
-          python - <<'PY'
-          import hashlib,json,pathlib
-          cli=next(pathlib.Path("target/download").glob("**/zig-out/bin/sd300"))
+          python3 - <<'PY'
+          import hashlib,json,pathlib,shutil
+          base=next(pathlib.Path("target/download").glob("**/zig-out/bin/sd300-gui")).parent
           meta=json.loads(next(pathlib.Path("target/reports").rglob("foreground.json")).read_text())
-          assert hashlib.sha256(cli.read_bytes()).hexdigest()==meta['collector_sha256']
-          out=pathlib.Path('target/measured/sd300')
-          out.parent.mkdir(parents=True)
-          out.write_bytes(cli.read_bytes())
-          out.chmod(0o755)
+          out=pathlib.Path("target/trace")
+          out.mkdir(parents=True)
+          for name,key in [("libsd300_engine.dylib","engine_sha256"),("sd300","collector_sha256")]:
+              path=base/name
+              assert hashlib.sha256(path.read_bytes()).hexdigest()==meta[key],name
+              shutil.copyfile(path,out/name)
+              (out/name).chmod(0o755)
           PY
-          python -m pip install 'psutil==7.2.2'
-      - name: Measure the terminal for fifteen minutes
+      - name: Compile an isolated AppKit stack-sampling binary
         run: |
-          python scripts/measure-tui-unix.py target/measured/sd300 --seconds 900 --revision 597d8c4547b307c53ad769466c37f29128ff361e --output target/measured/terminal.json
+          set -euo pipefail
+          cp -R gui-macos target/trace/src
+          echo 'let buildVersion = "4.2.0"' > target/trace/BuildVersion.swift
+          xcrun tapi stubify -o target/trace/engine.tbd target/trace/libsd300_engine.dylib
+          xcrun clang -arch ${{ matrix.arch }} -mmacosx-version-min=11.0 -O2 -c gui/src/platform/lifecycle_unix.c -o target/trace/lifecycle.o
+          patch target/trace/src/Dashboard.swift < scripts/driver-attention-filter.patch
           python - <<'PY'
-          import json
-          d=json.load(open('target/measured/terminal.json'))
-          print({k:d.get(k) for k in ('cpu_percent_one_core','rss_mib_max','missing_collectors','clean_shutdown','terminal_restored')})
-          assert d['cpu_gate'] and d['rss_gate'] and d['clean_shutdown'] and d['terminal_restored'] and d['missing_collectors']==[]
+          from pathlib import Path
+          p=Path('target/trace/src/Qualification.swift');s=p.read_text()
+          old='        try await checkDetailDisclosures()'
+          new='''        _ = try await select(.drivers, keyboard: true)
+                  guard let dashboard = window.contentViewController as? Dashboard else { throw MonitorError("Dashboard missing") }
+                  let options = NSMenu()
+                  for previous in [false, true] {
+                    dashboard.menuNeedsUpdate(options)
+                    guard let item = options.item(withTitle: "Show only devices needing attention"),
+                          (item.state == .on) == previous, let action = item.action,
+                          NSApp.sendAction(action, to: item.target, from: item),
+                          model.attentionOnly != previous
+                    else { throw MonitorError("Driver filter did not reflect or apply its state") }
+                  }
+                  try await checkDetailDisclosures()'''
+          assert s.count(old)==1;p.write_text(s.replace(old,new))
           PY
+          xcrun swiftc -swift-version 5 -target ${{ matrix.arch }}-apple-macosx11.0 -O -whole-module-optimization -import-objc-header gui-macos/Engine.h -D QUALIFICATION target/trace/src/*.swift target/trace/BuildVersion.swift target/trace/lifecycle.o target/trace/engine.tbd -Xlinker -rpath -Xlinker @executable_path -o target/trace/sd300-gui
+      - name: Check native navigation and the Drivers filter
+        run: |
+          set -euo pipefail
+          python -m pip install 'psutil==7.2.2'
+          python scripts/qualify-gui-interaction.py target/trace/sd300-gui --output target/trace/interactions.json --revision '${{ github.sha }}'
       - uses: actions/upload-artifact@v6
         if: always()
         with:
-          name: native-terminal-resource-${{ matrix.target }}
+          name: native-driver-menu-${{ matrix.target }}
           if-no-files-found: error
-          path: target/measured/terminal.json
+          path: target/trace/interactions.json
