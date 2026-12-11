@@ -378,16 +378,48 @@ fn collect_connections() -> (Vec<ConnectionInfo>, Observation) {
     }
     #[cfg(target_os = "macos")]
     {
-        let result = command_connections("/usr/sbin/netstat", &["-an"], parse_macos_connections);
-        if !result.0.is_empty() {
-            return result;
+        // A successful netstat can omit the Internet table under the current
+        // process's visibility restrictions. Remember only that absence while
+        // libproc confirms live sockets, never the sockets themselves.
+        use std::{
+            cell::Cell,
+            time::{Duration, Instant},
+        };
+        thread_local! {
+            static OMITTED: Cell<Option<(u64, Instant)>> = const { Cell::new(None) };
         }
-        // Recent macOS can return success and omit the entire Internet PCB table.
+        let generation = super::provider_cache::generation();
+        let probe_due = !OMITTED.get().is_some_and(|(previous, seen)| {
+            previous == generation && seen.elapsed() < Duration::from_secs(15)
+        });
+        let netstat =
+            || command_connections("/usr/sbin/netstat", &["-an"], parse_macos_connections);
+        let primary = probe_due.then(netstat);
+        let omitted = match primary {
+            Some(result) if !result.0.is_empty() => {
+                OMITTED.set(None);
+                return result;
+            }
+            Some((_, observation)) => observation.is_available(),
+            None => false,
+        };
         if let Some(rows) = super::macos_sockets::collect().filter(|rows| !rows.is_empty()) {
+            if omitted {
+                OMITTED.set(Some((generation, Instant::now())));
+            }
             return (
                 rows,
                 Observation::available("libproc (sockets visible for current-user processes)"),
             );
+        }
+        // A disappearing fallback may mean that visibility has changed. Try
+        // the system-wide provider immediately even inside the discovery window.
+        OMITTED.set(None);
+        if !probe_due {
+            let result = netstat();
+            if !result.0.is_empty() {
+                return result;
+            }
         }
         // Use the established command provider if direct inspection yields no rows.
         let (rows, mut status) = command_connections(
