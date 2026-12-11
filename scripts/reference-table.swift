@@ -21,16 +21,27 @@ final class NativeInventory: NSObject, NSTableViewDataSource, NSTableViewDelegat
   }
 }
 
+final class CellInventory: NSObject, NSTableViewDataSource, NSTableViewDelegate {
+  var count = 0
+  func numberOfRows(in table: NSTableView) -> Int { count }
+  func tableView(_ table: NSTableView, objectValueFor column: NSTableColumn?, row: Int) -> Any? {
+    column?.identifier.rawValue == "name" ? "Reading \(row)" : "\(row)"
+  }
+}
 let app = NSApplication.shared
 app.setActivationPolicy(.regular)
 app.finishLaunching()
 let product = ReadingTable()
 let reference = NativeInventory()
+let cells = CellInventory()
 let scroll = product.makeView()
 let table = scroll.documentView as! NSTableView
 let argument = CommandLine.arguments[1]
 let isProduct = argument == "inventory"
-if !isProduct {
+if argument == "cells" {
+  table.delegate = cells
+  table.dataSource = cells
+} else if !isProduct {
   table.delegate = reference
   table.dataSource = reference
 }
@@ -67,6 +78,7 @@ for rows in [16, 0, 32, 0, 16, 0, 32, 0, 16, 0, 32] {
     product.rows = (0..<rows).map { Reading(id: String($0), title: "Reading \($0)", value: "\($0)", sortValue: Double($0)) }
     product.reload(table)
   } else {
+    cells.count = rows
     reference.count = rows
     table.reloadData()
   }
@@ -79,7 +91,8 @@ for rows in [16, 0, 32, 0, 16, 0, 32, 0, 16, 0, 32] {
   let end = ProcessInfo.processInfo.systemUptime
   let cpuMs = Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - cpu) / 1e6
   precondition(table.numberOfRows == rows)
-  if rows > 0 { precondition(table.view(atColumn: 0, row: 0, makeIfNecessary: false) != nil) }
+  if rows > 0 && argument == "cells" { precondition(table.preparedCell(atColumn: 0, row: 0)?.stringValue == "Reading 0") }
+  if rows > 0 && argument != "cells" { precondition(table.view(atColumn: 0, row: 0, makeIfNecessary: false) != nil) }
   print("trial", argument, rows, previous, (end - start) * 1000, (end - commit) * 1000, cpuMs)
   pump(0.2)
 }

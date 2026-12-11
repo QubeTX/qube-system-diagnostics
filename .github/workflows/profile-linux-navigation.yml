@@ -1,47 +1,33 @@
-name: Measure the native Intel Mac storage health fallback
+name: Compare standard AppKit inventory drawing models
 on:
   push:
     branches: [codex/sd300-420-linux-navigation-profile]
 permissions:
   contents: read
 jobs:
-  storage:
-    runs-on: macos-15-intel
-    timeout-minutes: 5
+  reference:
+    name: Compare native table commits (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 6
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-15-intel]
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - name: Identify whole-media providers and time hardware health queries
+      - name: Measure cold and warm table displays outside the monitor
         run: |
           set -euo pipefail
-          xcrun clang -O2 scripts/inspect-storage-media.c -framework CoreFoundation -framework IOKit -o "$RUNNER_TEMP/media"
-          "$RUNNER_TEMP/media"
-          python3 - <<'PY'
-          import plistlib, resource, statistics, subprocess
-          def read(*args):
-              r=resource.getrusage(resource.RUSAGE_CHILDREN)
-              data=plistlib.loads(subprocess.check_output(['/usr/sbin/diskutil',*args]))
-              s=resource.getrusage(resource.RUSAGE_CHILDREN)
-              return data, round(1000*((s.ru_utime+s.ru_stime)-(r.ru_utime+r.ru_stime)),2)
-          for _ in range(3):
-              drives,cost=read('list','-plist','physical')
-              print('physical disk list CPU ms',cost)
-              for entry in drives['WholeDisks']:
-                  obj,cost=read('info','-plist',entry)
-                  print('whole-disk info CPU ms',cost,{k:obj.get(k) for k in ('MediaName','DeviceModel','BusProtocol','SolidState','SMARTStatus','VirtualOrPhysical')})
-          PY
-      - name: Check the storage capabilities reported by the ATA driver
-        run: |
-          python3 - <<'PY'
-          import plistlib,subprocess
-          for cls in ('IOAHCIBlockStorageDevice','AppleAHCIDiskDriver','IOAHCIDevice'):
-              data = plistlib.loads(subprocess.check_output(['ioreg','-a','-r','-c',cls,'-d','1']))
-              for d in data:
-                  keys=('SMART Capable','NVMe SMART Capable','Medium Type','ATA Features','CFBundleIdentifier')
-                  print(cls, {k:d[k] for k in keys if k in d})
-                  for k in ('Device Characteristics','Protocol Characteristics'):
-                      sub=d.get(k,{})
-                      print(k,{p:sub[p] for p in ('Medium Type','Product Name','Physical Interconnect','Physical Interconnect Location') if p in sub})
-                  print('capability fields', [k for k in d if 'smart' in k.lower() or 'identify' in k.lower()])
-          PY
+          mkdir -p reference
+          cp scripts/reference-table.swift reference/main.swift
+          xcrun swiftc -O gui-macos/ReadingTable.swift reference/main.swift -o reference/probe
+          for trial in native-a cells-a cells-b native-b; do
+            reference/probe "${trial%-*}" | tee "reference/$trial.log"
+          done
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: appkit-table-commit-${{ matrix.os }}
+          path: reference/*.log
