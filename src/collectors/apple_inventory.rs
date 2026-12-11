@@ -45,6 +45,7 @@ unsafe extern "C" {
     fn IOServiceGetMatchingServices(port: u32, matching: CfRef, iterator: *mut u32) -> i32;
     fn IOIteratorNext(iterator: u32) -> u32;
     fn IOObjectRelease(object: u32) -> i32;
+    fn IORegistryEntryGetName(entry: u32, name: *mut i8) -> i32;
     fn IORegistryEntryGetRegistryEntryID(entry: u32, id: *mut u64) -> i32;
     fn IORegistryEntryGetChildIterator(entry: u32, plane: *const i8, iterator: *mut u32) -> i32;
     fn IORegistryEntryCreateCFProperties(
@@ -323,6 +324,59 @@ fn registry_node(entry: u32, depth: usize, remaining: &mut usize) -> Option<plis
     }
     Some(value)
 }
+/// Read only fields shown in the input inventory. Report descriptors and registry
+/// descendants can occupy megabytes and do not describe additional devices here.
+pub fn hid_registry() -> Option<plist::Value> {
+    let matching = unsafe { IOServiceMatching(c"IOHIDDevice".as_ptr()) };
+    let mut iterator = 0;
+    if matching.is_null()
+        || unsafe { IOServiceGetMatchingServices(0, matching, &mut iterator) } != 0
+        || iterator == 0
+    {
+        return None;
+    }
+    let iterator = IoObject(iterator);
+    let mut keys = Vec::new();
+    for (name, key) in [
+        ("Product", c"Product"),
+        ("PrimaryUsagePage", c"PrimaryUsagePage"),
+        ("PrimaryUsage", c"PrimaryUsage"),
+        ("DeviceUsagePairs", c"DeviceUsagePairs"),
+    ] {
+        let key = Owned::new(unsafe {
+            CFStringCreateWithCString(ptr::null(), key.as_ptr(), 0x08000100)
+        })?;
+        keys.push((name, key));
+    }
+    let mut rows = Vec::new();
+    loop {
+        let entry = IoObject(unsafe { IOIteratorNext(iterator.0) });
+        if entry.0 == 0 {
+            break;
+        }
+        let mut row = plist::Dictionary::new();
+        for (name, key) in &keys {
+            if let Some(value) = Owned::new(unsafe {
+                IORegistryEntryCreateCFProperty(entry.0, key.0, ptr::null(), 0)
+            }) {
+                row.insert((*name).into(), property_list(value.0)?);
+            }
+        }
+        // io_name_t is a NUL-terminated 128-byte array.
+        let mut name = [0i8; 128];
+        if unsafe { IORegistryEntryGetName(entry.0, name.as_mut_ptr()) } == 0 {
+            name[127] = 0;
+            let name = unsafe { std::ffi::CStr::from_ptr(name.as_ptr()) };
+            row.insert(
+                "IORegistryEntryName".into(),
+                name.to_string_lossy().into_owned().into(),
+            );
+        }
+        rows.push(plist::Value::Dictionary(row));
+    }
+    Some(plist::Value::Array(rows))
+}
+
 pub fn storage_registry() -> Result<plist::Value, String> {
     let matching = unsafe { IOServiceMatching(c"IOBlockStorageDriver".as_ptr()) };
     if matching.is_null() {

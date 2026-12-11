@@ -4,6 +4,11 @@ All notable changes to SD-300 will be documented in this file.
 
 ## 4.2.0 (unreleased)
 
+- Plot live CPU and GPU temperatures against capture time on macOS, retain gaps, and support Fahrenheit and Celsius. Update visible process cells in place and reuse metric controls during keyboard and pointer navigation.
+- Start hidden Mac monitoring with its saved collection profile and create the dashboard on first open. Query the four displayed HID properties through IOKit, with the registry tool as a fallback. Start canonical collector workers without building the public CLI parser.
+- Reuse gradient stop conversions and fill contiguous opaque spans in the Windows and Linux software renderer. Test exact gradient output against the scalar sampler.
+- Report the window size, audience, measurement and limit on interaction failures. Require all twelve cohorts, retain elapsed Mac refresh latency, and measure summed Darwin physical footprint alongside RSS.
+
 - Use Darwin libproc to read current-user TCP and UDP sockets when the kernel-wide netstat table is empty. Retain lsof as a fallback. Confirm owned IPv4 and IPv6 endpoints and PID attribution.
 
 - Build a native AppKit Mac monitor for Intel and Apple Silicon. Use compact keyboard and pointer navigation, live overview and thermal summaries, fan percentage and expandable sensor groups over the existing Rust engine. Keep the Native SDK interfaces on Windows and Linux.

@@ -112,6 +112,25 @@ class ReleaseAcceptanceTests(unittest.TestCase):
                             for width in (1180, 950)
                             for mode in ("User mode", "Technician mode")]}
 
+    def test_incomplete_matrix_cannot_pass_even_with_green_timings(self):
+        report = self.report()
+        report["timing_passed"] = True
+        report["cohorts"].pop()
+        interaction.apply_release_acceptance(report, "4.2.0", "linux")
+        self.assertFalse(report["release_accepted"])
+        self.assertIn("11 of 12", interaction.interaction_failure(report))
+
+    def test_error_names_failed_cohort_measurement_limit_and_phase(self):
+        report = self.report()
+        report["timing_limits_us"] = {"frame_p95": 16700, "input_p95": 50000, "refresh_max": 100000}
+        report["cohorts"][0].update(frame_work_p95_us=24000, input_latency_p95_us=37000,
+                                    phase_p95_us={"raster": 22000})
+        message = interaction.interaction_failure(report)
+        self.assertIn("1180x760 User mode navigation", message)
+        self.assertIn("24.000 ms (limit 16.7 ms)", message)
+        self.assertIn("raster 22.000 ms", message)
+        self.assertNotIn("input_latency_p95_us", message)
+
     def test_eula_exception_preserves_failed_verdicts_and_measurements(self):
         for platform in ("win32", "linux", "darwin"):
             report = self.report()

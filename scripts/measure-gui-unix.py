@@ -170,7 +170,7 @@ def main():
             reader = threading.Thread(target=drain, daemon=True)
             reader.start()
             root = psutil.Process(process.pid)
-            attribution = FamilyAttribution(process.pid)
+            attribution = FamilyAttribution(process.pid, measure_mac_footprint=sys.platform == "darwin")
             samples = []
             required = set() if args.legacy_in_process else {"slow"} if args.hidden else {"slow", "activity"} if args.section == "Overview" else set() if args.section == "Processes" else {"slow", "activity", "connections", "diagnostics"}
             checked = False
@@ -270,7 +270,7 @@ def main():
         args.output.parent.mkdir(parents=True, exist_ok=True)
         args.output.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
         print(json.dumps(report, indent=2))
-    if args.enforce_gates and not (report["cpu_gate"] and report["rss_gate"]):
+    if args.enforce_gates and not (report["cpu_gate"] and report["rss_gate"] and report.get("footprint_gate", True)):
         raise SystemExit("Measured GUI resource gates did not pass")
 
 

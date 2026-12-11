@@ -2,6 +2,50 @@
   import AppKit
   import QuartzCore
 
+  // Observe the main loop itself, including AppKit layout and transaction submission.
+  // Exclude only intervals in which the UI loop was actually waiting for events.
+  final class MainLoopWork {
+    static let shared = MainLoopWork()
+    private var activeSince: Double? = ProcessInfo.processInfo.systemUptime
+    private var completed = 0.0
+    private var observers: [CFRunLoopObserver] = []
+    private init() {
+      precondition(Thread.isMainThread)
+      for (activity, order) in [
+        (CFRunLoopActivity.afterWaiting, CFIndex.min),
+        (CFRunLoopActivity.beforeWaiting, CFIndex.max),
+      ] {
+        let observer = CFRunLoopObserverCreateWithHandler(nil, activity.rawValue, true, order) {
+          [weak self] _, event in
+          guard let self = self else { return }
+          let now = ProcessInfo.processInfo.systemUptime
+          if event == .beforeWaiting {
+            if let start = self.activeSince {
+              self.completed += now - start
+              self.activeSince = nil
+            }
+          } else if self.activeSince == nil {
+            self.activeSince = now
+          }
+        }!
+        CFRunLoopAddObserver(CFRunLoopGetMain(), observer, .commonModes)
+        observers.append(observer)
+      }
+    }
+    var seconds: Double {
+      completed + (activeSince.map { ProcessInfo.processInfo.systemUptime - $0 } ?? 0)
+    }
+  }
+  private struct Timing {
+    let elapsed: Double
+    let work: Double
+    var phases: [String: Double] = [:]
+    init(since start: Double, workStart: Double) {
+      work = (MainLoopWork.shared.seconds - workStart) * 1_000_000
+      elapsed = (ProcessInfo.processInfo.systemUptime - start) * 1_000_000
+    }
+  }
+
   /// This entry exists only in the dedicated interaction binary. It exercises the
   /// foreground window and its actual AppKit event targets on an isolated HOME.
   @MainActor
@@ -9,6 +53,7 @@
     let model: MonitorModel
     let window: NSWindow
     private var cohorts: [Object] = []
+    private var phases: [String: Double] = [:]
     private let output: URL
     init(model: MonitorModel, window: NSWindow, output: URL) {
       self.model = model
@@ -17,23 +62,30 @@
     }
     private var now: Double { ProcessInfo.processInfo.systemUptime }
     private func settle() {
+      let begin = now
       window.contentView?.layoutSubtreeIfNeeded()
+      let laidOut = now
       window.displayIfNeeded()
+      let drawn = now
       CATransaction.flush()
+      phases["layout"] = (laidOut - begin) * 1_000_000
+      phases["display"] = (drawn - laidOut) * 1_000_000
+      phases["commit"] = (now - drawn) * 1_000_000
     }
-    private func until(_ message: String, timeout: Double = 5, condition: () -> Bool) async throws {
+    private func until(
+      _ message: @autoclosure () -> String, timeout: Double = 5, condition: () -> Bool
+    ) async throws {
       let deadline = now + timeout
       while !condition() {
         if now > deadline {
           throw MonitorError(
-            message + " Active section=" + model.section.title + ", page=" + model.page.title
+            message() + " Active section=" + model.section.title + ", page=" + model.page.title
               + ", rows=" + String(model.page.rows.count) + ", window="
               + NSStringFromRect(window.frame))
         }
         try await Task.sleep(nanoseconds: 1_000_000)
       }
-      // Allow deferred host updates to run before measuring the responding commit.
-      await Task.yield()
+      // The condition observes native AppKit views; commit their pending display immediately.
       settle()
     }
     private func view<T: NSView>(_ identifier: String, in parent: NSView?) -> T? {
@@ -45,11 +97,12 @@
       return nil
     }
 
-    private func select(_ section: Section, keyboard: Bool) async throws -> Double {
+    private func select(_ section: Section, keyboard: Bool) async throws -> Timing {
       guard let table: NSTableView = view("sections", in: window.contentView) else {
         throw MonitorError("Section sidebar missing.")
       }
       let start = now
+      let workStart = MainLoopWork.shared.seconds
       if keyboard {
         let digit = String(section.rawValue + 1)
         guard
@@ -74,6 +127,7 @@
         NSApp.postEvent(try event(.leftMouseUp), atStart: true)
         window.sendEvent(try event(.leftMouseDown))
       }
+      let dispatched = now
       let center = table.convert(
         NSPoint(
           x: table.rect(ofRow: section.rawValue).midX, y: table.rect(ofRow: section.rawValue).midY),
@@ -101,22 +155,34 @@
         let readings: NSTableView? = self.view("readings", in: self.window.contentView)
         return readings?.numberOfRows == self.model.page.rows.count
       }
-      return (now - start) * 1_000_000
+      var sample = Timing(since: start, workStart: workStart)
+      sample.phases = phases
+      sample.phases["dispatch"] = (dispatched - start) * 1_000_000
+      return sample
     }
 
-    private func record(_ values: [Double], _ kind: String, _ width: Int, _ mode: String) throws {
-      guard values.count >= 18 else { throw MonitorError("Incomplete \(kind) cohort.") }
-      let sorted = values.sorted()
-      let p95 = sorted[Int(ceil(Double(sorted.count) * 0.95)) - 1]
+    private func record(_ values: [Timing], _ kind: String, _ width: Int, _ mode: String) throws {
+      guard values.count >= 18, values.allSatisfy({ $0.work > 0 && $0.work <= $0.elapsed + 25 })
+      else { throw MonitorError("Invalid " + kind + " timing cohort.") }
+      let work = values.map(\.work).sorted()
+      let elapsed = values.map(\.elapsed).sorted()
+      let rank = Int(ceil(Double(values.count) * 0.95)) - 1
       var row: Object = [
         "kind": kind, "width": width, "height": 760, "mode": mode, "frame_work_n": values.count,
-        "frame_work_p95_us": Int(p95.rounded(.up)),
-        "frame_work_total_max_us": Int(sorted.last!.rounded(.up)),
+        "frame_work_p95_us": Int(ceil(work[rank])),
+        "frame_work_total_max_us": Int(ceil(work.last!)),
+        "present_elapsed_max_us": Int(ceil(elapsed.last!)),
       ]
       if kind != "refresh" {
         row["input_latency_n"] = values.count
-        row["input_latency_p95_us"] = Int(p95.rounded(.up))
+        row["input_latency_p95_us"] = Int(ceil(elapsed[rank]))
       }
+      var breakdown: [String: Int] = [:]
+      for key in ["dispatch", "layout", "display", "commit"] {
+        let durations = values.compactMap { $0.phases[key] }.sorted()
+        if durations.count == values.count { breakdown[key] = Int(ceil(durations[rank])) }
+      }
+      row["phase_p95_us"] = breakdown
       cohorts.append(row)
     }
 
@@ -138,9 +204,9 @@
           settle()
           for mode in ["User mode", "Technician mode"] {
             model.change { $0.audience_mode = mode == "User mode" ? "user" : "technician" }
-            var nav: [Double] = []
-            var keyboard: [Double] = []
-            var refresh: [Double] = []
+            var nav: [Timing] = []
+            var keyboard: [Timing] = []
+            var refresh: [Timing] = []
             let order = Array(Section.allCases.dropFirst()) + [.overview]
             for _ in 0..<2 {
               for section in order { nav.append(try await select(section, keyboard: false)) }
@@ -157,7 +223,10 @@
               try await until("A distinct process refresh was not presented.", timeout: 6) {
                 self.model.qualificationRefreshCount > previous
               }
-              refresh.append((now - model.qualificationRefreshStart) * 1_000_000)
+              var sample = Timing(
+                since: model.qualificationRefreshStart, workStart: model.qualificationWorkStart)
+              sample.phases = phases
+              refresh.append(sample)
             }
             try record(refresh, "refresh", width, mode)
           }
@@ -166,14 +235,15 @@
         guard let disclosure: NSButton = view("reading-disclosure", in: window.contentView) else {
           throw MonitorError("Sensor disclosure missing.")
         }
-        if let path = ProcessInfo.processInfo.environment["SD300_THERMAL_PREVIEW"],
-          let content = window.contentView,
-          let bitmap = content.bitmapImageRepForCachingDisplay(in: content.bounds)
-        {
-          settle()
-          content.cacheDisplay(in: content.bounds, to: bitmap)
-          try bitmap.representation(using: .png, properties: [:])?.write(
-            to: URL(fileURLWithPath: path))
+        if let path = ProcessInfo.processInfo.environment["SD300_THERMAL_PREVIEW"] {
+          let capture = Process()
+          capture.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+          capture.arguments = ["-x", "-o", "-l", String(window.windowNumber), path]
+          try capture.run()
+          capture.waitUntilExit()
+          if capture.terminationStatus != 0 {
+            FileHandle.standardError.write(Data("Window preview capture unavailable.\n".utf8))
+          }
         }
         disclosure.performClick(nil)
         try await until("Expanded sensors differ from the captured inventory.") {

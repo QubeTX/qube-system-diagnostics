@@ -47,7 +47,7 @@ if claim != 1 {
   }
   exit(claim == 0 ? 0 : 1)
 }
-let app = NSApplication.shared
+let app = MonitorApplication.shared
 let delegate = Application()
 app.delegate = delegate
 app.setActivationPolicy(.regular)

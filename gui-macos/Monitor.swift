@@ -7,6 +7,7 @@ private final class SamplingSession {
   var processes: Object = [:]
   var processSequence: UInt64 = 0
   var history: [Section: [ChartPoint]] = [:]
+  var gpuTemperatures: [ChartPoint] = []
   var pendingExport = false
   var lastProfile: UInt32?
   init() throws { engine = try Engine() }
@@ -80,6 +81,11 @@ private final class SamplingSession {
     page.chartTitle =
       [.cpu: "CPU usage", .gpu: "GPU utilization", .memory: "Memory in use"][chartSection] ?? ""
     page.chartInterval = chartSection == .gpu ? 5 : 1
+    if section == .thermals {
+      page.secondaryChart = gpuTemperatures
+      page.chartInterval = 5
+      page.chartTitle = "Temperature history"
+    }
     return (page, tooltip, message)
   }
 
@@ -91,27 +97,30 @@ private final class SamplingSession {
     let available =
       envelope["availability"] as? String == "available"
       && envelope["freshness"] as? String == "current"
-    func append(_ section: Section, _ n: Double?) {
-      var points = history[section] ?? []
+    func append(_ points: inout [ChartPoint], _ number: Double?) {
       let seconds = capture / 1000
       if let last = points.last, last.date >= seconds {
         if last.date == seconds { return }
-        points.removeAll()
+        points.removeAll(keepingCapacity: true)
       }
-      points.append(ChartPoint(date: seconds, value: available ? n : nil))
+      points.append(ChartPoint(date: seconds, value: available ? number : nil))
       if points.count > 120 { points.removeFirst(points.count - 120) }
-      history[section] = points
     }
     if topic == 1 {
-      append(.cpu, (data["cpu"] as? Object)?["total_usage"] as? Double)
+      append(&history[.cpu, default: []], (data["cpu"] as? Object)?["total_usage"] as? Double)
       let memory = data["memory"] as? Object
       let used = memory?["used_bytes"] as? Double
       let total = memory?["total_bytes"] as? Double
-      append(.memory, used.flatMap { bytes in total.flatMap { $0 > 0 ? bytes * 100 / $0 : nil } })
+      append(
+        &history[.memory, default: []],
+        used.flatMap { bytes in total.flatMap { $0 > 0 ? bytes * 100 / $0 : nil } })
     } else {
+      let readings = data["thermals"] as? Object
+      append(&history[.thermals, default: []], readings?["cpu_temp"] as? Double)
+      append(&gpuTemperatures, readings?["gpu_temp"] as? Double)
       let gpu = data["gpu"] as? Object
       append(
-        .gpu,
+        &history[.gpu, default: []],
         (gpu?["adapters"] as? [Object])?.compactMap { $0["utilization_percent"] as? Double }.first)
     }
   }
@@ -120,7 +129,8 @@ private final class SamplingSession {
 final class MonitorModel: ObservableObject {
   @Published private(set) var page = Page()
   @Published private(set) var settings = Preferences()
-  @Published var section: Section = .overview
+  @Published private(set) var section: Section = .overview
+  private var requestedSection: Section = .overview
   @Published var filter = ""
   @Published var notice = ""
   @Published private(set) var tooltip = "SD-300"
@@ -129,7 +139,8 @@ final class MonitorModel: ObservableObject {
   @Published var processSort = 0
   @Published var attentionOnly = false
   var settingsDidChange: (() -> Void)?
-  private let queue = DispatchQueue(label: "dev.qubetx.sd300.mac.sampling", qos: .userInitiated)
+  private let queue = DispatchQueue(
+    label: "dev.qubetx.sd300.mac.sampling", qos: .userInitiated, autoreleaseFrequency: .workItem)
   private var session: SamplingSession?  // accessed only on queue
   private var timer: Timer?
   private var hidden = false
@@ -147,14 +158,18 @@ final class MonitorModel: ObservableObject {
   #if QUALIFICATION
     private(set) var qualificationRefreshCount = 0
     private(set) var qualificationRefreshStart = 0.0
+    private(set) var qualificationWorkStart = 0.0
   #endif
   private var running = false
 
-  func start() throws {
+  func start(backgroundLaunch: Bool) throws {
     try queue.sync {
       let s = try SamplingSession()
       settings = try s.engine.preferences()
       section = Section(rawValue: settings.last_section) ?? .overview
+      requestedSection = section
+      hidden = backgroundLaunch && settings.tray_enabled
+      try s.profile(hidden ? 1 : section == .overview ? 2 : section == .processes ? 3 : 0)
       try s.engine.start()
       session = s
     }
@@ -192,12 +207,13 @@ final class MonitorModel: ObservableObject {
     guard running, !pending else { return }
     let inspectedID = self.inspectedID
     let token = generation
-    let section = self.section
+    let section = requestedSection
     let settings = self.settings
     let hidden = self.hidden
     let refresh = needsRefresh
     #if QUALIFICATION
       let tickStarted = ProcessInfo.processInfo.systemUptime
+      let workStart = MainLoopWork.shared.seconds
     #endif
     pending = true
     needsRefresh = false
@@ -213,11 +229,13 @@ final class MonitorModel: ObservableObject {
         if self.generation == token {
           switch result {
           case .success(let (page, tooltip, message)):
-            if let page = page, page != self.page {
+            if let page = page, page != self.page || section != self.section {
+              if section != self.section { self.section = section }
               self.page = page
               #if QUALIFICATION
                 if section == .processes && !refresh {
                   self.qualificationRefreshStart = tickStarted
+                  self.qualificationWorkStart = workStart
                   self.qualificationRefreshCount += 1
                 }
               #endif
@@ -241,12 +259,11 @@ final class MonitorModel: ObservableObject {
     }
   }
   func select(_ value: Section) {
-    guard value != section else { return }
+    guard value != requestedSection else { return }
     generation += 1
-    section = value
+    requestedSection = value
     filter = ""
     attentionOnly = false
-    page = Page()
     selected = nil
     mlab = false
     settings.last_section = value.rawValue
@@ -282,7 +299,7 @@ final class MonitorModel: ObservableObject {
     } catch { notice = error.localizedDescription }
   }
   func query(offset: Int) {
-    let section = self.section
+    let section = requestedSection
     let search = filter
     let sort = processSort
     let attention = attentionOnly

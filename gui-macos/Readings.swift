@@ -49,6 +49,7 @@ struct Page: Equatable {
   var offset = 0
   var limit = 0
   var chart: [ChartPoint] = []
+  var secondaryChart: [ChartPoint] = []
   var chartTitle = ""
   var chartInterval = 1.0
   var storageNotice: String?
@@ -376,7 +377,8 @@ struct PageBuilder {
         }
       }
       var groupTemperatures: [String: [Double]] = [:]
-      for (i, s) in thermal.objects("sensors").enumerated() {
+      var occurrences: [String: Int] = [:]
+      for s in thermal.objects("sensors") {
         let label = s.text("label") ?? "Temperature sensor"
         guard let degrees = s.number("temperature") else { continue }
         let group: String
@@ -393,8 +395,11 @@ struct PageBuilder {
           }
         }
         groupTemperatures[group, default: []].append(degrees)
+        let identity = s.text("device_id") ?? (s.text("source") ?? "") + "/" + label
+        let index = occurrences[identity, default: 0]
+        occurrences[identity] = index + 1
         row(
-          "sensor:" + (s.text("device_id") ?? "\(label):\(i)"), label,
+          "sensor:" + identity + "/\(index)", label,
           temperature(degrees), s, 3, degrees, group: group)
       }
       for (group, icon) in [

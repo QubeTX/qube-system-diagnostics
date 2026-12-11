@@ -43,17 +43,8 @@ pub fn collect() -> DriverData {
             Err(error) => data.observations.push(error.observation(kind)),
         }
     }
-    let result = run_output(
-        "/usr/sbin/ioreg",
-        ["-a", "-r", "-c", "IOHIDDevice"],
-        CommandTimeout::Normal,
-    )
-    .and_then(|output| {
-        if !output.status.success() {
-            return Err(CommandError::Exit(output.status));
-        }
-        hid_devices(&output.stdout)
-    });
+    let result = crate::collectors::apple_inventory::hid_registry()
+        .map_or_else(hid_from_ioreg, |roots| hid_records(&roots));
     match result {
         Ok(devices) => {
             data.input = devices;
@@ -88,6 +79,20 @@ pub fn collect() -> DriverData {
     }
     data.finish_discovery();
     data
+}
+
+fn hid_from_ioreg() -> Result<Vec<DeviceInfo>, CommandError> {
+    run_output(
+        "/usr/sbin/ioreg",
+        ["-a", "-r", "-c", "IOHIDDevice", "-d", "1"],
+        CommandTimeout::Normal,
+    )
+    .and_then(|output| {
+        if !output.status.success() {
+            return Err(CommandError::Exit(output.status));
+        }
+        hid_devices(&output.stdout)
+    })
 }
 
 fn present(name: String, category: DeviceCategory, extra: String) -> DeviceInfo {
@@ -197,6 +202,10 @@ fn profiler_devices(
 fn hid_devices(bytes: &[u8]) -> Result<Vec<DeviceInfo>, CommandError> {
     let value = plist::Value::from_reader(std::io::Cursor::new(bytes))
         .map_err(|_| CommandError::Protocol)?;
+    hid_records(&value)
+}
+
+fn hid_records(value: &plist::Value) -> Result<Vec<DeviceInfo>, CommandError> {
     let roots = value.as_array().ok_or(CommandError::Protocol)?;
     let mut devices = Vec::new();
     // -r restricts roots to matching IOHIDDevice instances. Child registry
@@ -279,6 +288,20 @@ mod tests {
             .all(|d| d.extra.starts_with("IOHIDDevice inventory;")
                 && d.status == DeviceStatus::Unknown));
         assert_eq!(data.attention_devices().count(), 0);
+    }
+    #[test]
+    fn native_hid_properties_match_the_registry_tool_inventory() {
+        let native =
+            crate::collectors::apple_inventory::hid_registry().expect("native HID iterator");
+        let keys = |rows: Vec<DeviceInfo>| {
+            let mut values: Vec<_> = rows.into_iter().map(|d| (d.name, d.extra)).collect();
+            values.sort();
+            values
+        };
+        assert_eq!(
+            keys(hid_records(&native).unwrap()),
+            keys(hid_from_ioreg().unwrap())
+        );
     }
     #[test]
     fn inventory_presence_never_invents_working_hardware() {

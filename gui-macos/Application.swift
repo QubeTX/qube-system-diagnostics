@@ -8,18 +8,21 @@ import Combine
   DispatchQueue.main.async { NSApp.terminate(nil) }
 }
 
-private final class MonitorWindow: NSWindow {
+final class MonitorApplication: NSApplication {
+  var sectionWindow: NSWindow?
   var navigate: ((Section) -> Void)?
-  override func performKeyEquivalent(with event: NSEvent) -> Bool {
-    let modifiers = event.modifierFlags.intersection([.command, .shift, .option, .control])
-    if modifiers == .command, attachedSheet == nil,
+  override func sendEvent(_ event: NSEvent) {
+    if event.type == .keyDown, let window = sectionWindow, event.window === window,
+      window.isKeyWindow,
+      window.attachedSheet == nil, modalWindow == nil,
+      event.modifierFlags.intersection([.command, .shift, .control, .option]) == .command,
       let digit = event.charactersIgnoringModifiers.flatMap(Int.init),
       let section = Section(rawValue: digit - 1), let navigate = navigate
     {
       navigate(section)
-      return true
+      return
     }
-    return super.performKeyEquivalent(with: event)
+    super.sendEvent(event)
   }
 }
 
@@ -30,17 +33,42 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate {
   private var status: NSStatusItem?
   private var subscription: AnyCancellable?
   func applicationDidFinishLaunching(_ notification: Notification) {
-    do { try model.start() } catch {
+    let backgroundLaunch =
+      CommandLine.arguments.contains("--startup") && CommandLine.arguments.contains("--hidden")
+    do { try model.start(backgroundLaunch: backgroundLaunch) } catch {
       let alert = NSAlert(error: error)
       alert.runModal()
       NSApp.terminate(nil)
       return
     }
-    let monitorWindow = MonitorWindow(
+    configureMenu()
+    model.settingsDidChange = { [weak self] in self?.configureStatus() }
+    configureStatus()
+    subscription = model.$tooltip.removeDuplicates().sink { [weak self] in
+      self?.status?.button?.toolTip = $0
+    }
+    if !backgroundLaunch || !model.settings.tray_enabled { show() }
+    #if QUALIFICATION
+      if let index = CommandLine.arguments.firstIndex(of: "--qualify-interaction"),
+        index + 1 < CommandLine.arguments.count
+      {
+        let run = InteractionQualification(
+          model: model, window: mainWindow(),
+          output: URL(fileURLWithPath: CommandLine.arguments[index + 1]))
+        Task { @MainActor in await run.run() }
+      }
+    #endif
+  }
+  private func mainWindow() -> NSWindow {
+    if let window = window { return window }
+    let monitorWindow = NSWindow(
       contentRect: NSRect(x: 0, y: 0, width: 1180, height: 760),
       styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false
     )
-    monitorWindow.navigate = { [weak self] in self?.model.select($0) }
+    if let app = NSApp as? MonitorApplication {
+      app.sectionWindow = monitorWindow
+      app.navigate = { [weak self] in self?.model.select($0) }
+    }
     window = monitorWindow
     window.title = "SD-300 System Diagnostics"
     window.minSize = NSSize(width: 650, height: 420)
@@ -51,26 +79,7 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate {
     window.setContentSize(NSSize(width: 1180, height: 760))
     window.center()
     window.setFrameAutosaveName("SD-300 Main")
-    configureMenu()
-    model.settingsDidChange = { [weak self] in self?.configureStatus() }
-    configureStatus()
-    subscription = model.$tooltip.removeDuplicates().sink { [weak self] in
-      self?.status?.button?.toolTip = $0
-    }
-    let hidden =
-      CommandLine.arguments.contains("--startup") && CommandLine.arguments.contains("--hidden")
-      && model.settings.tray_enabled
-    if hidden { model.visibility(hidden: true) } else { show() }
-    #if QUALIFICATION
-      if let index = CommandLine.arguments.firstIndex(of: "--qualify-interaction"),
-        index + 1 < CommandLine.arguments.count
-      {
-        let run = InteractionQualification(
-          model: model, window: window,
-          output: URL(fileURLWithPath: CommandLine.arguments[index + 1]))
-        Task { @MainActor in await run.run() }
-      }
-    #endif
+    return monitorWindow
   }
   func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
     show()
@@ -95,7 +104,7 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate {
     return false
   }
   @objc func show() {
-    guard let window = window else { return }
+    let window = mainWindow()
     NSApp.unhide(nil)
     if window.isMiniaturized { window.deminiaturize(nil) }
     window.makeKeyAndOrderFront(nil)
@@ -117,7 +126,7 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate {
   }
   @objc private func selectSection(_ sender: NSMenuItem) {
     if let section = Section(rawValue: sender.tag) {
-      if !window.isKeyWindow { show() }
+      if window?.isKeyWindow != true { show() }
       model.select(section)
     }
   }
@@ -161,7 +170,7 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate {
     } else if !model.settings.tray_enabled, let bar = status {
       NSStatusBar.system.removeStatusItem(bar)
       status = nil
-      if !window.isVisible { show() }
+      if window?.isVisible != true { show() }
     }
   }
   private func configureMenu() {

@@ -6,6 +6,10 @@ The newest section describes the monitoring update and the evidence behind it.
 
 ## A native Mac monitor
 
+- See processor and graphics temperatures over time. Gaps show when a reading was missing. Switching sections and refreshing the process list reuses controls that are already on screen.
+- Opening in the menu bar waits until you open the window to build the dashboard. The Mac reads input device details directly while scanning.
+- Behind the scenes, Windows and Linux draw the same panels and gradients with fewer repeated calculations. Performance checks now show which interaction ran slowly, and Mac tests track memory used by the monitor and its helpers.
+
 - Reduce the processing cost of monitoring network connections on Mac while keeping connection details available.
 
 - Open the Mac monitor to see live summaries. In Thermals, select a component to see its individual sensors, or expand the full list. Use the sidebar or keyboard to move between sections in a smaller window.

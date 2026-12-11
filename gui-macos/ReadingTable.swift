@@ -50,29 +50,36 @@ final class ReadingTable: NSObject, NSTableViewDataSource, NSTableViewDelegate {
       }
     }
     reloading = true
-    if old.map(\.id) == displayed.map(\.id) {
+    if old.count != displayed.count {
+      table.reloadData()
+    } else {
       let visible = NSIntersectionRange(
         table.rows(in: table.visibleRect), NSRange(location: 0, length: displayed.count))
-      let changes = IndexSet(
-        (visible.location..<NSMaxRange(visible)).filter {
-          old[$0].value != displayed[$0].value || old[$0].title != displayed[$0].title
-        })
-      if !changes.isEmpty {
-        table.reloadData(
-          forRowIndexes: changes, columnIndexes: IndexSet(integersIn: 0..<table.numberOfColumns))
+      for row in visible.location..<NSMaxRange(visible) {
+        let item = displayed[row]
+        for (index, column) in table.tableColumns.enumerated() {
+          let value = column.identifier.rawValue == "name" ? item.title : item.value
+          if let cell = table.view(atColumn: index, row: row, makeIfNecessary: false)
+            as? NSTextField,
+            cell.stringValue != value
+          {
+            cell.stringValue = value
+            cell.toolTip = value
+          }
+        }
       }
-    } else {
-      table.reloadData()
     }
-    if let selection = selection, let i = displayed.firstIndex(where: { $0.id == selection }) {
-      table.selectRowIndexes(IndexSet(integer: i), byExtendingSelection: false)
-    } else {
+    let index = selection.flatMap { id in displayed.firstIndex(where: { $0.id == id }) }
+    if let index = index, table.selectedRow != index {
+      table.selectRowIndexes(IndexSet(integer: index), byExtendingSelection: false)
+    } else if index == nil && table.selectedRow != -1 {
       table.deselectAll(nil)
     }
     reloading = false
   }
   func makeView() -> NSScrollView {
     let table = NSTableView()
+    table.usesAutomaticRowHeights = false
     table.usesAlternatingRowBackgroundColors = true
     table.allowsMultipleSelection = false
     table.identifier = NSUserInterfaceItemIdentifier("readings")

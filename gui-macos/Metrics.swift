@@ -95,7 +95,14 @@ private final class MetricButton: NSButton {
     case .cpu: color = .systemBlue
     case .memory: color = .systemTeal
     case .gpu: color = .systemPurple
-    case .thermals: color = .systemOrange
+    case .thermals:
+      switch value.sensorGroup {
+      case "CPU": color = .systemBlue
+      case "GPU": color = .systemPurple
+      case "Battery": color = .systemGreen
+      case "Storage": color = .systemTeal
+      default: color = .systemOrange
+      }
     default: color = .controlAccentColor
     }
     icon.contentTintColor = color
@@ -113,8 +120,9 @@ private final class MetricButton: NSButton {
 
 final class MetricGrid: NSView {
   private var buttons: [MetricButton] = []
+  private var reusableButtons: [MetricButton] = []
   var onSelect: ((Metric) -> Void)?
-  private var columns: Int { bounds.width >= 720 ? 4 : 2 }
+  private var columns: Int { bounds.width >= 720 ? (buttons.count > 4 ? 3 : 4) : 2 }
   private var measuredColumns = 2
   private let heightPerRow: CGFloat = 92
   private let gap: CGFloat = 8
@@ -126,9 +134,13 @@ final class MetricGrid: NSView {
   }
   func show(_ values: [Metric]) {
     if buttons.count != values.count {
-      while buttons.count > values.count { buttons.removeLast().removeFromSuperview() }
+      while buttons.count > values.count {
+        let button = buttons.removeLast()
+        button.removeFromSuperview()
+        if reusableButtons.count < 8 { reusableButtons.append(button) }
+      }
       while buttons.count < values.count {
-        let button = MetricButton()
+        let button = reusableButtons.popLast() ?? MetricButton()
         button.onSelect = { [weak self] in self?.onSelect?($0) }
         addSubview(button)
         buttons.append(button)

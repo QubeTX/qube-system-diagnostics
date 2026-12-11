@@ -13,6 +13,8 @@ Converts hosted-only macOS evidence into physical acceptance.
 The documented physical checklist passes on at least one real Mac.
 
 ## Verification
+
+- 2026-12-11 — Root tests, engine tests, Clippy and the native build self-test pass. Compact navigation reaches all nine sections in both audiences.
 - [x] Read-only installed 4.1.0 baseline on macOS 27.2.1 with 12 logical CPUs and 40 temperature channels.
 - [ ] M6 collector accuracy, full GUI and TUI parity, resource and latency targets, and exact-candidate CI.
 - [ ] Physical install/update/uninstall lifecycle passes
@@ -20,9 +22,12 @@ The documented physical checklist passes on at least one real Mac.
 - [ ] Notarization/Gatekeeper first-run experience is clean
 
 ## Status
-Active. The operator owns an Apple M6 Mac with 32 GiB. Target 4.2.0 with a Mac-only GUI redesign. Preserve Windows and Linux GUI behavior.
+
+Physical M6 qualification is active. The AppKit dashboard, compact sidebar, temperature history and HID inventory are implemented. Full timing, resource and installer gates remain open.
 
 ## Activity
+
+- 2026-12-11 — Physical Mac18,1 HID inventory matched the registry utility for all 17 entries and their displayed fields. All 12 interaction cohorts completed in the table-update run. Refresh frame-work p95 7.88–9.28 ms. Previous candidate bf0ec43 and CI 48722407335 have no release exception.
 
 - 2026-12-10 — Native libproc verified against owned IPv4 TCP and IPv6 UDP sockets. Physical 120 s foreground run with all required workers closed cleanly, 1.802% CPU and 154.516 MiB peak RSS. Original RSS gate remains open. Candidate TUI passed both modes and restored the terminal. PR #18 previously advanced to 10981c4.
 

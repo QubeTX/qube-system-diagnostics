@@ -1,6 +1,10 @@
 import AppKit
 import Combine
 
+private final class DashboardDocument: NSView {
+  override var isFlipped: Bool { true }
+}
+
 final class Dashboard: NSViewController, NSSearchFieldDelegate, NSMenuDelegate, NSWindowDelegate {
   let model: MonitorModel
   let showSettings: () -> Void
@@ -8,6 +12,8 @@ final class Dashboard: NSViewController, NSSearchFieldDelegate, NSMenuDelegate, 
   private let inventory = ReadingTable()
   private let titleField = NSTextField(labelWithString: "")
   private let metrics = MetricGrid()
+  private let viewport = NSScrollView()
+  private var minimumTableHeight: NSLayoutConstraint!
   private let disclosure = NSButton()
   private let groups = NSPopUpButton()
   private let spacer = NSView()
@@ -17,6 +23,7 @@ final class Dashboard: NSViewController, NSSearchFieldDelegate, NSMenuDelegate, 
   private var sensorGroup: String?
   private let summary = NSTextField(wrappingLabelWithString: "")
   private let chart = HistoryChart()
+  private let legend = NSTextField(labelWithString: "")
   private let chartLabel = NSTextField(labelWithString: "")
   private let search = NSSearchField()
   private let sort = NSPopUpButton()
@@ -101,7 +108,9 @@ final class Dashboard: NSViewController, NSSearchFieldDelegate, NSMenuDelegate, 
       self?.model.selected = id
       self?.showInspector()
     }
-    chartLabel.textColor = .secondaryLabelColor
+    chartLabel.font = .systemFont(ofSize: 14, weight: .semibold)
+    legend.font = .systemFont(ofSize: 11)
+    let chartHeader = stack([chartLabel, legend])
     chart.setAccessibilityElement(true)
     chart.setAccessibilityRole(.image)
     previous.title = "Previous"
@@ -117,10 +126,21 @@ final class Dashboard: NSViewController, NSSearchFieldDelegate, NSMenuDelegate, 
     noticeBar.addArrangedSubview(button("Dismiss", #selector(dismissNotice)))
     let content = stack(
       [
-        header, summary, metrics, chartLabel, chart, disclosure, filters, readings, pages,
+        header, summary, metrics, chartHeader, chart, disclosure, filters, readings, pages,
         noticeBar, spacer,
       ], vertical: true)
-    for v in [side, prefs, divider, content] {
+    let document = DashboardDocument()
+    viewport.hasVerticalScroller = true
+    viewport.autohidesScrollers = true
+    viewport.drawsBackground = false
+    viewport.documentView = document
+    document.translatesAutoresizingMaskIntoConstraints = false
+    document.addSubview(content)
+    content.translatesAutoresizingMaskIntoConstraints = false
+    let fillViewport = document.heightAnchor.constraint(equalTo: viewport.contentView.heightAnchor)
+    fillViewport.priority = .defaultLow
+    minimumTableHeight = readings.heightAnchor.constraint(greaterThanOrEqualToConstant: 100)
+    for v in [side, prefs, divider, viewport] {
       v.translatesAutoresizingMaskIntoConstraints = false
       root.addSubview(v)
     }
@@ -138,11 +158,19 @@ final class Dashboard: NSViewController, NSSearchFieldDelegate, NSMenuDelegate, 
       divider.topAnchor.constraint(equalTo: root.topAnchor),
       divider.bottomAnchor.constraint(equalTo: root.bottomAnchor),
       divider.widthAnchor.constraint(equalToConstant: 1),
-      content.leadingAnchor.constraint(equalTo: divider.trailingAnchor, constant: 14),
-      content.topAnchor.constraint(equalTo: root.topAnchor, constant: 14),
-      content.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -14),
-      content.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -12),
-      chart.heightAnchor.constraint(equalToConstant: 42),
+      viewport.leadingAnchor.constraint(equalTo: divider.trailingAnchor),
+      viewport.topAnchor.constraint(equalTo: root.topAnchor),
+      viewport.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+      viewport.bottomAnchor.constraint(equalTo: root.bottomAnchor),
+      document.leadingAnchor.constraint(equalTo: viewport.contentView.leadingAnchor),
+      document.topAnchor.constraint(equalTo: viewport.contentView.topAnchor),
+      document.widthAnchor.constraint(equalTo: viewport.contentView.widthAnchor), fillViewport,
+      document.heightAnchor.constraint(greaterThanOrEqualTo: viewport.contentView.heightAnchor),
+      content.leadingAnchor.constraint(equalTo: document.leadingAnchor, constant: 16),
+      content.topAnchor.constraint(equalTo: document.topAnchor, constant: 14),
+      content.trailingAnchor.constraint(equalTo: document.trailingAnchor, constant: -14),
+      content.bottomAnchor.constraint(equalTo: document.bottomAnchor, constant: -12),
+      chart.heightAnchor.constraint(greaterThanOrEqualToConstant: 58),
     ])
     view = root
     metrics.identifier = NSUserInterfaceItemIdentifier("summary-metrics")
@@ -158,6 +186,7 @@ final class Dashboard: NSViewController, NSSearchFieldDelegate, NSMenuDelegate, 
     detailsOpen = false
     sensorGroup = nil
     model.inspectedID = nil
+    viewport.documentView?.scroll(.zero)
     titleField.stringValue = section.title
     sidebar.selection = section
     navigation.selectRowIndexes(IndexSet(integer: section.rawValue), byExtendingSelection: false)
@@ -168,8 +197,9 @@ final class Dashboard: NSViewController, NSSearchFieldDelegate, NSMenuDelegate, 
     attention.isHidden = section != .drivers
   }
   private func present(_ page: Page) {
+    let prior = current
     current = page
-    metrics.show(page.metrics)
+    if prior.metrics != page.metrics || prior.title != page.title { metrics.show(page.metrics) }
     if model.section == .thermals {
       let choices = ["All readings"] + Array(Set(page.rows.compactMap(\.group))).sorted()
       if choices != groups.itemTitles {
@@ -182,11 +212,31 @@ final class Dashboard: NSViewController, NSSearchFieldDelegate, NSMenuDelegate, 
         }
       }
     }
-    updateDetailVisibility()
-    summary.stringValue = page.summary
-    summary.isHidden = page.summary.isEmpty
-    chart.isHidden = page.chart.isEmpty
-    chartLabel.isHidden = chart.isHidden
+    if prior.title != page.title
+      || (model.section == .thermals && prior.rows.count != page.rows.count)
+    {
+      updateDetailVisibility()
+    }
+    if prior.summary != page.summary || prior.title != page.title {
+      summary.stringValue = page.summary
+      summary.isHidden = page.summary.isEmpty
+    }
+    chart.isHidden =
+      !page.chart.contains { $0.value != nil } && !page.secondaryChart.contains { $0.value != nil }
+    chartLabel.superview?.isHidden = chart.isHidden
+    chart.thermal = model.section == .thermals
+    chart.fahrenheit = model.settings.temperature_unit == "fahrenheit"
+    chart.secondary = page.secondaryChart
+    legend.isHidden = !chart.thermal
+    if chart.thermal {
+      let key = NSMutableAttributedString(string: "")
+      for (samples, name, color) in [
+        (page.chart, "CPU", NSColor.systemBlue), (page.secondaryChart, "GPU", NSColor.systemPurple),
+      ] where samples.contains(where: { $0.value != nil }) {
+        key.append(NSAttributedString(string: "  ● " + name, attributes: [.foregroundColor: color]))
+      }
+      legend.attributedStringValue = key
+    }
     if !chart.isHidden {
       chartLabel.stringValue = page.chartTitle
       chart.points = page.chart
@@ -194,12 +244,26 @@ final class Dashboard: NSViewController, NSSearchFieldDelegate, NSMenuDelegate, 
       chart.span =
         model.settings.chart_density == "comfortable"
         ? 30 : model.settings.chart_density == "compact" ? 120 : 60
-      chart.setAccessibilityLabel(page.chartTitle)
-      chart.setAccessibilityValue(percent(page.chart.last?.value))
+      if chart.thermal { chart.span *= 5 }
+      chartLabel.stringValue =
+        page.chartTitle + " · "
+        + (chart.span < 60 ? "\(Int(chart.span)) s" : "\(Int(chart.span / 60)) min")
+      chart.setAccessibilityLabel(chartLabel.stringValue)
+      if chart.thermal {
+        chart.setAccessibilityValue(
+          page.metrics.filter { ["CPU", "GPU"].contains($0.label) }.map {
+            $0.label + " " + $0.value
+          }.joined(separator: ", "))
+      } else {
+        chart.setAccessibilityValue(percent(page.chart.last?.value))
+      }
       chart.needsDisplay = true
     }
-    pages.isHidden = page.limit == 0
-    if !pages.isHidden {
+    if prior.limit != page.limit || prior.title != page.title { pages.isHidden = page.limit == 0 }
+    if page.limit > 0
+      && (prior.limit != page.limit || prior.offset != page.offset || prior.matched != page.matched
+        || prior.title != page.title)
+    {
       pageLabel.stringValue =
         page.matched == 0
         ? "No matches"
@@ -211,6 +275,7 @@ final class Dashboard: NSViewController, NSSearchFieldDelegate, NSMenuDelegate, 
     updateInspector()
   }
   private func updateRows() {
+    guard !readings.isHidden else { return }
     let filter = search.stringValue
     let available =
       sensorGroup.map { group in current.rows.filter { $0.group == group } } ?? current.rows
@@ -241,6 +306,7 @@ final class Dashboard: NSViewController, NSSearchFieldDelegate, NSMenuDelegate, 
     filters.isHidden = !expanded
     readings.isHidden = !expanded
     spacer.isHidden = expanded
+    minimumTableHeight.isActive = expanded
   }
   @objc private func toggleDetails() {
     detailsOpen.toggle()

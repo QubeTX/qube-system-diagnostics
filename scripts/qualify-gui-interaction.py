@@ -48,8 +48,6 @@ def timing_verdict(cohorts, product_version, platform):
 
 def apply_release_acceptance(report, product_version, platform):
     """Keep timing failures visible under explicit, exact-version release decisions."""
-    report["passed"] = bool(report.get("timing_passed") and report.get("clean_shutdown")
-                            and "failure_type" not in report)
     expected = {(kind, width, 760, mode)
                 for kind in ("navigation", "keyboard", "refresh")
                 for width in (1180, 950)
@@ -58,6 +56,8 @@ def apply_release_acceptance(report, product_version, platform):
     complete = len(cohorts) == len(expected) and {
         (row.get("kind"), row.get("width"), row.get("height"), row.get("mode"))
         for row in cohorts} == expected
+    report["passed"] = bool(complete and report.get("timing_passed") and report.get("clean_shutdown")
+                            and "failure_type" not in report)
     release_exception = {"4.0.2": "ADR-0021-eula-4.0.2",
                          "4.1.0": "ADR-0025-overview-4.1.0"}.get(product_version)
     waived = (release_exception is not None and platform in ("win32", "linux", "darwin")
@@ -65,6 +65,31 @@ def apply_release_acceptance(report, product_version, platform):
               and report.get("clean_shutdown") is True and "failure_type" not in report)
     report["release_exception"] = release_exception if waived else None
     report["release_accepted"] = report["passed"] or waived
+
+
+def interaction_failure(report):
+    lines = ["GUI interaction qualification failed."]
+    limits = report.get("timing_limits_us", {})
+    for row in report["cohorts"]:
+        metrics = [("frame_work_p95_us", "frame_p95")]
+        if row["kind"] == "refresh":
+            metrics.extend([("frame_work_total_max_us", "refresh_max"),
+                            ("present_elapsed_max_us", "refresh_max")])
+        else:
+            metrics.append(("input_latency_p95_us", "input_p95"))
+        failed = [f"{metric}={row[metric] / 1000:.3f} ms (limit {limits[key] / 1000:g} ms)"
+                  for metric, key in metrics if metric in row and key in limits and row[metric] > limits[key]]
+        if failed:
+            loc = f"{row['width']}x{row['height']} {row['mode']} {row['kind']}"
+            phases = dict(row.get("phase_p95_us", {}))
+            phases.update({key: row[key] for key in ("raster_p95_us", "present_p95_us") if key in row})
+            details = ", ".join(f"{key} {value / 1000:.3f} ms" for key, value in phases.items())
+            lines.append(f"{loc}: {', '.join(failed)}" + (f". Phase p95: {details}" if details else ""))
+    if not report.get("clean_shutdown"):
+        lines.append("The application did not shut down cleanly.")
+    if len(report["cohorts"]) != 12:
+        lines.append(f"Completed {len(report['cohorts'])} of 12 required interaction cohorts.")
+    return "\n".join(lines)
 
 
 def require_input_count(metrics, expected):
@@ -80,7 +105,7 @@ def numeric_observation(snapshot):
               "input_latency_n", "frame_work_n", "present_n",
               "input_dispatch_latest_us", "input_wait_latest_us",
               "automation_publish_latest_us", "automation_publish_total_max_us",
-              "frame_work_latest_us", "present_latest_us", "rebuild_latest_us")
+              "frame_work_latest_us", "present_latest_us", "rebuild_latest_us", "raster_latest_us")
     result = {}
     for key in fields:
         match = re.search(r"\b" + key + r"=(\d+)", snapshot)
@@ -289,7 +314,7 @@ def qualify_appkit(binary, output, report, product_version):
     if endpoint.exists():
         raise RuntimeError("An existing GUI owns the lifecycle endpoint")
     report["method"] = ("AppKit input delivery through a responding table and Core Animation commit; "
-                        "elapsed time includes waits and upper-bounds synchronous work. Physical scanout excluded.")
+                        "main-loop active time measures frame work, and elapsed input latency includes waits. Physical scanout excluded.")
     with tempfile.TemporaryDirectory(prefix="sd300-appkit-") as directory:
         evidence = Path(directory) / "interaction.json"
         env = dict(os.environ, HOME=directory)
@@ -304,6 +329,9 @@ def qualify_appkit(binary, output, report, product_version):
                 raise RuntimeError(result.get("error", "Incomplete native interaction matrix"))
             report["clean_shutdown"] = not endpoint.exists()
             report.update(timing_verdict(report["cohorts"], product_version, sys.platform))
+            report["refresh_elapsed_gate"] = all(
+                row["present_elapsed_max_us"] <= 100000 for row in report["cohorts"] if row["kind"] == "refresh")
+            report["timing_passed"] = report["timing_passed"] and report["refresh_elapsed_gate"]
         except BaseException as error:
             report.update(failure_type=type(error).__name__, failure=str(error))
             raise
@@ -319,7 +347,7 @@ def qualify_appkit(binary, output, report, product_version):
             output.parent.mkdir(parents=True,exist_ok=True)
             output.write_text(json.dumps(report,indent=2) + "\n",encoding="utf-8")
     if not report["release_accepted"]:
-        raise SystemExit("Mac interaction performance gates did not pass")
+        raise SystemExit(interaction_failure(report))
 
 
 def main():
@@ -404,7 +432,7 @@ def main():
             args.output.parent.mkdir(parents=True, exist_ok=True)
             args.output.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     if not report.get("release_accepted"):
-        raise SystemExit("Interaction performance gates did not pass")
+        raise SystemExit(interaction_failure(report))
     if report.get("release_exception"):
         print("Timing gates FAILED; release accepted only under the operator's "
               f"{report['release_exception']} exception. Measurements and thresholds are unchanged.")

@@ -136,7 +136,7 @@ def main():
             begin = time.monotonic()
             terminal = Terminal(binary, env, args.columns, args.rows)
             root = psutil.Process(terminal.pid)
-            attribution = FamilyAttribution(terminal.pid)
+            attribution = FamilyAttribution(terminal.pid, measure_mac_footprint=sys.platform == "darwin")
             samples = []
             while time.monotonic() - begin < args.seconds:
                 if terminal.poll() is not None:
@@ -177,7 +177,7 @@ def main():
         args.output.parent.mkdir(parents=True, exist_ok=True)
         args.output.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
         print(json.dumps(report, indent=2))
-    if args.enforce_gates and not (report["cpu_gate"] and report["rss_gate"]):
+    if args.enforce_gates and not (report["cpu_gate"] and report["rss_gate"] and report.get("footprint_gate", True)):
         raise SystemExit("Measured TUI resource gates did not pass")
 
 

@@ -985,7 +985,7 @@ index 5ad2932..9e84877 100644
      if (!host || !host->tray_active) return 0;
      host->tray_items.clear();
 diff --git a/src/primitives/canvas/reference.zig b/src/primitives/canvas/reference.zig
-index bbf819b..ef33da3 100644
+index bbf819b..ca060b5 100644
 --- a/src/primitives/canvas/reference.zig
 +++ b/src/primitives/canvas/reference.zig
 @@ -84,6 +84,56 @@ const referenceDistanceToSegment = reference_paths.referenceDistanceToSegment;
@@ -1057,7 +1057,7 @@ index bbf819b..ef33da3 100644
      /// Build the memo key for a per-pixel command about to run.
      /// `params_hash` must cover every command parameter the pixel loop
      /// reads (see `referenceMemoParamsHash`); `apron_rows` is how far
-@@ -238,6 +293,127 @@ pub const ReferenceRenderSurface = struct {
+@@ -238,30 +293,143 @@ pub const ReferenceRenderSurface = struct {
          }
      }
  
@@ -1184,8 +1184,43 @@ index bbf819b..ef33da3 100644
 +
      pub fn clear(self: ReferenceRenderSurface, color: Color) void {
          const pixel = colorToRgba8(color);
-         var index: usize = 0;
-@@ -283,6 +459,204 @@ pub const ReferenceRenderSurface = struct {
+-        var index: usize = 0;
+-        while (index < self.pixels.len) : (index += 4) {
+-            self.pixels[index + 0] = pixel[0];
+-            self.pixels[index + 1] = pixel[1];
+-            self.pixels[index + 2] = pixel[2];
+-            self.pixels[index + 3] = pixel[3];
+-        }
++        @memset(std.mem.bytesAsSlice(u32, self.pixels), @as(u32, @bitCast(pixel)));
++    }
++
++    fn fillSpan(self: ReferenceRenderSurface, y: usize, left: usize, right: usize, rgba: [4]u8) void {
++        const start = (y * self.width + left) * 4;
++        const end = (y * self.width + right) * 4;
++        @memset(std.mem.bytesAsSlice(u32, self.pixels[start..end]), @as(u32, @bitCast(rgba)));
+     }
+ 
+     pub fn clearRect(self: ReferenceRenderSurface, rect: geometry.RectF, color: Color) void {
+-        const pixel_rect = referencePixelRect(rect, self.width, self.height) orelse return;
+-        const pixel = colorToRgba8(color);
+-        var y = pixel_rect.y;
+-        while (y < pixel_rect.y + pixel_rect.height) : (y += 1) {
+-            var x = pixel_rect.x;
+-            while (x < pixel_rect.x + pixel_rect.width) : (x += 1) {
+-                const index = (y * self.width + x) * 4;
+-                self.pixels[index + 0] = pixel[0];
+-                self.pixels[index + 1] = pixel[1];
+-                self.pixels[index + 2] = pixel[2];
+-                self.pixels[index + 3] = pixel[3];
+-            }
++        const area = referencePixelRect(rect, self.width, self.height) orelse return;
++        const rgba = colorToRgba8(color);
++        for (area.y..area.y + area.height) |y| {
++            self.fillSpan(y, area.x, area.x + area.width, rgba);
+         }
+     }
+ 
+@@ -283,6 +451,204 @@ pub const ReferenceRenderSurface = struct {
          for (pass.commands) |command| try self.renderCommand(referenceScaleCommand(command, scale), scissor);
      }
  
@@ -1390,7 +1425,7 @@ index bbf819b..ef33da3 100644
      pub fn pixelRgba8(self: ReferenceRenderSurface, x: usize, y: usize) [4]u8 {
          if (x >= self.width or y >= self.height) return .{ 0, 0, 0, 0 };
          const index = (y * self.width + x) * 4;
-@@ -313,6 +687,12 @@ pub const ReferenceRenderSurface = struct {
+@@ -313,11 +679,28 @@ pub const ReferenceRenderSurface = struct {
  
      fn fillRect(self: ReferenceRenderSurface, command: RenderCommand, value: FillRect, draw_bounds: geometry.RectF) Error!void {
          const pixel_rect = referencePixelRect(draw_bounds, self.width, self.height) orelse return;
@@ -1403,7 +1438,23 @@ index bbf819b..ef33da3 100644
          // Render memo: a large translucent fill (the modal scrim's wash
          // covers the whole viewport) blends every pixel; it reads only
          // the pixel it writes, so no apron rows join the key.
-@@ -333,15 +713,18 @@ pub const ReferenceRenderSurface = struct {
+         const probe = self.memoProbe(pixel_rect, 0, referenceMemoParamsHash(1, command, value));
+         if (self.memoReplay(probe, pixel_rect)) return;
++        if (value.fill == .linear_gradient) {
++            if (PreparedGradient.init(value.fill.linear_gradient, command.transform)) |gradient| {
++                for (pixel_rect.y..pixel_rect.y + pixel_rect.height) |y| {
++                    for (pixel_rect.x..pixel_rect.x + pixel_rect.width) |x| {
++                        self.blendPixel(x, y, gradient.sample(referencePixelCenter(x, y)), command.opacity);
++                    }
++                }
++                self.memoStore(probe, pixel_rect);
++                return;
++            }
++        }
+         var y = pixel_rect.y;
+         while (y < pixel_rect.y + pixel_rect.height) : (y += 1) {
+             var x = pixel_rect.x;
+@@ -333,15 +716,18 @@ pub const ReferenceRenderSurface = struct {
          const rect = command.transform.transformRect(value.rect).normalized();
          const pixel_rect = referencePixelRect(draw_bounds, self.width, self.height) orelse return;
          const radius = referenceScaleRadius(value.radius, command.transform);
@@ -1429,7 +1480,7 @@ index bbf819b..ef33da3 100644
          var y = pixel_rect.y;
          while (y < pixel_rect.y + pixel_rect.height) : (y += 1) {
              var x = pixel_rect.x;
-@@ -358,6 +741,46 @@ pub const ReferenceRenderSurface = struct {
+@@ -358,6 +744,39 @@ pub const ReferenceRenderSurface = struct {
          self.memoStore(probe, pixel_rect);
      }
  
@@ -1462,21 +1513,14 @@ index bbf819b..ef33da3 100644
 +                right -= 1;
 +            }
 +
-+            var x = left;
-+            while (x < right) : (x += 1) {
-+                const index = (y * self.width + x) * 4;
-+                self.pixels[index + 0] = rgba[0];
-+                self.pixels[index + 1] = rgba[1];
-+                self.pixels[index + 2] = rgba[2];
-+                self.pixels[index + 3] = rgba[3];
-+            }
++            self.fillSpan(y, left, right, rgba);
 +        }
 +    }
 +
      fn strokeRect(self: ReferenceRenderSurface, command: RenderCommand, value: StrokeRect, draw_bounds: geometry.RectF) Error!void {
          const stroke_width = nonNegative(value.stroke.width) * referenceTransformScale(command.transform);
          if (stroke_width <= 0) return;
-@@ -368,12 +791,14 @@ pub const ReferenceRenderSurface = struct {
+@@ -368,12 +787,14 @@ pub const ReferenceRenderSurface = struct {
          const radius = referenceScaleRadius(value.radius, command.transform);
          const outer_radius = referenceOutsetRadius(radius, half_width);
          const inner_radius = referenceInsetRadius(radius, half_width);
@@ -1492,26 +1536,22 @@ index bbf819b..ef33da3 100644
          if (self.memoReplay(probe, pixel_rect)) return;
          // Square-cornered borders keep the legacy binary ring test
          // (bit-identical on integer bounds). Rounded borders derive
-@@ -388,6 +813,18 @@ pub const ReferenceRenderSurface = struct {
+@@ -388,6 +809,14 @@ pub const ReferenceRenderSurface = struct {
              var x = pixel_rect.x;
              while (x < pixel_rect.x + pixel_rect.width) : (x += 1) {
                  const point = referencePixelCenter(x, y);
 +                if (inner_core) |core| {
 +                    if (core.containsPoint(point)) {
-+                        if (direct) {
-+                            // This interior is provably untouched. Jump to the
-+                            // first pixel center outside it, preserving the
-+                            // same half-open containment rule at fractional x.
-+                            const end: usize = @intFromFloat(@min(@ceil(core.maxX() - 0.5), @as(f32, @floatFromInt(pixel_rect.x + pixel_rect.width))));
-+                            if (end > x) x = end - 1;
-+                        }
++                        // Coverage is zero here for every stroke fill, including translucent borders.
++                        const end: usize = @intFromFloat(@min(@ceil(core.maxX() - 0.5), @as(f32, @floatFromInt(pixel_rect.x + pixel_rect.width))));
++                        if (end > x) x = end - 1;
 +                        continue;
 +                    }
 +                }
                  if (binary) {
                      if (referencePointInRoundedRect(point, outer, outer_radius) and !referencePointInRoundedRect(point, inner, inner_radius)) {
                          self.blendPixel(@intCast(x), @intCast(y), referenceSampleFill(value.stroke.fill, command.transform, point), command.opacity);
-@@ -865,12 +1302,50 @@ pub const ReferenceRenderSurface = struct {
+@@ -865,12 +1294,50 @@ pub const ReferenceRenderSurface = struct {
          // placement, then apply the command transform on top.
          const local = Affine{ .a = scale, .b = 0, .c = 0, .d = -scale, .tx = pen_x + cell_inset, .ty = baseline };
          const total = command.transform.multiply(local);
@@ -1563,7 +1603,7 @@ index bbf819b..ef33da3 100644
          // Glyph coverage blends in sRGB, not linear light (see
          // `CoverageBlend`): apparent text weight is set by how edge
          // pixels darken, and re-blending them in linear light thins
-@@ -881,6 +1356,7 @@ pub const ReferenceRenderSurface = struct {
+@@ -881,6 +1348,7 @@ pub const ReferenceRenderSurface = struct {
              .transform = command.transform,
              .opacity = command.opacity,
              .coverage_blend = .srgb,
@@ -1571,7 +1611,7 @@ index bbf819b..ef33da3 100644
          };
          // The outline is already in device space; TrueType interiorness
          // is the nonzero rule. The glyph raster budgets are derived from
-@@ -898,6 +1374,8 @@ pub const ReferenceRenderSurface = struct {
+@@ -898,6 +1366,8 @@ pub const ReferenceRenderSurface = struct {
              referenceVectorClip(pixel_rect),
              &sink,
          ) catch return false;
@@ -1580,7 +1620,7 @@ index bbf819b..ef33da3 100644
          return true;
      }
  
-@@ -915,6 +1393,14 @@ pub const ReferenceRenderSurface = struct {
+@@ -915,6 +1385,14 @@ pub const ReferenceRenderSurface = struct {
  
      fn blendPixel(self: ReferenceRenderSurface, x: usize, y: usize, color: Color, opacity: f32) void {
          const index = (y * self.width + x) * 4;
@@ -1595,7 +1635,7 @@ index bbf819b..ef33da3 100644
          const dst = [4]u8{
              self.pixels[index + 0],
              self.pixels[index + 1],
-@@ -934,6 +1420,14 @@ pub const ReferenceRenderSurface = struct {
+@@ -934,6 +1412,14 @@ pub const ReferenceRenderSurface = struct {
      /// `CoverageBlend`).
      fn blendPixelCoverage(self: ReferenceRenderSurface, x: usize, y: usize, color: Color, coverage: f32, opacity: f32, blend: CoverageBlend) void {
          const index = (y * self.width + x) * 4;
@@ -1610,7 +1650,7 @@ index bbf819b..ef33da3 100644
          const dst = [4]u8{
              self.pixels[index + 0],
              self.pixels[index + 1],
-@@ -988,8 +1482,10 @@ const ReferenceCoverageSink = struct {
+@@ -988,8 +1474,10 @@ const ReferenceCoverageSink = struct {
      transform: Affine,
      opacity: f32,
      coverage_blend: CoverageBlend,
@@ -1621,7 +1661,7 @@ index bbf819b..ef33da3 100644
          if (x < 0 or y < 0) return;
          const px: usize = @intCast(x);
          const py: usize = @intCast(y);
-@@ -1000,6 +1496,22 @@ const ReferenceCoverageSink = struct {
+@@ -1000,6 +1488,22 @@ const ReferenceCoverageSink = struct {
      }
  };
  
@@ -1644,7 +1684,7 @@ index bbf819b..ef33da3 100644
  fn referenceVectorClip(pixel_rect: ReferencePixelRect) vector.ClipRect {
      return .{
          .x0 = @intCast(pixel_rect.x),
-@@ -1047,6 +1559,88 @@ fn referenceMemoParamsHash(kind: u8, command: RenderCommand, value: anytype) u64
+@@ -1047,6 +1551,88 @@ fn referenceMemoParamsHash(kind: u8, command: RenderCommand, value: anytype) u64
      return hasher.final();
  }
  
@@ -1733,7 +1773,7 @@ index bbf819b..ef33da3 100644
  /// Recursively hash a plain value BIT-EXACTLY: floats hash their bit
  /// patterns (so -0.0 and 0.0, or two NaNs, are distinct keys — stricter
  /// than `==`, which can only cause a spurious miss, never a wrong hit).
-@@ -1124,6 +1718,93 @@ fn referenceScaleRect(rect: geometry.RectF, scale: f32) geometry.RectF {
+@@ -1124,6 +1710,93 @@ fn referenceScaleRect(rect: geometry.RectF, scale: f32) geometry.RectF {
      return geometry.RectF.init(rect.x * scale, rect.y * scale, rect.width * scale, rect.height * scale);
  }
  
@@ -1827,6 +1867,97 @@ index bbf819b..ef33da3 100644
  
  fn referencePixelCenter(x: usize, y: usize) geometry.PointF {
      return geometry.PointF.init(@as(f32, @floatFromInt(x)) + 0.5, @as(f32, @floatFromInt(y)) + 0.5);
+@@ -1193,6 +1866,90 @@ fn referenceSampleLinearGradient(gradient: LinearGradient, transform: Affine, po
+     return previous.color;
+ }
+ 
++// Decode the gradient stops once per rectangle. The projection, interpolation
++// and transfer functions below use the same operations as the scalar sampler.
++const PreparedGradient = struct {
++    const Segment = struct {
++        from: Color,
++        to: Color,
++        constant_rgb: ?Color,
++        gray: bool,
++    };
++    gradient: LinearGradient,
++    start: geometry.PointF,
++    dx: f32,
++    dy: f32,
++    length_sq: f32,
++    segments: [8]Segment,
++
++    fn decoded(c: Color) Color {
++        return .{ .r = referenceSrgbToLinear(c.r), .g = referenceSrgbToLinear(c.g), .b = referenceSrgbToLinear(c.b), .a = c.a };
++    }
++
++    fn init(gradient: LinearGradient, transform: Affine) ?PreparedGradient {
++        if (gradient.stops.len < 2 or gradient.stops.len > 9) return null;
++        const start = transform.transformPoint(gradient.start);
++        const end = transform.transformPoint(gradient.end);
++        const dx = end.x - start.x;
++        const dy = end.y - start.y;
++        var result = PreparedGradient{ .gradient = gradient, .start = start, .dx = dx, .dy = dy, .length_sq = dx * dx + dy * dy, .segments = undefined };
++        var previous = gradient.stops[0].color;
++        var from = decoded(previous);
++        for (gradient.stops[1..], 0..) |stop, index| {
++            const c = stop.color;
++            const to = decoded(c);
++            result.segments[index] = .{
++                .from = from,
++                .to = to,
++                .constant_rgb = if (previous.r == c.r and previous.g == c.g and previous.b == c.b) referenceMixColor(previous, c, 0) else null,
++                .gray = from.r == from.g and from.r == from.b and to.r == to.g and to.r == to.b,
++            };
++            from = to;
++            previous = c;
++        }
++        return result;
++    }
++
++    fn sample(self: *const PreparedGradient, point: geometry.PointF) Color {
++        const t = if (self.length_sq <= 0.000001) 0 else ((point.x - self.start.x) * self.dx + (point.y - self.start.y) * self.dy) / self.length_sq;
++        const stops = self.gradient.stops;
++        if (t <= stops[0].offset) return stops[0].color;
++        for (stops[1..], 0..) |stop, i| {
++            if (!(t <= stop.offset)) continue;
++            const segment = self.segments[i];
++            const width = stop.offset - stops[i].offset;
++            const f = if (@abs(width) <= 0.000001) 1 else std.math.clamp((t - stops[i].offset) / width, 0, 1);
++            const a = segment.from;
++            const b = segment.to;
++            const alpha = a.a + (b.a - a.a) * f;
++            if (segment.constant_rgb) |rgb| return .{ .r = rgb.r, .g = rgb.g, .b = rgb.b, .a = alpha };
++            const r = referenceLinearToSrgb(a.r + (b.r - a.r) * f);
++            if (segment.gray) return .{ .r = r, .g = r, .b = r, .a = alpha };
++            return .{ .r = r, .g = referenceLinearToSrgb(a.g + (b.g - a.g) * f), .b = referenceLinearToSrgb(a.b + (b.b - a.b) * f), .a = alpha };
++        }
++        return stops[stops.len - 1].color;
++    }
++};
++
++test "prepared gradient preserves scalar samples across clipped and fractional spans" {
++    const stops = [_]drawing_model.GradientStop{
++        .{ .offset = 0, .color = Color.rgb8(9, 9, 9) },
++        .{ .offset = 0.31, .color = Color.rgb8(83, 83, 83) },
++        .{ .offset = 0.59, .color = Color.rgba8(71, 36, 104, 0) },
++        .{ .offset = 0.59, .color = Color.rgba8(71, 36, 104, 22) },
++        .{ .offset = 1, .color = Color.rgba8(71, 36, 104, 199) },
++    };
++    const g = LinearGradient{ .start = .init(4.25, 0.125), .end = .init(73.5, 49.75), .stops = &stops };
++    const transform = Affine.translate(-2.5, 3.25);
++    const fast = PreparedGradient.init(g, transform).?;
++    for (0..75) |y| {
++        for (0..90) |x| {
++            const point = referencePixelCenter(x, y);
++            try std.testing.expectEqual(referenceSampleLinearGradient(g, transform, point), fast.sample(point));
++        }
++    }
++}
++
+ fn referenceMixColor(a: Color, b: Color, t: f32) Color {
+     const value = std.math.clamp(t, 0, 1);
+     return .{
 diff --git a/src/primitives/canvas/reference_memo.zig b/src/primitives/canvas/reference_memo.zig
 index cca05e7..f3070d6 100644
 --- a/src/primitives/canvas/reference_memo.zig
