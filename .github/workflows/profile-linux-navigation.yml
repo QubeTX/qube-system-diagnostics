@@ -1,23 +1,78 @@
-name: Compare native chart axis drawing cost and output
+name: Measure chart label reuse through native Mac navigation
 on:
   push:
     branches: [codex/sd300-420-linux-navigation-profile]
 permissions:
   contents: read
+  actions: read
 jobs:
-  draw:
+  compare:
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 6
+    timeout-minutes: 16
     strategy:
       fail-fast: false
       matrix:
-        runner: [macos-15, macos-15-intel]
+        include:
+          - {runner: macos-15-intel, target: macos-x86_64, arch: x86_64, order: "unchanged cached cached unchanged"}
+          - {runner: macos-15, target: macos-arm64, arch: arm64, order: "cached unchanged unchanged cached"}
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - name: Compare pixels at both scales and measure repeated native label drawing
+          path: trial
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          path: product
+          ref: ff970d933cac90657835bd5d956f84834c8723ee
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v6
+        with:
+          run-id: 48883075364
+          github-token: ${{ github.token }}
+          name: sd300-native-gui-${{ matrix.target }}
+          path: old
+      - name: Build the same app with both label renderers
+        working-directory: product
         run: |
           set -euo pipefail
-          xcrun swiftc -O scripts/native-axis.swift -o "$RUNNER_TEMP/axis"
-          "$RUNNER_TEMP/axis"
+          python -m pip install --disable-pip-version-check 'psutil==7.2.2'
+          for build in unchanged cached; do
+            if [[ $build = cached ]]; then git apply ../trial/scripts/native-chart-axis.patch; fi
+            mkdir "$build"
+            src="../old/target/native-gui-stage/${{ matrix.target }}/app/zig-out/bin"
+            cp "$src/sd300" "$src/libsd300_engine.dylib" "$build/"
+            chmod +x "$build/sd300"
+            xcrun tapi stubify -o "$build/engine.tbd" "$build/libsd300_engine.dylib"
+            xcrun clang -mmacosx-version-min=11.0 -O2 -c gui/src/platform/lifecycle_unix.c -o "$build/lifecycle.o"
+            echo 'let buildVersion = "4.2.0"' > "$build/BuildVersion.swift"
+            xcrun swiftc -swift-version 5 -D QUALIFICATION -target ${{ matrix.arch }}-apple-macosx11.0 -O -whole-module-optimization -import-objc-header gui-macos/Engine.h gui-macos/*.swift "$build/BuildVersion.swift" "$build/lifecycle.o" "$build/engine.tbd" -Xlinker -rpath -Xlinker @executable_path -o "$build/sd300-gui"
+          done
+      - name: Measure both builds in balanced order
+        working-directory: product
+        run: |
+          set -euo pipefail
+          mkdir results
+          n=0
+          for build in ${{ matrix.order }}; do
+            n=$((n+1))
+            status=0
+            python scripts/qualify-gui-interaction.py "$build/sd300-gui" --revision "$GITHUB_SHA" --output "results/$n-$build.json" || status=$?
+            echo "trial $n $build exit $status"
+            python - "results/$n-$build.json" <<'PY'
+          import json,sys
+          d=json.load(open(sys.argv[1]))
+          assert d.get('clean_shutdown') and len(d.get('verified_exports',[]))==2, d.get('failure')
+          for g in d['cohorts']:
+              if g['kind']=='navigation':
+                  rows=[s['frame_work_us'] for s in g['navigation_samples'] if s['section']=='CPU' and s['previous_section']=='Processes']
+                  print(g['width'],g['mode'],'p95',g['frame_work_p95_us'],'Processes to CPU',rows)
+          PY
+          done
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: chart-axis-${{ matrix.arch }}
+          path: product/results/*.json

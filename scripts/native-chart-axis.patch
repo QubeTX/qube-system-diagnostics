@@ -1,0 +1,66 @@
+--- a/gui-macos/HistoryChart.swift
++++ b/gui-macos/HistoryChart.swift
+@@ -1,8 +1,30 @@
+ import AppKit
++import CoreText
+ 
+ final class HistoryChart: NSView {
+   override var intrinsicContentSize: NSSize {
+     NSSize(width: NSView.noIntrinsicMetric, height: thermal ? 116 : 72)
++  }
++  private static let axisFont = NSFont.monospacedDigitSystemFont(ofSize: 10, weight: .regular)
++  private var previousScale: ClosedRange<Double>?
++  private var previousUnit = ""
++  private var axisLabels: [CTLine] = []
++
++  // The three axis labels can span many samples. Lay them out when their scale
++  // changes, and resolve the current appearance's text color each time we draw.
++  private func prepareAxisLabels(scale: ClosedRange<Double>, unit: String) {
++    guard previousScale != scale || previousUnit != unit else { return }
++    previousScale = scale
++    previousUnit = unit
++    let attributes: [NSAttributedString.Key: Any] = [
++      .font: Self.axisFont,
++      NSAttributedString.Key(rawValue: kCTForegroundColorFromContextAttributeName as String): true,
++    ]
++    axisLabels = (0...2).map { mark in
++      let number = scale.lowerBound + (scale.upperBound - scale.lowerBound) * Double(mark) / 2
++      let label = NSAttributedString(string: String(format: "%.0f", number) + unit, attributes: attributes)
++      return CTLineCreateWithAttributedString(label)
++    }
+   }
+   var points: [ChartPoint] = []
+   var secondary: [ChartPoint] = []
+@@ -28,11 +50,12 @@
+     }
+     let plot = bounds.insetBy(dx: 5, dy: 6)
+     let width = max(1, plot.width - 46)
+-    let attributes: [NSAttributedString.Key: Any] = [
+-      .font: NSFont.monospacedDigitSystemFont(ofSize: 10, weight: .regular),
+-      .foregroundColor: NSColor.secondaryLabelColor,
+-    ]
+-    for i in 0...2 {
++    guard let context = NSGraphicsContext.current?.cgContext else { return }
++    prepareAxisLabels(scale: scale, unit: thermal ? (fahrenheit ? " °F" : " °C") : "%")
++    context.saveGState()
++    context.textMatrix = .identity
++    NSColor.secondaryLabelColor.setFill()
++    for (i, label) in axisLabels.enumerated() {
+       let ratio = Double(i) / 2
+       let y = plot.minY + ratio * plot.height
+       let guide = NSBezierPath()
+@@ -41,11 +64,10 @@
+       NSColor.separatorColor.setStroke()
+       guide.lineWidth = 0.5
+       guide.stroke()
+-      let number = scale.lowerBound + (scale.upperBound - scale.lowerBound) * ratio
+-      let unit = thermal ? (fahrenheit ? " °F" : " °C") : "%"
+-      (String(format: "%.0f", number) + unit).draw(
+-        at: .init(x: plot.minX + width + 6, y: y - 6), withAttributes: attributes)
++      context.textPosition = CGPoint(x: plot.minX + width + 6, y: y - 6 + ceil(-Self.axisFont.descender))
++      CTLineDraw(label, context)
+     }
++    context.restoreGState()
+     func drawSeries(_ samples: [ChartPoint], color: NSColor) {
+       let path = NSBezierPath()
+       var previous: Double?
