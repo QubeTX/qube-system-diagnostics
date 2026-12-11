@@ -1,0 +1,119 @@
+--- a/gui/patches/native-sdk-0.5.4-software-render.patch
++++ b/gui/patches/native-sdk-0.5.4-software-render.patch
+@@ -1100,7 +1100,7 @@
+      if (!host || !host->tray_active) return 0;
+      host->tray_items.clear();
+ diff --git a/src/primitives/canvas/reference.zig b/src/primitives/canvas/reference.zig
+-index bbf819b..f7fe4af 100644
++index bbf819b..4f70c35 100644
+ --- a/src/primitives/canvas/reference.zig
+ +++ b/src/primitives/canvas/reference.zig
+ @@ -84,6 +84,56 @@ const referenceDistanceToSegment = reference_paths.referenceDistanceToSegment;
+@@ -2238,6 +2238,15 @@
+  fn referenceMixColor(a: Color, b: Color, t: f32) Color {
+      const value = std.math.clamp(t, 0, 1);
+      return .{
++@@ -1476,7 +2381,7 @@ fn ensureLinearToSrgbTable() void {
++ }
++ 
++ fn referenceLinearToSrgbLut(value: f32) f32 {
++-    const index: usize = @intFromFloat(@round(std.math.clamp(value, 0, 1) * (linear_to_srgb_table_len - 1)));
+++    const index = quantizeUnit(usize, value, linear_to_srgb_table_len - 1);
++     return linear_to_srgb_table[index];
++ }
++ 
+ @@ -1654,6 +2559,25 @@ fn rgba8ToColor(pixel: [4]u8) Color {
+  
+  fn blendRgba8(dst: [4]u8, src: Color, opacity: f32) [4]u8 {
+@@ -2264,6 +2273,40 @@
+      const dst_a = @as(f32, @floatFromInt(dst[3])) / 255.0;
+      const out_a = src_a + dst_a * (1 - src_a);
+      if (out_a <= 0) return .{ 0, 0, 0, 0 };
++@@ -1717,7 +2641,32 @@ fn blendRgba8Coverage(dst: [4]u8, src: Color, coverage: f32, opacity: f32, blend
++ }
++ 
++ fn colorChannelToByte(value: f32) u8 {
++-    return @intFromFloat(@round(std.math.clamp(value, 0, 1) * 255.0));
+++    return quantizeUnit(u8, value, 255);
+++}
+++
+++// Baseline x86-64 lowers round(f32) to a runtime call per channel. Widen the
+++// scaled f32 before adding half so its immediately lower neighbor stays below
+++// the integer boundary. Both the byte range and the LUT fit exactly in f64.
+++inline fn quantizeUnit(comptime Int: type, value: f32, comptime maximum: comptime_int) Int {
+++    const scaled = std.math.clamp(value, 0, 1) * maximum;
+++    if (@import("builtin").cpu.arch == .x86_64) {
+++        return @intFromFloat(@as(f64, scaled) + 0.5);
+++    }
+++    return @intFromFloat(@round(scaled));
+++}
+++
+++test "quantized channels and light lookup indexes match scalar rounding at every boundary" {
+++    inline for (.{ 255, linear_to_srgb_table_len - 1 }) |maximum| {
+++        try std.testing.expectEqual(@as(usize, 0), quantizeUnit(usize, -1, maximum));
+++        try std.testing.expectEqual(@as(usize, maximum), quantizeUnit(usize, 2, maximum));
+++        for (0..maximum) |i| {
+++            const midpoint = (@as(f32, @floatFromInt(i)) + 0.5) / maximum;
+++            for ([_]f32{ std.math.nextAfter(f32, midpoint, 0), midpoint, std.math.nextAfter(f32, midpoint, 1) }) |value| {
+++                const expected: usize = @intFromFloat(@round(value * maximum));
+++                try std.testing.expectEqual(expected, quantizeUnit(usize, value, maximum));
+++            }
+++        }
+++    }
++ }
++ fn nonNegative(value: f32) f32 {
++     return @max(0, value);
+ diff --git a/src/primitives/canvas/reference_memo.zig b/src/primitives/canvas/reference_memo.zig
+ index cca05e7..f3070d6 100644
+ --- a/src/primitives/canvas/reference_memo.zig
+--- a/gui/toolchain-lock.json
++++ b/gui/toolchain-lock.json
+@@ -8,7 +8,7 @@
+     "npm_git_head": "349618a1385dedea361fbfe3b74ddba40ab6ee66",
+     "zig_content_hash": "native_sdk-0.1.0-hzDzQo8l5gCK6W8hPyRC4voBqyQU8bhy6ktUDXKIqWlb",
+     "renderer_patch": "patches/native-sdk-0.5.4-software-render.patch",
+-    "renderer_patch_sha256": "d777d0ce7c7fac23cb43715236fec7f46f3321f3361ec980eec079b2d06d3ff4"
++    "renderer_patch_sha256": "1cc8b829580292e05216dff36a2fd6db5bef6921f21c284e1f278ac3644046c5"
+   },
+   "zig": {
+     "version": "0.16.0",
+--- a/scripts/prepare-native-sdk.mjs
++++ b/scripts/prepare-native-sdk.mjs
+@@ -17,7 +17,7 @@
+   tarball: "https://registry.npmjs.org/@native-sdk/cli/-/cli-0.5.4.tgz",
+   integrity: "sha512-8ixE8TjN2zQ+9rnnpjOnmHDeloyvKBc9CKXVUdYxge63fSKn6AH3rodRcdE6EYQiAIDYzQiJSr8AKT1qdFcABA==",
+   zigHash: "native_sdk-0.1.0-hzDzQo8l5gCK6W8hPyRC4voBqyQU8bhy6ktUDXKIqWlb",
+-  patchHash: "d777d0ce7c7fac23cb43715236fec7f46f3321f3361ec980eec079b2d06d3ff4",
++  patchHash: "1cc8b829580292e05216dff36a2fd6db5bef6921f21c284e1f278ac3644046c5",
+ };
+ 
+ const files = new Map([
+@@ -43,7 +43,7 @@
+   ["src/platform/windows/root.zig", ["76b0c53e8f217ce177d1b4c4c5c7c3029deb26e3984706b1087785b1be404e30", "09b1119e6212d12ba366292d05fca8586c9a0ee9f6c3c1a906f3395526160721"]],
+   ["src/platform/windows/webview2_host.cpp", ["93d9843a411de4364310bbd4f87be19381c085828152b1c975249064d0c6e8a3", "acb9d381ed51d307dff9aa1430e8e0e0a07f4e6c93f088185afdbce901a2ddc7"]],
+   ["src/primitives/canvas/reference_memo.zig", ["ebb7d49035d993b11b30c784e362f9cb12ed625a5e6ce19a44059bb20b34d592", "ea69ec3d6f4024062f4ac8aad88b4482258c8c0f4328dae7dcc33b89621b8196"]],
+-  ["src/primitives/canvas/reference.zig", ["56ef9cec4f76ee6cbff8a56dc5f579d3b9ee2daa79ad4cdb1f40073c3a053ecb", "e57c8befb19f218cfe18d175309b9a5f1fc47d60d2cccec4e4195694ca1a7ffa"]],
++  ["src/primitives/canvas/reference.zig", ["56ef9cec4f76ee6cbff8a56dc5f579d3b9ee2daa79ad4cdb1f40073c3a053ecb", "21a34010d7153f25227207d19056091689f479bad53f2b48b3db134165a020b8"]],
+   ["src/primitives/canvas/reference_tests.zig", ["3accd42966c9465b28859cd73a33684619926d18082a32f7c6faac8b0f3b326a", "592f3f1f2132da41718722df56f44302726df56b35835602cf351dab82cc9d1e"]],
+   ["src/runtime/bridge_permission_tests.zig", ["d048b23298d75c225476e2708c695c4bb4feca26c09131648d13112067cce9c1", "e083b02a70108f669077306efcd564bd6b3de37c1f2d76feb4da01015275d9c4"]],
+   ["src/runtime/canvas_frame.zig", ["d2eb5ff8c63a391a695a2a47bfef6c315ddafa98e7b35cd91253437eb066a0ce", "224604be9ca5311901aef5a5698341ae473af1941e331794d0353d5bff473b2e"]],
+--- a/scripts/prepare-native-sdk.ps1
++++ b/scripts/prepare-native-sdk.ps1
+@@ -15,7 +15,7 @@
+ $requiredTarball = "https://registry.npmjs.org/@native-sdk/cli/-/cli-0.5.4.tgz"
+ $requiredIntegrity = "sha512-8ixE8TjN2zQ+9rnnpjOnmHDeloyvKBc9CKXVUdYxge63fSKn6AH3rodRcdE6EYQiAIDYzQiJSr8AKT1qdFcABA=="
+ $requiredZigHash = "native_sdk-0.1.0-hzDzQo8l5gCK6W8hPyRC4voBqyQU8bhy6ktUDXKIqWlb"
+-$requiredPatchHash = "d777d0ce7c7fac23cb43715236fec7f46f3321f3361ec980eec079b2d06d3ff4"
++$requiredPatchHash = "1cc8b829580292e05216dff36a2fd6db5bef6921f21c284e1f278ac3644046c5"
+ 
+ if (-not (Test-Path -LiteralPath $sdkRoot -PathType Container)) {
+     throw "The project-local Native SDK is missing. Run npm ci in '$gui' first."
+@@ -133,7 +133,7 @@
+     }
+     "src/primitives/canvas/reference.zig" = @{
+         Pristine = "56ef9cec4f76ee6cbff8a56dc5f579d3b9ee2daa79ad4cdb1f40073c3a053ecb"
+-        Patched = "e57c8befb19f218cfe18d175309b9a5f1fc47d60d2cccec4e4195694ca1a7ffa"
++        Patched = "21a34010d7153f25227207d19056091689f479bad53f2b48b3db134165a020b8"
+     }
+     "src/primitives/canvas/reference_tests.zig" = @{
+         Pristine = "3accd42966c9465b28859cd73a33684619926d18082a32f7c6faac8b0f3b326a"
