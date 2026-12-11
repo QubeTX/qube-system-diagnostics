@@ -6,6 +6,8 @@ The newest section describes the monitoring update and the evidence behind it.
 
 ## A native Mac monitor
 
+- Disk shows free space on the startup volume. GPU shows the graphics hardware and readings the Mac provides. Network shows measured traffic and connection counts. Open the details on each page for individual readings.
+
 - The Mac now skips storage lookups for hidden volumes and avoids redrawing charts when their readings are unchanged. Behind the scenes, the monitor passes process readings directly to the display.
 - Windows and Linux use fewer calculations to draw rounded controls. The controls keep the same colors and appearance.
 

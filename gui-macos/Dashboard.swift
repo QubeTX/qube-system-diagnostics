@@ -256,7 +256,7 @@ final class Dashboard: NSViewController, NSSearchFieldDelegate, NSMenuDelegate, 
     #if QUALIFICATION
       record("chartControls")
     #endif
-    pages.isHidden = page.limit == 0
+    pages.isHidden = page.limit == 0 || (model.section.hasSummary && !detailsOpen)
     if page.limit > 0 && pages.arrangedSubviews.isEmpty { configurePaging() }
     if page.limit > 0
       && (prior.limit != page.limit || prior.offset != page.offset || prior.matched != page.matched
@@ -430,6 +430,9 @@ final class Dashboard: NSViewController, NSSearchFieldDelegate, NSMenuDelegate, 
     case .thermals: title = "Sensor readings"
     case .cpu: title = "Processor readings"
     case .memory: title = "Memory details"
+    case .disk: title = "Volumes and drive readings"
+    case .gpu: title = "Graphics adapter readings"
+    case .network: title = "Interfaces and connections"
     default: title = "System details"
     }
     disclosure.title = title + (model.section == .thermals && count > 0 ? " (\(count))" : "")
@@ -448,6 +451,7 @@ final class Dashboard: NSViewController, NSSearchFieldDelegate, NSMenuDelegate, 
       filters.isHidden = !expanded
       readings.isHidden = !expanded
     }
+    pages.isHidden = current.limit == 0 || !expanded
     if layout { layoutDocument() }
   }
   @objc private func toggleDetails() {
@@ -456,7 +460,9 @@ final class Dashboard: NSViewController, NSSearchFieldDelegate, NSMenuDelegate, 
       sensorGroup = nil
       groups?.selectItem(at: 0)
       search.stringValue = ""
+      let hadQuery = !model.filter.isEmpty || current.offset != 0
       model.filter = ""
+      if model.section == .network && hadQuery { model.query(offset: 0) }
     }
     updateDetailVisibility()
     updateRows()

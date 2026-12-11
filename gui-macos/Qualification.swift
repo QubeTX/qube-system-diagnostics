@@ -334,6 +334,48 @@
       }
     }
 
+    private func checkHardwareSummaries() throws {
+      func page(_ section: Section, _ data: Object, _ topic: Int) -> Page {
+        let topics = [topic: ["availability": "available", "freshness": "current", "data": data] as Object]
+        var builder = PageBuilder(section, topics, [:], Preferences())
+        return builder.build()
+      }
+      let disk = page(.disk, ["disk": ["partitions": [
+        ["mount_point": "/", "available_bytes": 25, "total_bytes": 100],
+        ["mount_point": "/Volumes/External", "available_bytes": 20, "total_bytes": 50],
+      ]]], 3)
+      guard disk.metrics.first?.fraction == 0.25, disk.metrics.last?.value == "2",
+        disk.rows.contains(where: { $0.id == "volume:/Volumes/External" })
+      else { throw MonitorError("Disk summary or volume inventory lost a measured value.") }
+      let gpu = page(.gpu, ["gpu": ["adapters": [["name": "Test GPU", "memory_used_mb": 0]]]], 3)
+      guard gpu.summary == "Test GPU", gpu.metrics.map(\.label) == ["Graphics memory in use"],
+        gpu.metrics[0].value == byteCount(0)
+      else { throw MonitorError("GPU summary lost measured zero or displayed a missing counter.") }
+      let network = page(.network, ["network": ["total_download_rate": 0, "total_upload_rate": 0,
+        "sample": ["observation": ["status": "unavailable"]]]], 1)
+      guard network.metrics.isEmpty else { throw MonitorError("Unavailable network rates appeared as measured traffic.") }
+      let sockets = page(.network, ["connections_observation": ["status": "available"],
+        "total_count": 47, "matched_count": 3, "page_offset": 0], 2)
+      guard sockets.metrics.first?.value == "47", sockets.matched == 3
+      else { throw MonitorError("The filtered connections page replaced the total connection count.") }
+    }
+
+    private func checkDetailDisclosures() async throws {
+      for section in [Section.disk, .gpu, .network] {
+        _ = try await select(section, keyboard: true)
+        guard let disclosure: NSButton = view("reading-disclosure", in: window.contentView),
+          let table: NSTableView = view("readings", in: window.contentView),
+          table.isHiddenOrHasHiddenAncestor
+        else { throw MonitorError("Missing collapsed details for " + section.title) }
+        disclosure.performClick(nil)
+        try await until("Details did not present the current " + section.title + " inventory.") {
+          !table.isHiddenOrHasHiddenAncestor && table.numberOfRows == self.model.page.rows.count
+        }
+        disclosure.performClick(nil)
+        try await until("Details did not collapse for " + section.title) { table.isHiddenOrHasHiddenAncestor }
+      }
+    }
+
     private func checkThermalInventory() throws {
       let fans: [Object] = [
         ["label": "Unavailable fan"], ["label": "Intake", "rpm": 1600],
@@ -370,6 +412,7 @@
       var evidence: Object = [:]
       do {
         try checkThermalInventory()
+        try checkHardwareSummaries()
         // Launch Services activates the same window that receives normal user input.
         let ready = output.deletingLastPathComponent().appendingPathComponent("window-ready")
         try Data(String(ProcessInfo.processInfo.processIdentifier).utf8).write(to: ready, options: .atomic)
@@ -418,6 +461,7 @@
             try record(refresh, "refresh", width, mode)
           }
         }
+        try await checkDetailDisclosures()
         _ = try await select(.thermals, keyboard: true)
         guard let disclosure: NSButton = view("reading-disclosure", in: window.contentView) else {
           throw MonitorError("Sensor disclosure missing.")

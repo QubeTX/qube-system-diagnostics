@@ -13,7 +13,7 @@ enum Section: Int, CaseIterable, Identifiable {
       "list.bullet", "thermometer", "externaldrive.connected.to.line.below",
     ][rawValue]
   }
-  var hasSummary: Bool { self == .overview || self == .cpu || self == .memory || self == .thermals }
+  var hasSummary: Bool { self != .processes && self != .drivers }
   var topics: [Int] {
     switch self {
     case .overview: return [0, 1, 3, 7, 8]
@@ -155,28 +155,31 @@ struct PageBuilder {
         metric(section == .memory ? "Memory in use" : "Memory", byteCount(used),
                "of " + byteCount(total), .memory, used / total))
     }
-    if section == .overview || section == .gpu, let adapter = adapter,
+    if section == .overview || section == .gpu, live(3), let adapter = adapter,
       let load = adapter.number("utilization_percent")
     {
       page.metrics.append(
-        metric("GPU", percent(load), adapter.text("name") ?? "Graphics", .gpu, load / 100))
+        metric(section == .gpu ? "Utilization" : "GPU", percent(load),
+               section == .gpu && gpu.objects("adapters").count == 1 ? "" : adapter.text("name") ?? "Graphics", .gpu, load / 100))
     }
     if section == .overview, let hot = thermal.number("cpu_temp") {
       page.metrics.append(
         metric("Temperature", temperature(hot), "Warmest CPU zone", .thermals, nil, "CPU"))
     }
-    if section == .network, live(1) {
+    if section == .network, live(1),
+      network.object("sample").object("observation").text("status") == "available"
+    {
       for (key, label, icon) in [
         ("total_download_rate", "Receiving", "arrow.down.circle"),
         ("total_upload_rate", "Sending", "arrow.up.circle"),
       ] {
         if let speed = network.number(key) {
           page.metrics.append(
-            metric(label, rate(speed), "Network activity", .network, nil, nil, symbol: icon))
+            metric(label, rate(speed), "", .network, nil, nil, symbol: icon))
         }
       }
     }
-    if section == .disk,
+    if section == .disk, live(3),
       let volume = slow.object("disk").objects("partitions").first(where: {
         $0.text("mount_point") == "/"
       }),
@@ -184,8 +187,7 @@ struct PageBuilder {
     {
       page.metrics.append(
         metric(
-          "Startup volume", byteCount(free), "Free of " + byteCount(size), .disk,
-          (size - free) / size))
+          "Startup volume free", byteCount(free), "of " + byteCount(size), .disk, free / size))
     }
     switch section {
     case .overview:
@@ -265,7 +267,12 @@ struct PageBuilder {
       let status = inventory.object("memory_module_status")
       if !status.isEmpty { row("modules", "Module inventory", describe(status), status, 0) }
     case .disk:
-      for p in slow.object("disk").objects("partitions") {
+      let volumes = slow.object("disk").objects("partitions")
+      if live(3), !volumes.isEmpty {
+        page.metrics.append(metric("Mounted volumes", String(volumes.count), "", .disk,
+                                   symbol: "externaldrive"))
+      }
+      for p in volumes {
         let name = p.text("mount_point") ?? p.text("name") ?? "Volume"
         row(
           "volume:\(name)", name,
@@ -294,7 +301,26 @@ struct PageBuilder {
       }
       page.smartNotice = diagnostics.text("setup_smart_notice") ?? ""
     case .gpu:
-      for (i, g) in gpu.objects("adapters").enumerated() {
+      let adapters = gpu.objects("adapters")
+      if live(3) {
+        page.summary = adapters.compactMap { $0.text("name") }.joined(separator: " · ")
+        if let adapter = adapter {
+          let caption = adapters.count > 1 ? adapter.text("name") ?? "" : ""
+          if let temp = adapter.number("temperature_celsius") {
+            page.metrics.append(metric("Temperature", temperature(temp), caption, .gpu,
+                                       symbol: "thermometer"))
+          }
+          for (key, label) in [("memory_used_mb", "Graphics memory in use"),
+                               ("recommended_working_set_mb", "Recommended working set"),
+                               ("dedicated_memory_mb", "Dedicated memory")] {
+            if let size = adapter.number(key), size > 0 || key == "memory_used_mb" {
+              page.metrics.append(metric(label, byteCount(size * 1_048_576), caption, .gpu,
+                                         symbol: "memorychip"))
+            }
+          }
+        }
+      }
+      for (i, g) in adapters.enumerated() {
         let id = g.text("device_id") ?? "\(i)"
         row(
           "\(id):name", g.text("name") ?? "Graphics adapter",
@@ -315,8 +341,11 @@ struct PageBuilder {
         }
       }
     case .network:
-      page.summary =
-        "Download \(rate(network.number("total_download_rate"))) · Upload \(rate(network.number("total_upload_rate")))"
+      let sockets = data[2] ?? [:]
+      if live(2), sockets.object("connections_observation").text("status") == "available",
+        let count = sockets["total_count"] as? Int, count >= 0 {
+        page.metrics.append(metric("Connections", String(count), "", .network))
+      }
       for n in network.objects("interfaces") {
         let name = n.text("name") ?? "Interface"
         row(

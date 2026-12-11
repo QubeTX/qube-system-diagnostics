@@ -14,6 +14,8 @@ The documented physical checklist passes on at least one real Mac.
 
 ## Verification
 
+- 2026-12-11 — A physical M6 exercised the native Disk, GPU and Network disclosures in a 650 × 420 AppKit window and matched 7, 4 and 49 live detail rows respectively. This in-process control test does not establish foreground input timing.
+
 - 2026-12-11 — Apple signing preflight passed on Intel and Apple Silicon for f6f5257. Five physical M6 volumes matched the prior collector before and after writing a temporary file.
 
 - 2026-12-11 — The current-candidate 900-second run passed at 1.519% CPU, 148.859 MiB peak summed RSS and 45.269 MiB footprint. Find, expanded Memory details, accessible card labels, compact navigation, both exports, and clean shutdown were exercised before detecting the locked display.
@@ -38,9 +40,11 @@ The documented physical checklist passes on at least one real Mac.
 
 ## Status
 
-Await focused physical navigation in an unlocked desktop session. Mac chart updates now retain unchanged presentation state and the candidate records phase-level navigation cost.
+Disk, GPU and Network now keep full inventories behind native disclosures. Foreground input on the locked M6 and verified public installation remain outstanding.
 
 ## Activity
+
+- 2026-12-11 — On d49ade9 the physical M6 detected attaching a volume, a 4 MiB change in free space and removal through one persistent worker. Exercise the new summary pages on both Mac architectures.
 
 - 2026-12-11 — On f6f5257 the hosted native Mac checks exercised both exports and all navigation cohorts. Physical M6 disk inventory and capacity matched the previous implementation before and after an actual file allocation. Recheck focused AppKit interaction and the public managed install.
 
