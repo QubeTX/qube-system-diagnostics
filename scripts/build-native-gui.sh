@@ -16,6 +16,9 @@ case "$target" in
 esac
 
 [[ $(uname -s) == "$host_os" ]] || { echo "$target requires a $host_os host" >&2; exit 1; }
+if [[ $host_os == Darwin ]]; then
+  exec bash "$(dirname "$0")/build-macos-gui.sh" "$target" "$rust_target"
+fi
 [[ $(zig version) == 0.16.0 ]] || { echo 'Zig 0.16.0 is required' >&2; exit 1; }
 rust_version=$(rustc --version | awk '{print $2}')
 [[ $rust_version == 1.95.0 ]] || { echo "Rust 1.95.0 is required; found $rust_version" >&2; exit 1; }

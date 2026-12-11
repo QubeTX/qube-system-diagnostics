@@ -283,6 +283,45 @@ class Session:
         self.closed = True
 
 
+def qualify_appkit(binary, output, report, product_version):
+    """Measure actual native controls and a committed responding frame on macOS."""
+    endpoint = Path(f"/tmp/sd300-{os.geteuid()}/gui.sock")
+    if endpoint.exists():
+        raise RuntimeError("An existing GUI owns the lifecycle endpoint")
+    report["method"] = ("AppKit input delivery through a responding table and Core Animation commit; "
+                        "elapsed time includes waits and upper-bounds synchronous work. Physical scanout excluded.")
+    with tempfile.TemporaryDirectory(prefix="sd300-appkit-") as directory:
+        evidence = Path(directory) / "interaction.json"
+        env = dict(os.environ, HOME=directory)
+        proc = subprocess.Popen([str(binary), "--qualify-interaction", str(evidence)], env=env)
+        try:
+            proc.wait(timeout=400)
+            if proc.returncode or not evidence.exists():
+                raise RuntimeError(f"Native interaction exited {proc.returncode} without complete evidence")
+            result = json.loads(evidence.read_bytes())
+            report["cohorts"] = result["cohorts"]
+            if not result.get("complete") or len(report["cohorts"]) != 12:
+                raise RuntimeError(result.get("error", "Incomplete native interaction matrix"))
+            report["clean_shutdown"] = not endpoint.exists()
+            report.update(timing_verdict(report["cohorts"], product_version, sys.platform))
+        except BaseException as error:
+            report.update(failure_type=type(error).__name__, failure=str(error))
+            raise
+        finally:
+            if proc.poll() is None:
+                proc.terminate()
+                try:
+                    proc.wait(timeout=10)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+                    proc.wait()
+            apply_release_acceptance(report,product_version,sys.platform)
+            output.parent.mkdir(parents=True,exist_ok=True)
+            output.write_text(json.dumps(report,indent=2) + "\n",encoding="utf-8")
+    if not report["release_accepted"]:
+        raise SystemExit("Mac interaction performance gates did not pass")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=Path)
@@ -300,6 +339,9 @@ def main():
         "collector_sha256": hashlib.sha256(collector.read_bytes()).hexdigest(),
         "method": "Synchronous event work through host present; input receipt to responding present. Queue wait excluded from work. Physical scanout not measured.",
         "cohorts": [], "passed": False}
+    if sys.platform == "darwin":
+        qualify_appkit(binary,args.output,report,product_version)
+        return
     session = None
     try:
         with tempfile.TemporaryDirectory(prefix="sd300-interaction-") as directory, ExitStack() as cleanup:

@@ -308,11 +308,12 @@ background process.
 
 The GUI provides keyboard navigation, visible focus, text equivalents for
 charts, reduced motion, and an internally audited semantic tree on every target.
-With the pinned Native SDK 0.5.4, individual retained canvas controls reach the
-operating-system accessibility tree on macOS only; Windows and Linux expose the
-named application canvas but not its child controls. Use the unchanged terminal
-UI when system screen-reader navigation is required on those platforms. This is
-a documented SDK limitation, not a successful Windows/Linux screen-reader claim.
+On Mac, use the native sidebar or Command–1 through Command–9 to change sections.
+Command–F focuses the reading filter. Open Inspector for a reading's details.
+The Thermals page shows the temperatures supplied by your hardware and fan
+speed as a percentage when the fan reports its maximum, with RPM in Inspector.
+Windows and Linux expose the named application canvas to system screen readers.
+Their terminal interface supports navigation through individual readings.
 
 ## Keybindings
 

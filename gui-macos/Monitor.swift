@@ -1,0 +1,353 @@
+import AppKit
+import Combine
+
+private final class SamplingSession {
+  let engine: Engine
+  var envelopes: [Int: Object] = [:]
+  var processes: Object = [:]
+  var processSequence: UInt64 = 0
+  var history: [Section: [ChartPoint]] = [:]
+  var pendingExport = false
+  var lastProfile: UInt32?
+  init() throws { engine = try Engine() }
+
+  func profile(_ value: UInt32) throws {
+    guard value != lastProfile else { return }
+    guard sd300_engine_set_profile(engine.handle, value) == 0 else {
+      throw MonitorError("Could not select collection profile.")
+    }
+    lastProfile = value
+  }
+
+  func sample(
+    _ section: Section, settings: Preferences, hidden: Bool, refresh: Bool, inspectedID: String?
+  ) throws -> (
+    Page?, String, String?
+  ) {
+    try profile(hidden ? 1 : section == .overview ? 2 : section == .processes ? 3 : 0)
+    var fast = SDFast()
+    var tray = SDTray()
+    let hasFast = sd300_engine_read_fast_summary(engine.handle, &fast) == 0
+    let hasTray = sd300_engine_read_tray_summary(engine.handle, &tray) == 0
+    var summary = [
+      hasFast ? "CPU \(percent(Double(fast.cpu_percent)))" : "Collecting",
+      hasFast ? "Memory \(percent(Double(fast.memory_percent)))" : "",
+    ]
+    if hasTray && tray.gpu_available != 0 {
+      summary.append("GPU \(percent(Double(tray.gpu_percent)))")
+    }
+    if hasTray && tray.storage_available != 0 {
+      summary.append("Disk free \(percent(Double(tray.storage_free_percent)))")
+    }
+    let tooltip = summary.filter { !$0.isEmpty }.joined(separator: " · ")
+    var message: String?
+    if pendingExport {
+      let handle = engine.handle
+      if let bytes = try engine.bytes({ sd300_engine_read_export_status(handle, $0, $1, $2) }),
+        let status = try JSONSerialization.jsonObject(with: bytes) as? Object
+      {
+        if let path = status["path"] as? String {
+          message = "Exported to \(path)"
+          pendingExport = false
+        }
+        if let error = status["error"] as? String {
+          message = error
+          pendingExport = false
+        }
+      }
+    }
+    guard !hidden else { return (nil, tooltip, message) }
+    var changed = refresh
+    for key in section.topics {
+      if let envelope = try engine.topic(key) {
+        envelopes[key] = envelope
+        changed = true
+        updateHistory(key, envelope)
+      }
+    }
+    if section == .processes, let (sequence, page) = try engine.processPage(after: processSequence)
+    {
+      processes = page
+      processSequence = sequence
+      changed = true
+    }
+    guard changed else { return (nil, tooltip, message) }
+    var builder = PageBuilder(section, envelopes, processes, settings)
+    builder.inspectedID = inspectedID
+    var page = builder.build()
+    let chartSection: Section = section == .overview ? .cpu : section
+    page.chart = history[chartSection] ?? []
+    page.chartTitle =
+      [.cpu: "CPU usage", .gpu: "GPU utilization", .memory: "Memory in use"][chartSection] ?? ""
+    page.chartInterval = chartSection == .gpu ? 5 : 1
+    return (page, tooltip, message)
+  }
+
+  private func updateHistory(_ topic: Int, _ envelope: Object) {
+    guard topic == 1 || topic == 3, let capture = envelope["captured_unix_ms"] as? Double,
+      capture > 0,
+      let data = envelope["data"] as? Object
+    else { return }
+    let available =
+      envelope["availability"] as? String == "available"
+      && envelope["freshness"] as? String == "current"
+    func append(_ section: Section, _ n: Double?) {
+      var points = history[section] ?? []
+      let seconds = capture / 1000
+      if let last = points.last, last.date >= seconds {
+        if last.date == seconds { return }
+        points.removeAll()
+      }
+      points.append(ChartPoint(date: seconds, value: available ? n : nil))
+      if points.count > 120 { points.removeFirst(points.count - 120) }
+      history[section] = points
+    }
+    if topic == 1 {
+      append(.cpu, (data["cpu"] as? Object)?["total_usage"] as? Double)
+      let memory = data["memory"] as? Object
+      let used = memory?["used_bytes"] as? Double
+      let total = memory?["total_bytes"] as? Double
+      append(.memory, used.flatMap { bytes in total.flatMap { $0 > 0 ? bytes * 100 / $0 : nil } })
+    } else {
+      let gpu = data["gpu"] as? Object
+      append(
+        .gpu,
+        (gpu?["adapters"] as? [Object])?.compactMap { $0["utilization_percent"] as? Double }.first)
+    }
+  }
+}
+
+final class MonitorModel: ObservableObject {
+  @Published private(set) var page = Page()
+  @Published private(set) var settings = Preferences()
+  @Published var section: Section = .overview
+  @Published var filter = ""
+  @Published var notice = ""
+  @Published private(set) var tooltip = "SD-300"
+  @Published var selected: String?
+  @Published var mlab = false
+  @Published var processSort = 0
+  @Published var attentionOnly = false
+  var settingsDidChange: (() -> Void)?
+  private let queue = DispatchQueue(label: "dev.qubetx.sd300.mac.sampling", qos: .userInitiated)
+  private var session: SamplingSession?  // accessed only on queue
+  private var timer: Timer?
+  private var hidden = false
+  private var pending = false
+  private var needsRefresh = true
+  private var generation = 0
+  var inspectedID: String? {
+    didSet {
+      if inspectedID != oldValue {
+        generation += 1
+        invalidate()
+      }
+    }
+  }
+  #if QUALIFICATION
+    private(set) var qualificationRefreshCount = 0
+    private(set) var qualificationRefreshStart = 0.0
+  #endif
+  private var running = false
+
+  func start() throws {
+    try queue.sync {
+      let s = try SamplingSession()
+      settings = try s.engine.preferences()
+      section = Section(rawValue: settings.last_section) ?? .overview
+      try s.engine.start()
+      session = s
+    }
+    running = true
+    scheduleTimer()
+  }
+  func stop() {
+    running = false
+    generation += 1
+    timer?.invalidate()
+    timer = nil
+    queue.sync { session = nil }
+  }
+  func visibility(hidden: Bool) {
+    guard self.hidden != hidden else { return }
+    self.hidden = hidden
+    generation += 1
+    if running { scheduleTimer() }
+  }
+  private func scheduleTimer() {
+    timer?.invalidate()
+    let timer = Timer(timeInterval: hidden ? 2.0 : 0.5, repeats: true) { [weak self] _ in
+      self?.tick()
+    }
+    timer.tolerance = hidden ? 0.25 : 0.025
+    RunLoop.main.add(timer, forMode: .common)
+    self.timer = timer
+    invalidate()
+  }
+  func invalidate() {
+    needsRefresh = true
+    tick()
+  }
+  private func tick() {
+    guard running, !pending else { return }
+    let inspectedID = self.inspectedID
+    let token = generation
+    let section = self.section
+    let settings = self.settings
+    let hidden = self.hidden
+    let refresh = needsRefresh
+    #if QUALIFICATION
+      let tickStarted = ProcessInfo.processInfo.systemUptime
+    #endif
+    pending = true
+    needsRefresh = false
+    queue.async { [weak self] in
+      guard let self = self, let session = self.session else { return }
+      let result = Result {
+        try session.sample(
+          section, settings: settings, hidden: hidden, refresh: refresh, inspectedID: inspectedID)
+      }
+      DispatchQueue.main.async {
+        self.pending = false
+        guard self.running else { return }
+        if self.generation == token {
+          switch result {
+          case .success(let (page, tooltip, message)):
+            if let page = page, page != self.page {
+              self.page = page
+              #if QUALIFICATION
+                if section == .processes && !refresh {
+                  self.qualificationRefreshStart = tickStarted
+                  self.qualificationRefreshCount += 1
+                }
+              #endif
+            }
+            if tooltip != self.tooltip { self.tooltip = tooltip }
+            if let message = message { self.notice = message }
+          case .failure(let error): self.notice = error.localizedDescription
+          }
+        }
+        if self.needsRefresh { self.tick() }
+      }
+    }
+  }
+  private func perform(_ operation: @escaping (SamplingSession) throws -> Void) {
+    queue.async { [weak self] in
+      guard let self = self, let session = self.session else { return }
+      do {
+        try operation(session)
+        DispatchQueue.main.async { self.invalidate() }
+      } catch { DispatchQueue.main.async { self.notice = error.localizedDescription } }
+    }
+  }
+  func select(_ value: Section) {
+    guard value != section else { return }
+    generation += 1
+    section = value
+    filter = ""
+    attentionOnly = false
+    page = Page()
+    selected = nil
+    mlab = false
+    settings.last_section = value.rawValue
+    let saved = settings
+    queue.async { [weak self] in
+      do { try self?.session?.engine.save(saved) } catch {
+        DispatchQueue.main.async { self?.notice = error.localizedDescription }
+      }
+    }
+    query(offset: 0)
+  }
+  func change(_ change: (inout Preferences) -> Void) {
+    var value = settings
+    change(&value)
+    guard value != settings else { return }
+    // Publish after the write so a failed preference cannot change close/login behavior.
+    do {
+      try queue.sync {
+        guard let s = session else { throw MonitorError("Engine is unavailable.") }
+        if value.launch_at_login != settings.launch_at_login
+          || (value.launch_at_login && value.tray_enabled != settings.tray_enabled)
+        {
+          let status = sd300_engine_set_launch_at_login(
+            value.launch_at_login ? 1 : 0, value.tray_enabled ? 1 : 0)
+          guard status == 0 else { throw MonitorError("Login item could not be changed.") }
+        }
+        try s.engine.save(value)
+      }
+      settings = value
+      generation += 1
+      settingsDidChange?()
+      invalidate()
+    } catch { notice = error.localizedDescription }
+  }
+  func query(offset: Int) {
+    let section = self.section
+    let search = filter
+    let sort = processSort
+    let attention = attentionOnly
+    guard [.processes, .drivers, .network].contains(section) else {
+      invalidate()
+      return
+    }
+    let text = Array(search.utf8)
+    guard text.count <= 256 else {
+      notice = "Search is limited to 256 UTF-8 bytes."
+      return
+    }
+    generation += 1
+    perform { s in
+      let value = UInt32(clamping: max(0, offset))
+      let result = text.withUnsafeBufferPointer { p -> Int32 in
+        if section == .processes {
+          let sortResult = sd300_engine_set_process_sort(s.engine.handle, UInt32(sort))
+          if sortResult != 0 { return sortResult }
+          return sd300_engine_set_process_query(s.engine.handle, p.baseAddress, p.count, value)
+        }
+        return sd300_engine_set_inventory_query(
+          s.engine.handle, section == .drivers ? 6 : 2, p.baseAddress, p.count, value,
+          attention ? 1 : 0)
+      }
+      guard result == 0 else { throw MonitorError("The inventory query was rejected (\(result)).") }
+    }
+  }
+  enum Action {
+    case scan
+    case export(UInt32)
+    case companion(UInt32, Bool)
+    case storage(UInt32, String)
+    case update
+  }
+  func action(_ action: Action) {
+    perform { s in
+      let h = s.engine.handle
+      var result: Int32
+      var message: String?
+      switch action {
+      case .scan:
+        result = sd300_engine_request_driver_scan(h)
+        message = "Device scan requested."
+      case .export(let kind):
+        result = sd300_engine_request_export(h, kind)
+        if result == 0 { s.pendingExport = true }
+      case .companion(let action, let mlab):
+        result = sd300_engine_request_companion(h, action, mlab ? 1 : 0)
+      case .storage(let action, let device):
+        result = Array(device.utf8).withUnsafeBufferPointer {
+          sd300_engine_request_storage_probe(h, action, $0.baseAddress, $0.count)
+        }
+      case .update:
+        var text = [UInt8](repeating: 0, count: 4096)
+        var size = 0
+        result = sd300_engine_request_update(&text, text.count, &size)
+        message =
+          result == 0
+          ? "Update coordinator started." : String(decoding: text.prefix(size), as: UTF8.self)
+      }
+      guard result == 0 else {
+        throw MonitorError(message ?? "The operation could not start (\(result)).")
+      }
+      if let message = message { DispatchQueue.main.async { self.notice = message } }
+    }
+  }
+}

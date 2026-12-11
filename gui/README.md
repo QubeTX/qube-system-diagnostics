@@ -1,10 +1,9 @@
 # SD-300 native GUI
 
-This directory contains the additive Vercel Native SDK desktop monitor for
-SD-300. It is a native-rendered application: the view is declarative
-`src/app.native`, behavior is a Zig `Model`/tagged `Msg`/`update` loop in
-`src/main.zig`, and live diagnostics come from the bundle-relative Rust engine.
-There is no application WebView or JavaScript runtime.
+Windows and Linux use the Vercel Native SDK, the declarative view in
+`src/app.native` and the Zig model in `src/main.zig`. The Mac monitor uses
+AppKit controls and native settings in `../gui-macos`. All three load the
+bundle-relative Rust engine. The target-pinned wrapper selects the frontend.
 
 Editing this GUI almost always means editing the CLI/TUI in the same commit.
 Before changing collector-backed behavior, read the **Dual-frontend editing
@@ -175,17 +174,12 @@ launch-at-login defaults off:
 
 ## Accessibility support
 
-The retained view declares semantic roles, names, focus order, text equivalents
-for charts, reduced-motion behavior, and keyboard activation on every target.
-Native SDK's deterministic automation snapshot exercises that semantic tree.
+The Mac interface exposes the section list, sortable readings, search field,
+chart values, inspector and menus through standard macOS accessibility controls.
+Windows and Linux use the retained view's semantic tree internally. Windows UI
+Automation and Linux AT-SPI expose the named canvas. Use the terminal interface
+for system screen-reader navigation through individual readings on these platforms.
 
-Native SDK 0.5.4 currently bridges retained canvas-widget semantics into the
-operating-system accessibility tree on macOS only. Windows UI Automation and
-Linux AT-SPI expose the named SD-300 canvas, but not its individual retained
-controls. That is an explicit platform limitation, not a passed screen-reader
-claim. The unchanged terminal UI remains available on Windows and Linux when
-system screen-reader navigation is required. A future SDK upgrade must be
-physically qualified before this limitation is removed.
 
 ## Visual identity and typography
 

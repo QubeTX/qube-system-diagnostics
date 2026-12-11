@@ -1,3 +1,11 @@
+## Native macOS frontend
+
+The Mac window, sidebar, readings table and menu-bar item live in `gui-macos/`.
+Its AppKit preferences and window use the same Rust engine ABI as the
+Windows and Linux Native SDK views. Build through `scripts/build-native-gui.sh`
+on each architecture. Update Mac projections and verify the real AppKit controls
+when a shared reading changes. ADR 0026 records this platform decision.
+
 ## v4 implementation contract (2026-09-23)
 
 The accepted v4 plan governs the collection, terminal and compatibility contracts below.

@@ -6,6 +6,8 @@ The newest section describes the monitoring update and the evidence behind it.
 
 ## A native Mac monitor
 
+- Open the Mac monitor to see live summaries. In Thermals, select a component to see its individual sensors, or expand the full list. Use the sidebar or keyboard to move between sections in a smaller window.
+
 - Hide impossible temperatures returned by an unreadable Mac sensor while continuing to show its valid neighbors.
 
 - Behind the scenes, update the component that reads diagnostic files to pick up security fixes.
