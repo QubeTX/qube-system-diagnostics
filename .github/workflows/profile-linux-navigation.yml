@@ -34,7 +34,7 @@ jobs:
       - name: Inspect the release binary's glyph drawing loops
         run: |
           set -euo pipefail
-          nm -an "$SD300_DIAGNOSTIC_GUI" | rg 'drawGlyphBox|compiler_rt.memset|blendPixelCoverage|refreshCanvasWidgetDisplayList' | cut -c1-200
+          nm -an "$SD300_DIAGNOSTIC_GUI" | grep -E 'drawGlyphBox|compiler_rt.memset|blendPixelCoverage|refreshCanvasWidgetDisplayList' | cut -c1-200
           objdump -d --no-show-raw-insn "$SD300_DIAGNOSTIC_GUI" | python3 scripts/glyph-clear-sites.py > glyph-clear-sites.txt
           cat glyph-clear-sites.txt
       - uses: actions/upload-artifact@v6
