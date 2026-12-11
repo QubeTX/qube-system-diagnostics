@@ -27,6 +27,8 @@ Physical M6 qualification is active. The AppKit dashboard, compact sidebar, temp
 
 ## Activity
 
+- 2026-12-11 — The M6 candidate verifies native settings, search, inspection, both redacted exports and all twelve interaction cohorts. The compact-cell build reached all nine sections by pointer at 650 by 420, then verified temperature units, search, inspection and both exports. PR #18 remains in qualification.
+
 - 2026-12-11 — CI 48746362542 on 5efa7e5 exposed a Mac-only IOKit reference while compiling portable parser fixtures on other hosts. Restrict live hardware calls to macOS and preserve the shared fixtures.
 
 - 2026-12-11 — Physical Mac18,1 HID inventory matched the registry utility for all 17 entries and their displayed fields. All 12 interaction cohorts completed in the table-update run. Refresh frame-work p95 7.88–9.28 ms. Previous candidate bf0ec43 and CI 48722407335 have no release exception.

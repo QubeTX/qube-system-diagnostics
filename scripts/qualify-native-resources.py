@@ -159,7 +159,7 @@ def main():
                    "--seconds", str(args.seconds), "--output", str(report), "--revision", revision]
         bounded(command, args.seconds + 120)
     report = json.loads((output / "after-tui.json").read_text(encoding="utf-8"))
-    assessment = resource_verdict(report, version, frontend="tui", windows=windows, seconds=args.seconds)
+    assessment = resource_verdict(report, version, frontend="tui", windows=windows, darwin=sys.platform == "darwin", seconds=args.seconds)
     assessments.append({"kind": "tui", **assessment})
     failures = ["tui:" + failure for failure in assessment["failures"]]
     gui_harness = root / "scripts" / ("measure-gui-windows.py" if windows else "measure-gui-unix.py")
@@ -186,7 +186,7 @@ def main():
             if label == "after":
                 kind = "gui-hidden" if hidden else "gui-foreground"
                 assessment = resource_verdict(gui_report, version, frontend="gui", hidden=hidden,
-                                              windows=windows, seconds=args.seconds)
+                                              windows=windows, darwin=sys.platform == "darwin", seconds=args.seconds)
                 assessments.append({"kind": kind, **assessment})
                 failures += [kind + ":" + failure for failure in assessment["failures"]]
     (output / "release-resource-assessment.json").write_text(json.dumps({

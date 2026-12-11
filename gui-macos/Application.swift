@@ -1,5 +1,4 @@
 import AppKit
-import Combine
 
 @_cdecl("sd300_platform_open") func lifecycleOpen() {
   DispatchQueue.main.async { (NSApp.delegate as? Application)?.show() }
@@ -31,7 +30,6 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate {
   private var window: NSWindow!
   private var preferences: NSWindow?
   private var status: NSStatusItem?
-  private var subscription: AnyCancellable?
   func applicationDidFinishLaunching(_ notification: Notification) {
     let backgroundLaunch =
       CommandLine.arguments.contains("--startup") && CommandLine.arguments.contains("--hidden")
@@ -42,9 +40,13 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate {
       return
     }
     configureMenu()
-    model.settingsDidChange = { [weak self] in self?.configureStatus() }
+    model.settingsDidChange = { [weak self] in
+      guard let self = self else { return }
+      self.configureStatus()
+      (self.preferences?.contentViewController as? PreferencesView)?.refresh()
+    }
     configureStatus()
-    subscription = model.$tooltip.removeDuplicates().sink { [weak self] in
+    model.tooltipDidChange = { [weak self] in
       self?.status?.button?.toolTip = $0
     }
     if !backgroundLaunch || !model.settings.tray_enabled { show() }

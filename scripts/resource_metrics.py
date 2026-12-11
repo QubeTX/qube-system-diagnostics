@@ -86,15 +86,15 @@ def sample_family(root, known, attribution=None):
         try:
             known[(child.pid, child.create_time())] = child
             memory = child.memory_info().rss  # Denied memory invalidates RSS qualification.
+            rss += memory
+            count += 1
             if attribution is not None and attribution.footprint is not None:
                 footprint += attribution.footprint.read(child.pid)
-            rss += memory
             if attribution is not None:
                 role = attribution.observe(child, memory)
                 row = roles.setdefault(role, {"rss_mib": 0, "processes": 0})
                 row["rss_mib"] += memory / 2**20
                 row["processes"] += 1
-            count += 1
             try:
                 fds += child.num_fds()
             except psutil.AccessDenied:

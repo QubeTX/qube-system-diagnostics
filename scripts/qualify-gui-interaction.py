@@ -327,6 +327,21 @@ def qualify_appkit(binary, output, report, product_version):
             report["cohorts"] = result["cohorts"]
             if not result.get("complete") or len(report["cohorts"]) != 12:
                 raise RuntimeError(result.get("error", "Incomplete native interaction matrix"))
+            reports = Path(directory) / "Library/Application Support/SD-300/reports"
+            for stem in ("sd300-redacted-snapshot", "sd300-capabilities"):
+                files = list(reports.glob(stem + "-*.json"))
+                if len(files) != 1 or files[0].is_symlink() or files[0].stat().st_mode & 0o077:
+                    raise RuntimeError(f"Missing or non-private {stem} export")
+                data = json.loads(files[0].read_bytes())
+                if data.get("schema_version") != 2 or data.get("product_version") != product_version:
+                    raise RuntimeError(f"Incorrect {stem} schema or version")
+                if stem == "sd300-redacted-snapshot":
+                    privacy = data["privacy"]
+                    if privacy.get("sensitive_values_included") is not False or not privacy.get("redacted_fields"):
+                        raise RuntimeError("Exported snapshot lacks its redaction record")
+                elif not data.get("capabilities"):
+                    raise RuntimeError("Exported capability inventory is empty")
+            report["verified_exports"] = ["redacted snapshot", "capabilities"]
             report["clean_shutdown"] = not endpoint.exists()
             report.update(timing_verdict(report["cohorts"], product_version, sys.platform))
             report["refresh_elapsed_gate"] = all(

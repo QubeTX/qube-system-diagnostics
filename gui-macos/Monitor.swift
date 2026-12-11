@@ -1,5 +1,4 @@
 import AppKit
-import Combine
 
 private final class SamplingSession {
   let engine: Engine
@@ -126,18 +125,22 @@ private final class SamplingSession {
   }
 }
 
-final class MonitorModel: ObservableObject {
-  @Published private(set) var page = Page()
-  @Published private(set) var settings = Preferences()
-  @Published private(set) var section: Section = .overview
+final class MonitorModel {
+  private(set) var page = Page()
+  private(set) var settings = Preferences()
+  private(set) var section: Section = .overview
   private var requestedSection: Section = .overview
-  @Published var filter = ""
-  @Published var notice = ""
-  @Published private(set) var tooltip = "SD-300"
-  @Published var selected: String?
-  @Published var mlab = false
-  @Published var processSort = 0
-  @Published var attentionOnly = false
+  var filter = ""
+  var notice = "" { didSet { if notice != oldValue { noticeDidChange?(notice) } } }
+  private(set) var tooltip = "SD-300"
+  var selected: String?
+  var mlab = false
+  var processSort = 0
+  var attentionOnly = false
+  var pageDidChange: ((Page, Bool) -> Void)?
+  var noticeDidChange: ((String) -> Void)?
+  var tooltipDidChange: ((String) -> Void)?
+  private var sectionSave: Timer?
   var settingsDidChange: (() -> Void)?
   private let queue = DispatchQueue(
     label: "dev.qubetx.sd300.mac.sampling", qos: .userInitiated, autoreleaseFrequency: .workItem)
@@ -181,7 +184,17 @@ final class MonitorModel: ObservableObject {
     generation += 1
     timer?.invalidate()
     timer = nil
-    queue.sync { session = nil }
+    let saveSection = sectionSave != nil
+    sectionSave?.invalidate()
+    sectionSave = nil
+    queue.sync {
+      if saveSection {
+        do { try session?.engine.save(settings) } catch {
+          FileHandle.standardError.write(Data((error.localizedDescription + "\n").utf8))
+        }
+      }
+      session = nil
+    }
   }
   func visibility(hidden: Bool) {
     guard self.hidden != hidden else { return }
@@ -230,8 +243,10 @@ final class MonitorModel: ObservableObject {
           switch result {
           case .success(let (page, tooltip, message)):
             if let page = page, page != self.page || section != self.section {
-              if section != self.section { self.section = section }
+              let navigated = section != self.section
+              self.section = section
               self.page = page
+              self.pageDidChange?(page, navigated)
               #if QUALIFICATION
                 if section == .processes && !refresh {
                   self.qualificationRefreshStart = tickStarted
@@ -240,7 +255,10 @@ final class MonitorModel: ObservableObject {
                 }
               #endif
             }
-            if tooltip != self.tooltip { self.tooltip = tooltip }
+            if tooltip != self.tooltip {
+              self.tooltip = tooltip
+              self.tooltipDidChange?(tooltip)
+            }
             if let message = message { self.notice = message }
           case .failure(let error): self.notice = error.localizedDescription
           }
@@ -267,10 +285,17 @@ final class MonitorModel: ObservableObject {
     selected = nil
     mlab = false
     settings.last_section = value.rawValue
-    let saved = settings
-    queue.async { [weak self] in
-      do { try self?.session?.engine.save(saved) } catch {
-        DispatchQueue.main.async { self?.notice = error.localizedDescription }
+    // Coalesce repeated navigation. Preference writes fsync both the file and its
+    // directory, so keep them off the path to the responding frame.
+    sectionSave?.invalidate()
+    sectionSave = Timer.scheduledTimer(withTimeInterval: 0.4, repeats: false) { [weak self] _ in
+      guard let self = self else { return }
+      self.sectionSave = nil
+      let saved = self.settings
+      self.queue.async { [weak self] in
+        do { try self?.session?.engine.save(saved) } catch {
+          DispatchQueue.main.async { self?.notice = error.localizedDescription }
+        }
       }
     }
     query(offset: 0)
@@ -292,6 +317,8 @@ final class MonitorModel: ObservableObject {
         }
         try s.engine.save(value)
       }
+      sectionSave?.invalidate()
+      sectionSave = nil
       settings = value
       generation += 1
       settingsDidChange?()

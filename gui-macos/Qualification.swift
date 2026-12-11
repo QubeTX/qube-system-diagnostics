@@ -40,6 +40,7 @@
     let elapsed: Double
     let work: Double
     var phases: [String: Double] = [:]
+    var section: Section?
     init(since start: Double, workStart: Double) {
       work = (MainLoopWork.shared.seconds - workStart) * 1_000_000
       elapsed = (ProcessInfo.processInfo.systemUptime - start) * 1_000_000
@@ -158,6 +159,7 @@
       var sample = Timing(since: start, workStart: workStart)
       sample.phases = phases
       sample.phases["dispatch"] = (dispatched - start) * 1_000_000
+      sample.section = section
       return sample
     }
 
@@ -173,6 +175,10 @@
         "frame_work_total_max_us": Int(ceil(work.last!)),
         "present_elapsed_max_us": Int(ceil(elapsed.last!)),
       ]
+      if let slowest = values.max(by: { $0.work < $1.work }), let section = slowest.section {
+        row["slowest_section"] = section.title
+        row["slowest_phases_us"] = slowest.phases.mapValues { Int(ceil($0)) }
+      }
       if kind != "refresh" {
         row["input_latency_n"] = values.count
         row["input_latency_p95_us"] = Int(ceil(elapsed[rank]))
@@ -184,6 +190,71 @@
       }
       row["phase_p95_us"] = breakdown
       cohorts.append(row)
+    }
+
+    private func menuAction(_ title: String) throws {
+      for root in NSApp.mainMenu?.items ?? [] {
+        if let item = root.submenu?.item(withTitle: title), let action = item.action,
+          item.isEnabled, NSApp.sendAction(action, to: item.target, from: item)
+        {
+          return
+        }
+      }
+      throw MonitorError("Menu action unavailable: " + title)
+    }
+
+    private func checkPreferencesAndExports() async throws {
+      let hadTemperature = model.page.rows.contains { $0.value.hasSuffix("°C") }
+      try menuAction("Settings…")
+      guard
+        let settings = NSApp.windows.first(where: { $0.isVisible && $0.title == "SD-300 Settings" }
+        ),
+        let unit: NSPopUpButton = view("Temperature", in: settings.contentView)
+      else { throw MonitorError("Temperature setting missing.") }
+      for (title, key, suffix) in [
+        ("Fahrenheit", "fahrenheit", "°F"), ("Celsius", "celsius", "°C"),
+      ] {
+        unit.selectItem(withTitle: title)
+        guard unit.sendAction(unit.action, to: unit.target) else {
+          throw MonitorError("Unit action failed.")
+        }
+        try await until("Temperature setting was not applied.") {
+          self.model.settings.temperature_unit == key
+            && (!hadTemperature || self.model.page.rows.contains { $0.value.hasSuffix(suffix) })
+        }
+      }
+      settings.close()
+      window.makeKeyAndOrderFront(nil)
+      _ = try await select(.cpu, keyboard: true)
+      guard let search: NSSearchField = view("reading-search", in: window.contentView),
+        let table: NSTableView = view("readings", in: window.contentView),
+        let inspector: NSButton = view("reading-inspector", in: window.contentView)
+      else { throw MonitorError("Reading controls missing.") }
+      window.makeFirstResponder(search)
+      guard let editor = search.currentEditor() else {
+        throw MonitorError("Search has no active field editor.")
+      }
+      editor.insertText("sd300-no-matching-reading")
+      try await until("Filter did not clear unmatched readings.") { table.numberOfRows == 0 }
+      editor.selectAll(nil)
+      editor.deleteBackward(nil)
+      try await until("Clearing the filter did not restore readings.") { table.numberOfRows > 0 }
+      table.selectRowIndexes(IndexSet(integer: 0), byExtendingSelection: false)
+      inspector.performClick(nil)
+      try await until("Reading inspector did not open for the selected row.") {
+        self.model.inspectedID != nil
+          && NSApp.windows.contains { $0.title == "Reading inspector" && $0.isVisible }
+      }
+      NSApp.windows.first { $0.title == "Reading inspector" }?.close()
+      for (title, stem) in [
+        ("Export redacted snapshot…", "sd300-redacted-snapshot-"),
+        ("Export capabilities…", "sd300-capabilities-"),
+      ] {
+        try menuAction(title)
+        try await until("No completed report from " + title, timeout: 20) {
+          self.model.notice.hasPrefix("Exported to ") && self.model.notice.contains(stem)
+        }
+      }
     }
 
     func run() async {
@@ -266,6 +337,13 @@
             return table?.numberOfRows == self.model.page.rows.filter { $0.group == "CPU" }.count
           }
         }
+        window.setContentSize(NSSize(width: 650, height: 420))
+        settle()
+        for section in Section.allCases {
+          _ = try await select(section, keyboard: false)
+        }
+        _ = try await select(.thermals, keyboard: true)
+        try await checkPreferencesAndExports()
         evidence["complete"] = true
       } catch {
         evidence["error"] = error.localizedDescription

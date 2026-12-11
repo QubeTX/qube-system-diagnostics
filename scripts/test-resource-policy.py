@@ -61,6 +61,16 @@ class ResourcePolicyTests(unittest.TestCase):
             report["terminal_restored"] = False
             self.assertFalse(resource_verdict(report, "4.0.0", frontend="tui", windows=windows)["passed"])
 
+    def test_darwin_release_assessment_requires_complete_physical_footprint(self):
+        valid = {**self.report(), "cpu_percent_one_core": 1, "rss_mib_max": 140,
+                 "footprint_mib_max": 55, "footprint_unavailable_reads": 0, "footprint_gate": True}
+        def assess(value):
+            return resource_verdict(value, "4.2.0", frontend="gui", darwin=True)["passed"]
+        self.assertTrue(assess(valid))
+        for key, value in (("footprint_mib_max", 301), ("footprint_gate", None),
+                           ("footprint_unavailable_reads", 1)):
+            self.assertFalse(assess({**valid, key: value}))
+
     def test_invalid_modes_fail(self):
         with self.assertRaises(ValueError):
             resource_verdict(self.report(), "4.0.0", frontend="tui", hidden=True)

@@ -1,5 +1,4 @@
 import AppKit
-import Combine
 
 private final class DashboardDocument: NSView {
   override var isFlipped: Bool { true }
@@ -13,9 +12,10 @@ final class Dashboard: NSViewController, NSSearchFieldDelegate, NSMenuDelegate, 
   private let titleField = NSTextField(labelWithString: "")
   private let metrics = MetricGrid()
   private let viewport = NSScrollView()
-  private var minimumTableHeight: NSLayoutConstraint!
+  private var content: NSStackView!
+  private var minimumTableHeight: NSLayoutConstraint?
   private let disclosure = NSButton()
-  private let groups = NSPopUpButton()
+  private lazy var groups = NSPopUpButton()
   private let spacer = NSView()
   private var filters: NSStackView!
   private var readings: NSScrollView!
@@ -25,21 +25,21 @@ final class Dashboard: NSViewController, NSSearchFieldDelegate, NSMenuDelegate, 
   private let chart = HistoryChart()
   private let legend = NSTextField(labelWithString: "")
   private let chartLabel = NSTextField(labelWithString: "")
-  private let search = NSSearchField()
-  private let sort = NSPopUpButton()
-  private let attention = NSButton(checkboxWithTitle: "Needs attention", target: nil, action: nil)
+  private lazy var search = NSSearchField()
+  private lazy var sort = NSPopUpButton()
+  private lazy var attention = NSButton(
+    checkboxWithTitle: "Needs attention", target: nil, action: nil)
   private let actions = NSPopUpButton(frame: .zero, pullsDown: true)
-  private let notice = NSTextField(wrappingLabelWithString: "")
+  private lazy var notice = NSTextField(wrappingLabelWithString: "")
   private let noticeBar = NSStackView()
   private let pages = NSStackView()
-  private let pageLabel = NSTextField(labelWithString: "")
-  private let previous = NSButton()
-  private let next = NSButton()
+  private lazy var pageLabel = NSTextField(labelWithString: "")
+  private lazy var previous = NSButton()
+  private lazy var next = NSButton()
   private var inspector: NSPanel?
   private var inspectorText: NSTextView?
   private var table: NSTableView!
   private var navigation: NSTableView!
-  private var subscriptions = Set<AnyCancellable>()
   private var current = Page()
 
   init(model: MonitorModel, showSettings: @escaping () -> Void) {
@@ -69,23 +69,10 @@ final class Dashboard: NSViewController, NSSearchFieldDelegate, NSMenuDelegate, 
     titleField.font = .systemFont(ofSize: 23, weight: .semibold)
     titleField.setContentHuggingPriority(.defaultLow, for: .horizontal)
     let info = button("Inspector", #selector(showInspector))
+    info.identifier = NSUserInterfaceItemIdentifier("reading-inspector")
     actions.addItem(withTitle: "Actions")
     actions.menu?.delegate = self
     let header = stack([titleField, actions, info])
-    search.placeholderString = "Filter readings"
-    search.setAccessibilityLabel("Filter readings")
-    search.delegate = self
-    sort.addItems(withTitles: ["CPU", "Memory", "PID", "Name"])
-    sort.target = self
-    sort.action = #selector(sortChanged)
-    sort.setAccessibilityLabel("Process sort")
-    attention.target = self
-    attention.action = #selector(attentionChanged)
-    groups.target = self
-    groups.action = #selector(changeSensorGroup)
-    groups.setAccessibilityLabel("Sensor group")
-    filters = stack([search, groups, sort, attention])
-    readings = inventory.makeView()
     metrics.onSelect = { [weak self] metric in self?.openMetric(metric) }
     disclosure.identifier = NSUserInterfaceItemIdentifier("reading-disclosure")
     disclosure.title = "Sensor readings"
@@ -98,35 +85,14 @@ final class Dashboard: NSViewController, NSSearchFieldDelegate, NSMenuDelegate, 
     metrics.setContentCompressionResistancePriority(.required, for: .vertical)
     summary.textColor = .secondaryLabelColor
     spacer.setContentHuggingPriority(.init(1), for: .vertical)
-    table = readings.documentView as? NSTableView
-    inventory.selectionChanged = { [weak self] id in
-      self?.model.selected = id
-      if self?.inspector?.isVisible == true { self?.model.inspectedID = id }
-      self?.updateInspector()
-    }
-    inventory.inspect = { [weak self] id in
-      self?.model.selected = id
-      self?.showInspector()
-    }
     chartLabel.font = .systemFont(ofSize: 14, weight: .semibold)
     legend.font = .systemFont(ofSize: 11)
     let chartHeader = stack([chartLabel, legend])
     chart.setAccessibilityElement(true)
     chart.setAccessibilityRole(.image)
-    previous.title = "Previous"
-    previous.target = self
-    previous.action = #selector(previousPage)
-    next.title = "Next"
-    next.target = self
-    next.action = #selector(nextPage)
-    pages.addArrangedSubview(pageLabel)
-    pages.addArrangedSubview(previous)
-    pages.addArrangedSubview(next)
-    noticeBar.addArrangedSubview(notice)
-    noticeBar.addArrangedSubview(button("Dismiss", #selector(dismissNotice)))
-    let content = stack(
+    content = stack(
       [
-        header, summary, metrics, chartHeader, chart, disclosure, filters, readings, pages,
+        header, summary, metrics, chartHeader, chart, disclosure, pages,
         noticeBar, spacer,
       ], vertical: true)
     let document = DashboardDocument()
@@ -139,12 +105,11 @@ final class Dashboard: NSViewController, NSSearchFieldDelegate, NSMenuDelegate, 
     content.translatesAutoresizingMaskIntoConstraints = false
     let fillViewport = document.heightAnchor.constraint(equalTo: viewport.contentView.heightAnchor)
     fillViewport.priority = .defaultLow
-    minimumTableHeight = readings.heightAnchor.constraint(greaterThanOrEqualToConstant: 100)
     for v in [side, prefs, divider, viewport] {
       v.translatesAutoresizingMaskIntoConstraints = false
       root.addSubview(v)
     }
-    for v: NSView in [header, summary, metrics, chart, filters, readings, noticeBar] {
+    for v: NSView in [header, summary, metrics, chart, noticeBar] {
       v.widthAnchor.constraint(equalTo: content.widthAnchor).isActive = true
     }
     NSLayoutConstraint.activate([
@@ -174,45 +139,50 @@ final class Dashboard: NSViewController, NSSearchFieldDelegate, NSMenuDelegate, 
     ])
     view = root
     metrics.identifier = NSUserInterfaceItemIdentifier("summary-metrics")
-    model.$section.sink { [weak self] section in self?.showSection(section) }.store(
-      in: &subscriptions)
-    model.$page.sink { [weak self] page in self?.present(page) }.store(in: &subscriptions)
-    model.$notice.sink { [weak self] text in
-      self?.notice.stringValue = text
-      self?.noticeBar.isHidden = text.isEmpty
-    }.store(in: &subscriptions)
+    model.pageDidChange = { [weak self] page, navigated in
+      guard let self = self else { return }
+      if navigated { self.showSection(self.model.section) }
+      self.present(page)
+    }
+    model.noticeDidChange = { [weak self] text in
+      guard let self = self else { return }
+      if !text.isEmpty {
+        if self.noticeBar.arrangedSubviews.isEmpty {
+          self.noticeBar.addArrangedSubview(self.notice)
+          self.noticeBar.addArrangedSubview(self.button("Dismiss", #selector(self.dismissNotice)))
+        }
+        self.notice.stringValue = text
+      }
+      self.noticeBar.isHidden = text.isEmpty
+    }
+    showSection(model.section)
+    present(model.page)
+    model.noticeDidChange?(model.notice)
   }
   private func showSection(_ section: Section) {
     detailsOpen = false
     sensorGroup = nil
     model.inspectedID = nil
-    viewport.documentView?.scroll(.zero)
+    if viewport.contentView.bounds.origin != .zero { viewport.documentView?.scroll(.zero) }
     titleField.stringValue = section.title
     sidebar.selection = section
-    navigation.selectRowIndexes(IndexSet(integer: section.rawValue), byExtendingSelection: false)
-    navigation.scrollRowToVisible(section.rawValue)
-    search.stringValue = ""
-    attention.state = .off
-    sort.isHidden = section != .processes
-    attention.isHidden = section != .drivers
+    if navigation.selectedRow != section.rawValue {
+      navigation.selectRowIndexes(IndexSet(integer: section.rawValue), byExtendingSelection: false)
+    }
+    if !navigation.visibleRect.contains(navigation.rect(ofRow: section.rawValue)) {
+      navigation.scrollRowToVisible(section.rawValue)
+    }
+    if filters != nil {
+      search.stringValue = ""
+      attention.state = .off
+    }
   }
   private func present(_ page: Page) {
     let prior = current
     current = page
     if prior.metrics != page.metrics || prior.title != page.title { metrics.show(page.metrics) }
-    if model.section == .thermals {
-      let choices = ["All readings"] + Array(Set(page.rows.compactMap(\.group))).sorted()
-      if choices != groups.itemTitles {
-        groups.removeAllItems()
-        groups.addItems(withTitles: choices)
-        if let group = sensorGroup, choices.contains(group) {
-          groups.selectItem(withTitle: group)
-        } else {
-          sensorGroup = nil
-        }
-      }
-    }
-    if prior.title != page.title
+    updateGroups()
+    if prior.title.isEmpty || prior.title != page.title
       || (model.section == .thermals && prior.rows.count != page.rows.count)
     {
       updateDetailVisibility()
@@ -259,7 +229,8 @@ final class Dashboard: NSViewController, NSSearchFieldDelegate, NSMenuDelegate, 
       }
       chart.needsDisplay = true
     }
-    if prior.limit != page.limit || prior.title != page.title { pages.isHidden = page.limit == 0 }
+    pages.isHidden = page.limit == 0
+    if page.limit > 0 && pages.arrangedSubviews.isEmpty { configurePaging() }
     if page.limit > 0
       && (prior.limit != page.limit || prior.offset != page.offset || prior.matched != page.matched
         || prior.title != page.title)
@@ -275,7 +246,7 @@ final class Dashboard: NSViewController, NSSearchFieldDelegate, NSMenuDelegate, 
     updateInspector()
   }
   private func updateRows() {
-    guard !readings.isHidden else { return }
+    guard let readings = readings, !readings.isHidden else { return }
     let filter = search.stringValue
     let available =
       sensorGroup.map { group in current.rows.filter { $0.group == group } } ?? current.rows
@@ -291,6 +262,68 @@ final class Dashboard: NSViewController, NSSearchFieldDelegate, NSMenuDelegate, 
       inventory.reload(table)
     }
   }
+  private func configurePaging() {
+    previous.title = "Previous"
+    previous.target = self
+    previous.action = #selector(previousPage)
+    next.title = "Next"
+    next.target = self
+    next.action = #selector(nextPage)
+    pages.addArrangedSubview(pageLabel)
+    pages.addArrangedSubview(previous)
+    pages.addArrangedSubview(next)
+  }
+
+  private func prepareDetails() {
+    guard filters == nil else { return }
+    search.identifier = NSUserInterfaceItemIdentifier("reading-search")
+    search.placeholderString = "Filter readings"
+    search.setAccessibilityLabel("Filter readings")
+    search.delegate = self
+    sort.addItems(withTitles: ["CPU", "Memory", "PID", "Name"])
+    sort.target = self
+    sort.action = #selector(sortChanged)
+    sort.setAccessibilityLabel("Process sort")
+    attention.target = self
+    attention.action = #selector(attentionChanged)
+    groups.target = self
+    groups.action = #selector(changeSensorGroup)
+    groups.setAccessibilityLabel("Sensor group")
+    filters = stack([search, groups, sort, attention])
+    readings = inventory.makeView()
+    table = readings.documentView as? NSTableView
+    inventory.selectionChanged = { [weak self] id in
+      self?.model.selected = id
+      if self?.inspector?.isVisible == true { self?.model.inspectedID = id }
+      self?.updateInspector()
+    }
+    inventory.inspect = { [weak self] id in
+      self?.model.selected = id
+      self?.showInspector()
+    }
+    let index = content.arrangedSubviews.firstIndex(of: disclosure)! + 1
+    content.insertArrangedSubview(filters, at: index)
+    content.insertArrangedSubview(readings, at: index + 1)
+    filters.widthAnchor.constraint(equalTo: content.widthAnchor).isActive = true
+    readings.widthAnchor.constraint(equalTo: content.widthAnchor).isActive = true
+    minimumTableHeight = readings.heightAnchor.constraint(greaterThanOrEqualToConstant: 100)
+    updateGroups()
+  }
+
+  private func updateGroups() {
+    if filters != nil && model.section == .thermals {
+      let choices = ["All readings"] + Array(Set(current.rows.compactMap(\.group))).sorted()
+      if choices != groups.itemTitles {
+        groups.removeAllItems()
+        groups.addItems(withTitles: choices)
+        if let group = sensorGroup, choices.contains(group) {
+          groups.selectItem(withTitle: group)
+        } else {
+          sensorGroup = nil
+        }
+      }
+    }
+  }
   private func updateDetailVisibility() {
     let grouped = model.section == .thermals || model.section == .overview
     let expanded = !grouped || detailsOpen
@@ -302,11 +335,16 @@ final class Dashboard: NSViewController, NSSearchFieldDelegate, NSMenuDelegate, 
       systemSymbolName: expanded ? "chevron.down" : "chevron.right", accessibilityDescription: nil)
     disclosure.imagePosition = .imageLeading
     disclosure.state = expanded ? .on : .off
-    groups.isHidden = model.section != .thermals
-    filters.isHidden = !expanded
-    readings.isHidden = !expanded
+    if expanded { prepareDetails() }
+    if filters != nil {
+      groups.isHidden = model.section != .thermals
+      sort.isHidden = model.section != .processes
+      attention.isHidden = model.section != .drivers
+      filters.isHidden = !expanded
+      readings.isHidden = !expanded
+      minimumTableHeight?.isActive = expanded
+    }
     spacer.isHidden = expanded
-    minimumTableHeight.isActive = expanded
   }
   @objc private func toggleDetails() {
     detailsOpen.toggle()

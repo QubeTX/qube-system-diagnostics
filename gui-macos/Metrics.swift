@@ -17,7 +17,7 @@ private final class MetricButton: NSButton {
   private let name = NSTextField(labelWithString: "")
   private let reading = NSTextField(labelWithString: "")
   private let caption = NSTextField(labelWithString: "")
-  private let level = NSLevelIndicator()
+  private var level: NSLevelIndicator?
   var metric: Metric?
   var onSelect: ((Metric) -> Void)?
 
@@ -38,36 +38,26 @@ private final class MetricButton: NSButton {
       label.lineBreakMode = .byTruncatingTail
       label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
     }
-    level.levelIndicatorStyle = .continuousCapacity
-    level.minValue = 0
-    level.maxValue = 1
-    level.warningValue = 2
-    level.criticalValue = 2
-    level.isEditable = false
-    for child in [icon, name, reading, caption, level] {
+    for child in [icon, name, reading, caption] {
       child.setAccessibilityElement(false)
-      child.translatesAutoresizingMaskIntoConstraints = false
       addSubview(child)
     }
-    NSLayoutConstraint.activate([
-      icon.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12),
-      icon.topAnchor.constraint(equalTo: topAnchor, constant: 11),
-      icon.widthAnchor.constraint(equalToConstant: 16),
-      icon.heightAnchor.constraint(equalToConstant: 16),
-      name.centerYAnchor.constraint(equalTo: icon.centerYAnchor),
-      name.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 6),
-      name.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -10),
-      reading.leadingAnchor.constraint(equalTo: icon.leadingAnchor),
-      reading.topAnchor.constraint(equalTo: icon.bottomAnchor, constant: 2),
-      reading.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -10),
-      caption.leadingAnchor.constraint(equalTo: icon.leadingAnchor),
-      caption.topAnchor.constraint(equalTo: reading.bottomAnchor, constant: 1),
-      caption.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -10),
-      level.leadingAnchor.constraint(equalTo: icon.leadingAnchor),
-      level.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12),
-      level.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -7),
-      level.heightAnchor.constraint(equalToConstant: 4),
-    ])
+  }
+
+  override var isFlipped: Bool { true }
+  override func layout() {
+    super.layout()
+    let width = max(0, bounds.width - 24)
+    icon.frame = NSRect(x: 12, y: 11, width: 16, height: 16)
+    let nameHeight = ceil(name.intrinsicContentSize.height)
+    name.frame = NSRect(
+      x: 34, y: 19 - nameHeight / 2, width: max(0, width - 22), height: nameHeight)
+    let readingHeight = ceil(reading.intrinsicContentSize.height)
+    reading.frame = NSRect(x: 12, y: 29, width: width, height: readingHeight)
+    caption.frame = NSRect(
+      x: 12, y: reading.frame.maxY + 1, width: width,
+      height: ceil(caption.intrinsicContentSize.height))
+    level?.frame = NSRect(x: 12, y: bounds.height - 11, width: width, height: 4)
   }
   required init?(coder: NSCoder) { return nil }
   override func hitTest(_ point: NSPoint) -> NSView? { super.hitTest(point) == nil ? nil : self }
@@ -106,9 +96,24 @@ private final class MetricButton: NSButton {
     default: color = .controlAccentColor
     }
     icon.contentTintColor = color
-    level.fillColor = color
-    level.isHidden = value.fraction == nil
-    if let fraction = value.fraction { level.doubleValue = min(1, max(0, fraction)) }
+    if let fraction = value.fraction {
+      if level == nil {
+        let bar = NSLevelIndicator()
+        bar.levelIndicatorStyle = .continuousCapacity
+        bar.minValue = 0
+        bar.maxValue = 1
+        bar.warningValue = 2
+        bar.criticalValue = 2
+        bar.isEditable = false
+        bar.setAccessibilityElement(false)
+        addSubview(bar)
+        level = bar
+        needsLayout = true
+      }
+      level?.fillColor = color
+      level?.doubleValue = min(1, max(0, fraction))
+    }
+    level?.isHidden = value.fraction == nil
     setAccessibilityLabel(value.label)
     setAccessibilityValue(
       [value.value, value.caption].filter { !$0.isEmpty }.joined(separator: ", "))

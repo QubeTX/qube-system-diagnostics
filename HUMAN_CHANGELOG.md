@@ -6,6 +6,9 @@ The newest section describes the monitoring update and the evidence behind it.
 
 ## A native Mac monitor
 
+- The Mac window opens with the summaries you use first and loads the full list when you open it. Moving between sections takes less work.
+- Behind the scenes, the Mac checks now exercise the smallest window, switching temperature units, searching readings, inspecting a row and opening both export actions. They also check memory used by short-lived helpers. A shared dependency was refreshed.
+
 - Behind the scenes, Windows and Linux can test sample Mac device records while the real device scan runs on Mac.
 
 - See processor and graphics temperatures over time. Gaps show when a reading was missing. Switching sections and refreshing the process list reuses controls that are already on screen.

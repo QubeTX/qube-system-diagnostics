@@ -2,7 +2,7 @@
 import math
 
 
-def resource_verdict(report, version, *, frontend, hidden=False, windows=False, seconds=900):
+def resource_verdict(report, version, *, frontend, hidden=False, windows=False, darwin=False, seconds=900):
     if frontend not in ("tui", "gui") or (frontend == "tui" and hidden):
         raise ValueError("Invalid resource measurement mode")
     exception = version in ("4.0.0", "4.0.1")
@@ -12,7 +12,11 @@ def resource_verdict(report, version, *, frontend, hidden=False, windows=False, 
     }
     if windows:
         limits["private_mib_max"] = 300
+    if darwin:
+        limits["footprint_mib_max"] = 300
     failures = []
+    if darwin and (report.get("footprint_gate") is not True or report.get("footprint_unavailable_reads") != 0):
+        failures.append("incomplete_or_failed_footprint")
 
     def finite(value):
         return type(value) in (int, float) and math.isfinite(value) and value >= 0

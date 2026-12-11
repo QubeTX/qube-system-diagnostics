@@ -1,9 +1,7 @@
 import AppKit
-import Combine
 
 final class PreferencesView: NSViewController {
   let model: MonitorModel
-  private var subscription: AnyCancellable?
   private var updateControls: [(Preferences) -> Void] = []
   private var actions: [(NSControl) -> Void] = []
   init(model: MonitorModel) {
@@ -27,6 +25,7 @@ final class PreferencesView: NSViewController {
       let control = NSPopUpButton()
       control.addItems(withTitles: options.map { $0.0 })
       control.setAccessibilityLabel(label)
+      control.identifier = NSUserInterfaceItemIdentifier(label)
       form.addRow(with: [NSTextField(labelWithString: label), control])
       bind(control) { [weak self, weak control] _ in
         guard let i = control?.indexOfSelectedItem, options.indices.contains(i) else { return }
@@ -73,10 +72,9 @@ final class PreferencesView: NSViewController {
       form.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -22),
     ])
     view = root
-    subscription = model.$settings.sink { [weak self] prefs in
-      self?.updateControls.forEach { $0(prefs) }
-    }
+    refresh()
   }
+  func refresh() { updateControls.forEach { $0(model.settings) } }
   @objc private func edit(_ control: NSControl) {
     if actions.indices.contains(control.tag) { actions[control.tag](control) }
     updateControls.forEach { $0(model.settings) }

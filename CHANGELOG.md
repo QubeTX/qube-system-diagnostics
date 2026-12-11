@@ -4,6 +4,9 @@ All notable changes to SD-300 will be documented in this file.
 
 ## 4.2.0 (unreleased)
 
+- Build the Mac reading table on demand, reuse sidebar cells, allocate fan level indicators when a ratio is available, and coalesce section preference writes off the navigation path.
+- Exercise compact navigation, temperature units, search, inspection and both redacted exports through AppKit controls. Check Darwin physical footprint in extended qualification and keep successful RSS reads for short-lived helpers. Update both Rust lockfiles to pin-project-lite 0.2.19.
+
 - Build the live HID provider and parity check on macOS while testing its portable parsing fixtures on all targets.
 
 - Plot live CPU and GPU temperatures against capture time on macOS, retain gaps, and support Fahrenheit and Celsius. Update visible process cells in place and reuse metric controls during keyboard and pointer navigation.

@@ -395,7 +395,8 @@ struct PageBuilder {
           }
         }
         groupTemperatures[group, default: []].append(degrees)
-        let identity = s.text("device_id") ?? (s.text("source") ?? "") + "/" + label
+        let identity = [s.text("device_id") ?? "", s.text("source") ?? "", label].joined(
+          separator: "/")
         let index = occurrences[identity, default: 0]
         occurrences[identity] = index + 1
         row(
