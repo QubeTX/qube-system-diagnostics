@@ -4,6 +4,8 @@ All notable changes to SD-300 will be documented in this file.
 
 ## 4.2.0 (unreleased)
 
+- Reject out-of-range Mac component temperatures before aggregation, presentation and export. This covers firmware sentinel readings observed below −9200 °C on PMU channels.
+
 - Update both Rust lockfiles to serde_json 1.0.157 following the candidate dependency audit.
 
 - Read thermal pressure and 48 validated CPU/GPU zone temperatures on Mac18,1. Report actual fan speed as a percentage of its own firmware maximum when available, with RPM retained in the inspection and snapshot.

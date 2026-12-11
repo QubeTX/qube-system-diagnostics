@@ -153,14 +153,18 @@ pub fn collect(sensors: &mut Vec<SensorInfo>) -> (Vec<FanInfo>, Observation) {
                     continue;
                 };
                 let temperature = f32::from_le_bytes(raw);
-                if &ty != b"flt " || !(-40.0..=150.0).contains(&temperature) || temperature == 0.0 {
+                if &ty != b"flt " || temperature == 0.0 {
                     continue;
                 }
+                let Some(temperature) = super::thermals::mac_temperature(f64::from(temperature))
+                else {
+                    continue;
+                };
                 let key = String::from_utf8_lossy(key);
                 sensors.push(SensorInfo {
                     device_id: Some(format!("smc:temp:{key}")),
                     label: format!("{group} {key}"),
-                    temperature: f64::from(temperature),
+                    temperature,
                     critical: None,
                     kind,
                     source: "AppleSMC temperature channel (Mac18,1)".into(),
@@ -224,6 +228,17 @@ pub fn collect(sensors: &mut Vec<SensorInfo>) -> (Vec<FanInfo>, Observation) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn reject_mac_firmware_sentinels_before_reporting_or_aggregation() {
+        use crate::collectors::thermals::mac_temperature;
+        for value in [-9202.9, f64::NAN, f64::INFINITY, 65535.0] {
+            assert_eq!(mac_temperature(value), None);
+        }
+        for value in [-10.0, 0.0, 51.1, 112.0] {
+            assert_eq!(mac_temperature(value), Some(value));
+        }
+    }
+
     #[test]
     fn percent_of_reported_maximum() {
         assert_eq!(fan_percent(0, Some(8250)), Some(0.0));

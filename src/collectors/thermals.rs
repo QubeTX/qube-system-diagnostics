@@ -75,6 +75,12 @@ pub enum PowerSource {
     Battery,
 }
 
+// Firmware can publish sentinel values for an unpowered or unreadable Mac sensor.
+#[cfg(target_os = "macos")]
+pub(super) fn mac_temperature(value: f64) -> Option<f64> {
+    (-40.0..=150.0).contains(&value).then_some(value)
+}
+
 pub fn collect(
     components: &mut Components,
     gpu: &GpuData,
@@ -94,7 +100,13 @@ pub fn collect(
         let Some(temp) = component.temperature().map(|value| value as f64) else {
             continue;
         };
+        #[cfg(target_os = "macos")]
+        let Some(temp) = mac_temperature(temp) else {
+            continue;
+        };
         let critical = component.critical().map(|t| t as f64);
+        #[cfg(target_os = "macos")]
+        let critical = critical.and_then(mac_temperature);
 
         sensors.push(SensorInfo {
             device_id: None, // sysinfo does not expose a stable sensor identifier

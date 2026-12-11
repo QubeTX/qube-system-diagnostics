@@ -24,6 +24,8 @@ Active. The operator owns an Apple M6 Mac with 32 GiB. Target 4.2.0 with a Mac-o
 
 ## Activity
 
+- 2026-12-10 — The screenshot exposed invalid PMU readings. The saved capture contains two firmware sentinel values among 88 reported channels. Reject invalid samples in the Mac collector before computing group temperatures. The AppKit sidebar now handles the whole row. All 12 physical interaction cohorts completed, but the first timing run remained over budget. The 60 s foreground run used 3.995% CPU and 156.906 MiB peak RSS. Track the active Mac layout and performance work here.
+
 - 2026-12-10 — Compared the Mac18,1 CPU and GPU zones during separate loads. Read 88 temperature channels and confirmed fan percentage against the measured RPM and its 8250 RPM maximum. Compact pointer input still fails with the expected table under the pointer.
 - 2026-12-10 — First native GUI resource smoke (30 s) closed cleanly with all four required foreground workers, CPU 4.976% and peak summed RSS 162.719 MiB. First interaction run completed six cohorts; failed to select CPU at compact width. Retain failures; instrument the native input target and run-loop timings. (agent: codex)
 - 2026-12-10 — local candidate reads grouped cores, per-device GPU utilization and actual fan RPM. Fixed the false empty endpoint inventory using macOS lsof. Locked root and engine tests, root Clippy, and all version checks pass. GUI and qualification pending. (agent: codex)

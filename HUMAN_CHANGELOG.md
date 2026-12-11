@@ -6,6 +6,8 @@ The newest section describes the monitoring update and the evidence behind it.
 
 ## A native Mac monitor
 
+- Hide impossible temperatures returned by an unreadable Mac sensor while continuing to show its valid neighbors.
+
 - Behind the scenes, update the component that reads diagnostic files to pick up security fixes.
 
 - See how warm the processor and graphics zones are on the tested Mac and how fast each fan is running. Fan speed appears as a percentage when the Mac reports its maximum speed.
