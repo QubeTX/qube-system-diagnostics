@@ -1,6 +1,6 @@
 //! Read-only AppleSMC fan telemetry. Keys and encodings vary by model.
 //! Keep the user-client connection inside the bounded thermal worker.
-use super::thermals::FanInfo;
+use super::thermals::{FanInfo, SensorInfo, SensorKind};
 use crate::observation::Observation;
 use std::ffi::{c_void, CStr};
 
@@ -114,11 +114,60 @@ fn rpm(kind: [u8; 4], bytes: &[u8]) -> Option<u64> {
     (value.is_finite() && (0.0..=65535.0).contains(&value)).then(|| value.round() as u64)
 }
 
-pub fn fans() -> (Vec<FanInfo>, Observation) {
+fn fan_percent(actual: u64, maximum: Option<u64>) -> Option<f64> {
+    maximum
+        .filter(|max| *max > 0 && actual <= *max)
+        .map(|max| 100.0 * actual as f64 / max as f64)
+}
+
+// Readable float channels verified on Mac18,1. Keep the firmware key in the
+// label; cluster temperature sensors do not correspond one-to-one to cores.
+const M6_CPU: &[&[u8; 4]] = &[
+    b"Te07", b"Te08", b"Te09", b"Te0c", b"Te0e", b"Te0f", b"Te0g", b"Te0h", b"Te0i", b"Tp05",
+    b"Tp07", b"Tp09", b"Tp0A", b"Tp0E", b"Tp0G", b"Tp0I", b"Tp0L", b"Tp0b", b"Tp0d", b"Tp0g",
+    b"Tp0j", b"Tp0m", b"Tp0o", b"Tp0r", b"Tp0t", b"Tp0u", b"Tp0w", b"Tp0x", b"Tp0y", b"Tp0z",
+];
+const M6_GPU: &[&[u8; 4]] = &[
+    b"Tg01", b"Tg07", b"Tg08", b"Tg09", b"Tg0a", b"Tg0b", b"Tg0c", b"Tg0d", b"Tg10", b"Tg17",
+    b"Tg1a", b"Tg1b", b"Tg1c", b"Tg1d", b"Tg1e", b"Tg1f", b"Tg1g", b"Tg1h",
+];
+
+pub fn collect(sensors: &mut Vec<SensorInfo>) -> (Vec<FanInfo>, Observation) {
     let connection = match Connection::open(c"AppleSMC") {
-        Ok(c) => c,
-        Err(e) => return (vec![], e),
+        Ok(connection) => connection,
+        Err(status) => return (Vec::new(), status),
     };
+    static M6: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| {
+        super::apple_inventory::sysctl_value("hw.model").as_deref() == Some(b"Mac18,1\0")
+    });
+    if *M6 {
+        for (keys, group, kind) in [
+            (M6_CPU, "CPU", SensorKind::Cpu),
+            (M6_GPU, "GPU", SensorKind::Gpu),
+        ] {
+            for &key in keys {
+                let Ok((ty, bytes)) = connection.read(*key) else {
+                    continue;
+                };
+                let Ok(raw) = <[u8; 4]>::try_from(bytes.as_slice()) else {
+                    continue;
+                };
+                let temperature = f32::from_le_bytes(raw);
+                if &ty != b"flt " || !(-40.0..=150.0).contains(&temperature) || temperature == 0.0 {
+                    continue;
+                }
+                let key = String::from_utf8_lossy(key);
+                sensors.push(SensorInfo {
+                    device_id: Some(format!("smc:temp:{key}")),
+                    label: format!("{group} {key}"),
+                    temperature: f64::from(temperature),
+                    critical: None,
+                    kind,
+                    source: "AppleSMC temperature channel (Mac18,1)".into(),
+                });
+            }
+        }
+    }
     let count = match connection.read(*b"FNum") {
         Ok((kind, bytes)) if &kind == b"ui8 " && bytes.len() == 1 && bytes[0] <= 10 => bytes[0],
         Ok(_) => {
@@ -144,7 +193,14 @@ pub fn fans() -> (Vec<FanInfo>, Observation) {
             .ok()
             .and_then(|(kind, bytes)| rpm(kind, &bytes));
         if let Some(speed) = value {
+            let max_rpm = connection
+                .read([b'F', b'0' + i, b'M', b'x'])
+                .ok()
+                .and_then(|(kind, bytes)| rpm(kind, &bytes))
+                .filter(|max| *max > 0);
             rows.push(FanInfo {
+                max_rpm,
+                speed_percent: fan_percent(speed, max_rpm),
                 device_id: Some(format!("smc:fan:{i}")),
                 label: format!("Fan {}", i + 1),
                 rpm: speed,
@@ -168,6 +224,15 @@ pub fn fans() -> (Vec<FanInfo>, Observation) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn percent_of_reported_maximum() {
+        assert_eq!(fan_percent(0, Some(8250)), Some(0.0));
+        assert_eq!(fan_percent(4125, Some(8250)), Some(50.0));
+        assert_eq!(fan_percent(8250, Some(8250)), Some(100.0));
+        assert_eq!(fan_percent(8300, Some(8250)), None);
+        assert_eq!(fan_percent(0, Some(0)), None);
+        assert_eq!(fan_percent(3000, None), None);
+    }
     #[test]
     fn fan_units_and_invalid_samples() {
         assert_eq!(rpm(*b"flt ", &2974.0f32.to_le_bytes()), Some(2974));

@@ -349,6 +349,8 @@ pub fn thermals(
                 }
             } else if let Some(rpm) = number(&attribute).filter(|v| *v <= 100_000) {
                 fans.push(FanInfo {
+                    max_rpm: None,
+                    speed_percent: None,
                     device_id: id,
                     label,
                     rpm,

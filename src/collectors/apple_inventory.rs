@@ -82,6 +82,7 @@ unsafe extern "C" {
 #[link(name = "objc")]
 unsafe extern "C" {
     fn objc_msgSend();
+    fn objc_getClass(name: *const i8) -> CfRef;
     fn sel_registerName(name: *const i8) -> *const c_void;
     fn objc_autoreleasePoolPush() -> *mut c_void;
     fn objc_autoreleasePoolPop(pool: *mut c_void);
@@ -191,7 +192,7 @@ fn gpu_utilization(id: u64) -> Option<f32> {
     (0.0..=100.0).contains(&percent).then_some(percent as f32)
 }
 
-fn sysctl_value(key: &str) -> Option<Vec<u8>> {
+pub(super) fn sysctl_value(key: &str) -> Option<Vec<u8>> {
     let key = std::ffi::CString::new(key).ok()?;
     let mut bytes = [0u8; 128];
     let mut size = bytes.len();
@@ -381,6 +382,29 @@ fn power_sources() -> Option<Vec<plist::Value>> {
         }
     }
     Some(rows)
+}
+
+#[link(name = "Foundation", kind = "framework")]
+unsafe extern "C" {}
+
+pub fn thermal_pressure() -> Option<String> {
+    let _pool = Pool(unsafe { objc_autoreleasePoolPush() });
+    let class = unsafe { objc_getClass(c"NSProcessInfo".as_ptr()) };
+    if class.is_null() {
+        return None;
+    }
+    let send_object: unsafe extern "C" fn(CfRef, *const c_void) -> CfRef =
+        unsafe { std::mem::transmute(objc_msgSend as unsafe extern "C" fn()) };
+    let send_integer: unsafe extern "C" fn(CfRef, *const c_void) -> isize =
+        unsafe { std::mem::transmute(objc_msgSend as unsafe extern "C" fn()) };
+    let info = unsafe { send_object(class, sel_registerName(c"processInfo".as_ptr())) };
+    if info.is_null() {
+        return None;
+    }
+    let level = unsafe { send_integer(info, sel_registerName(c"thermalState".as_ptr())) };
+    ["Nominal", "Fair", "Serious", "Critical"]
+        .get(usize::try_from(level).ok()?)
+        .map(|s| s.to_string())
 }
 
 pub fn battery() -> (Option<BatteryInfo>, Observation) {

@@ -45,6 +45,7 @@ pub enum Target {
     Connection(usize),
     Sensor(usize),
     Fan(usize),
+    ThermalPressure,
     Battery,
     Device(usize),
     Service(usize),
@@ -499,6 +500,15 @@ impl Presentation {
                         observation(&s.thermals.fan_status)
                     ),
                 ];
+                if let Some(pressure) = &s.thermals.thermal_pressure {
+                    add(
+                        "thermal-pressure".into(),
+                        "Thermal pressure".into(),
+                        pressure.clone(),
+                        "macOS ProcessInfo".into(),
+                        Target::ThermalPressure,
+                    );
+                }
                 for (i, t) in s.thermals.sensors.iter().enumerate() {
                     add(
                         t.device_id
@@ -516,7 +526,9 @@ impl Presentation {
                             .clone()
                             .unwrap_or_else(|| format!("unidentified-fan:{i}")),
                         f.label.clone(),
-                        format!("{} RPM", f.rpm),
+                        f.speed_percent
+                            .map(|v| format!("{v:.0}%"))
+                            .unwrap_or_else(|| format!("{} RPM", f.rpm)),
                         f.source.clone(),
                         Target::Fan(i),
                     );
@@ -658,6 +670,9 @@ impl Presentation {
                     }
                     Target::Connection(i) => json!(s.network_diag.active_connections[i]),
                     Target::Sensor(i) => json!(s.thermals.sensors[i]),
+                    Target::ThermalPressure => {
+                        json!({"thermal_pressure":s.thermals.thermal_pressure,"source":"NSProcessInfo.thermalState"})
+                    }
                     Target::Fan(i) => json!(s.thermals.fans[i]),
                     Target::Battery => json!(s.thermals.battery),
                     Target::Device(i) => json!(s.drivers.devices().nth(i)),
@@ -678,6 +693,7 @@ impl Presentation {
                     Target::Drive(_)=>"Health comes from the drive or operating-system provider. Inspect reported warnings and verify backups before further testing.",
                     Target::Diagnostics=>"These lightweight checks provide limited connectivity evidence. ICMP can be filtered even when internet access works. DNS duration is separate from network round-trip time.",
                     Target::NetworkTotal=>"The scope above explains which interface rates contribute to the total. Inspect individual interfaces for virtual or tunnel traffic; this is not a bandwidth test.",
+                    Target::ThermalPressure=>"Overall thermal pressure reported by macOS.",
                     Target::Sensor(_)|Target::Fan(_)=>"This reading belongs to a specific provider channel. Temperature and fan speed availability depend on the hardware and its driver.",
                     Target::Device(_)=>"Detection establishes that the operating system lists a device. Unknown health is not a fault; inspect the discovery details below.",
                     Target::Service(_)=>"Optional services can be absent or run only when needed. An unreadable service state is not a measured stopped service.",

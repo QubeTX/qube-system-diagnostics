@@ -4,6 +4,8 @@ All notable changes to SD-300 will be documented in this file.
 
 ## 4.2.0 (unreleased)
 
+- Read thermal pressure and 48 validated CPU/GPU zone temperatures on Mac18,1. Report actual fan speed as a percentage of its own firmware maximum when available, with RPM retained in the inspection and snapshot.
+
 - Fall back to current-user socket inventory when macOS suppresses the Internet socket table from netstat.
 
 - Read macOS performance-level names and core counts, AppleSMC actual fan speed, and per-Metal-device utilization. Keep model-specific PMU die temperatures individually labeled.

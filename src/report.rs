@@ -371,10 +371,14 @@ pub fn capabilities_for(snapshot: &SystemSnapshot) -> Vec<CapabilityRecord> {
         ),
         capability(
             "cpu.hybrid_topology",
-            Observation::unsupported(
-                "platform CPU topology",
-                "Performance-core versus efficiency-core classification is not implemented; core and thread totals remain authoritative",
-            ),
+            if !snapshot.system.cpu_groups.is_empty() {
+                Observation::available("macOS hw.perflevel")
+            } else {
+                Observation::unsupported(
+                    "platform CPU topology",
+                    "The provider does not report processor groups",
+                )
+            },
         ),
         capability(
             "memory.aggregate",
@@ -456,10 +460,7 @@ pub fn capabilities_for(snapshot: &SystemSnapshot) -> Vec<CapabilityRecord> {
                 "No network interfaces were returned",
             ),
         ),
-        capability(
-            "network.adapters",
-            snapshot.network.adapter_status.clone(),
-        ),
+        capability("network.adapters", snapshot.network.adapter_status.clone()),
         capability(
             "network.connectivity",
             available_or(

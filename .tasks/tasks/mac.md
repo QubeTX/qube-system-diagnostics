@@ -23,6 +23,9 @@ The documented physical checklist passes on at least one real Mac.
 Active. The operator owns an Apple M6 Mac with 32 GiB. Target 4.2.0 with a Mac-only GUI redesign. Preserve Windows and Linux GUI behavior.
 
 ## Activity
+
+- 2026-12-10 — Compared the Mac18,1 CPU and GPU zones during separate loads. Read 88 temperature channels and confirmed fan percentage against the measured RPM and its 8250 RPM maximum. Compact pointer input still fails with the expected table under the pointer.
+- 2026-12-10 — First native GUI resource smoke (30 s) closed cleanly with all four required foreground workers, CPU 4.976% and peak summed RSS 162.719 MiB. First interaction run completed six cohorts; failed to select CPU at compact width. Retain failures; instrument the native input target and run-loop timings. (agent: codex)
 - 2026-12-10 — local candidate reads grouped cores, per-device GPU utilization and actual fan RPM. Fixed the false empty endpoint inventory using macOS lsof. Locked root and engine tests, root Clippy, and all version checks pass. GUI and qualification pending. (agent: codex)
 - 2026-12-10 — baseline 8559a05, ARM64 sd300 4.1.0. Native perflevel groups are 2 Super, 4 Performance, 6 Efficiency. Baseline lacks a fan provider and GPU utilization. (agent: codex)
 - 2026-07-22 12:35 — created by Fable from the standing handoff limitation (agent: fable)

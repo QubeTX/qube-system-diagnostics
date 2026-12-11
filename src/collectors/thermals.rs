@@ -13,6 +13,8 @@ pub struct ThermalData {
     pub fans: Vec<FanInfo>,
     pub battery: Option<BatteryInfo>,
     pub power_source: PowerSource,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thermal_pressure: Option<String>,
     pub temperature_status: Observation,
     pub cpu_temperature_status: Observation,
     pub gpu_temperature_status: Observation,
@@ -37,6 +39,10 @@ pub struct FanInfo {
     pub device_id: Option<String>,
     pub label: String,
     pub rpm: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_rpm: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub speed_percent: Option<f64>,
     pub source: String,
 }
 
@@ -137,7 +143,7 @@ pub fn collect(
         super::linux_inventory::thermals(std::path::Path::new("/sys/class/hwmon"));
 
     #[cfg(target_os = "macos")]
-    let (fans, fan_status) = super::apple_smc::fans();
+    let (fans, fan_status) = super::apple_smc::collect(&mut sensors);
     #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
     let (fans, fan_status) = (
         Vec::new(),
@@ -200,6 +206,10 @@ pub fn collect(
         fans,
         battery,
         power_source,
+        #[cfg(target_os = "macos")]
+        thermal_pressure: super::apple_inventory::thermal_pressure(),
+        #[cfg(not(target_os = "macos"))]
+        thermal_pressure: None,
         temperature_status,
         cpu_temperature_status,
         gpu_temperature_status,
@@ -691,6 +701,8 @@ fn collect_hardware_monitor_bridge_uncached() -> Option<WindowsThermalReadings> 
                     });
                 }
                 "fan" if (0.0..=100_000.0).contains(&value) => fans.push(FanInfo {
+                    max_rpm: None,
+                    speed_percent: None,
                     device_id: row.identifier.clone(),
                     label: name,
                     rpm: value.round() as u64,
@@ -830,6 +842,8 @@ fn collect_awcc_thermals_uncached() -> Option<WindowsThermalReadings> {
         };
         if raw <= 100_000 {
             fans.push(FanInfo {
+                max_rpm: None,
+                speed_percent: None,
                 device_id: Some(format!("{}:fan:{id:02x}", instance.path)),
                 label: format!("Dell fan 0x{id:02X}"),
                 rpm: u64::from(raw),
