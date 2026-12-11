@@ -1,4 +1,4 @@
-name: Trace Linux GUI resident memory
+name: Compare current x86-64 pixel drawing
 on:
   push:
     branches: [codex/sd300-420-linux-navigation-profile]
@@ -6,73 +6,52 @@ permissions:
   contents: read
   actions: read
 jobs:
-  terminal:
-    name: Sustained GUI (${{ matrix.target }})
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 25
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - {os: ubuntu-22.04, target: linux-gnu-x86_64}
+  profile:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 16
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: 597d8c4547b307c53ad769466c37f29128ff361e
           persist-credentials: false
-      - uses: actions/setup-python@v6
-        with:
-          python-version: '3.12'
-      - name: Verify the production GUI and both companions
+      - name: Fetch the production binary and its qualification hashes
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          set -euo pipefail
-          gh run download 48863147328 -n sd300-native-gui-${{ matrix.target }} -D target/download
-          gh run download 48863147328 -n sd300-gui-resource-smoke-${{ matrix.target }} -D target/reports
-          python - <<'PY'
-          import hashlib,json,pathlib
-          base=next(pathlib.Path("target/download").glob("**/zig-out/bin/sd300-gui")).parent
-          meta=json.loads(next(pathlib.Path("target/reports").rglob("foreground.json")).read_text())
-          out=pathlib.Path('target/measured')
-          out.mkdir(parents=True)
-          for name,key in [('sd300-gui','sha256'),('libsd300_engine.so','engine_sha256'),('sd300','collector_sha256')]:
-              data=(base/name).read_bytes()
-              assert hashlib.sha256(data).hexdigest()==meta[key]
-              (out/name).write_bytes(data)
-              (out/name).chmod(0o755)
+          for pair in original:48863147328 candidate:48866552625; do
+            label=${pair%:*}
+            run=${pair#*:}
+            gh run download "$run" -n sd300-native-gui-linux-gnu-x86_64 -D "target/$label/download"
+            gh run download "$run" -n sd300-gui-resource-smoke-linux-gnu-x86_64 -D "target/$label/reports"
+          done
+          python3 - <<'PY'
+          import hashlib,json,os,pathlib
+          for label in ('original','candidate'):
+              base=pathlib.Path('target')/label
+              gui=next((base/'download').glob("**/zig-out/bin/sd300-gui"))
+              meta=json.loads(next((base/'reports').rglob("foreground.json")).read_text())
+              for name,key in [("sd300-gui","sha256"),("libsd300_engine.so","engine_sha256"),("sd300","collector_sha256")]:
+                  path=gui.with_name(name)
+                  assert hashlib.sha256(path.read_bytes()).hexdigest()==meta[key],name
+                  path.chmod(0o755)
+              with open(os.environ["GITHUB_ENV"], "a") as stream:
+                  print(label.upper()+"_GUI="+str(gui.resolve()),file=stream)
           PY
-          python -m pip install 'psutil==7.2.2'
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends libgtk-4-1 xvfb xauth xdotool dbus-x11
-      - name: Read the display library breakdown after the full measurement window
+      - name: Install profiling and window tools
         run: |
-          set -euo pipefail
-          python - <<'PY'
-          from pathlib import Path
-          p=Path('scripts/measure-gui-unix.py')
-          s=p.read_text()
-          old='            actual = visible_windows(process.pid, window_bounds)\n            report["visible_window_count_at_end"]'
-          assert s.count(old)==1
-          s=s.replace(old,'''            from collections import Counter
-                      import re
-                      mappings = Counter()
-                      name = "[anonymous]"
-                      for line in Path(f"/proc/{process.pid}/smaps").read_text().splitlines():
-                          if re.match(r"^[0-9a-f]+-[0-9a-f]+ ", line):
-                              mapped = line.split(maxsplit=5)
-                              name = Path(mapped[5]).name if len(mapped)==6 else "[anonymous]"
-                          elif line.startswith("Rss:"):
-                              mappings[name] += int(line.split()[1])
-                      report["linux_library_kib_after_window"] = mappings.most_common(28)
-                      report["graphics_diagnostics"] = [line[:240] for line in stderr_tail[0].decode("utf-8","replace").splitlines() if "GDK" in line or "GL" in line or "gl-disable" in line]
-          '''.replace('\n                      ','\n            ').rstrip()+'\n'+old)
-          p.write_text(s)
-          PY
-          GDK_BACKEND=x11 xvfb-run -a dbus-run-session -- python scripts/measure-gui-unix.py target/measured/sd300-gui --seconds 900 --section Thermals --revision 597d8c4547b307c53ad769466c37f29128ff361e --output target/measured/foreground.json --enforce-gates
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libgtk-4-1 xvfb xauth xdotool dbus-x11 linux-tools-generic
+      - name: Sample the GUI while navigating the live inventory
+        run: |
+          perf_bin=$(find /usr/lib/linux-tools* -name perf -executable | sort -V | tail -1)
+          if ! test -x "$perf_bin"; then dpkg -l 'linux-tools*'; echo 'The perf executable was absent' >&2; exit 1; fi
+          "$perf_bin" --version
+          for trial in original1 candidate1 candidate2 original2; do
+            case "$trial" in original*) binary="$ORIGINAL_GUI";; *) binary="$CANDIDATE_GUI";; esac
+            GDK_BACKEND=x11 xvfb-run -a dbus-run-session -- python3 scripts/profile-linux-navigation.py "$binary" "$perf_bin"
+            mv navigation-profile.txt "$trial-profile.txt"
+          done
       - uses: actions/upload-artifact@v6
-        if: always()
         with:
-          name: native-library-resource-${{ matrix.target }}
+          name: rounding-drawing-comparison
+          path: "*-profile.txt"
           if-no-files-found: error
-          path: target/measured/foreground.json

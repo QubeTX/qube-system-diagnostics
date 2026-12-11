@@ -51,6 +51,10 @@ with tempfile.TemporaryDirectory() as work:
         data = str(home / "perf.data")
         sampler = subprocess.Popen(["sudo","-n",perf,"record","-q","--no-inherit","--call-graph","dwarf,8192","-e","cpu-clock:u","-F","499","-p",str(app.pid),"-o",data,"--","sleep","16"])
         time.sleep(.35)
+        def cpu_ticks():
+            fields = Path(f"/proc/{app.pid}/stat").read_text().rsplit(")",1)[1].split()
+            return int(fields[11])+int(fields[12])
+        start_ticks=cpu_ticks()
         completed = 0
         while sampler.poll() is None:
             k = order[completed % len(order)]
@@ -61,6 +65,7 @@ with tempfile.TemporaryDirectory() as work:
                     raise RuntimeError(f"Section {k} was not presented")
                 time.sleep(.015)
             completed += 1
+        cpu_ms=(cpu_ticks()-start_ticks)*1000/os.sysconf("SC_CLK_TCK")
         if sampler.returncode != 0 or completed < 12:
             raise RuntimeError(f"Only {completed} transitions; perf exit {sampler.returncode}")
         print("Observed transitions",completed,flush=True)
@@ -81,7 +86,7 @@ with tempfile.TemporaryDirectory() as work:
         lines.extend(str(v) + " " + " <- ".join(k) for k,v in chains.most_common(45))
         report = "\n".join(lines) + "\n" + report
         print(report[:6500])
-        Path("navigation-profile.txt").write_text(f"Observed {completed} transitions\n"+report)
+        Path("navigation-profile.txt").write_text(f"Observed {completed} transitions, CPU ms per transition {cpu_ms/completed:.3f}\n"+report)
     finally:
         try:
             with socket.socket(socket.AF_UNIX) as sock:
