@@ -14,6 +14,8 @@ The documented physical checklist passes on at least one real Mac.
 
 ## Verification
 
+- 2026-12-11 — The native health collector matched the complete diskutil physical inventory, model and health state on this M6. The named-disk route returned the same device and the partition route was rejected. The abb685e collector returned no SSD temperature. The candidate returned a live temperature without elevation. ARM64 build, engine self-test, path scan and Intel C compilation passed.
+
 - 2026-12-11 — Compact User Processes took 15.140 ms in the unlocked M6 repeat. Technician navigation from Processes to CPU took 17.923 ms compact and 17.903 ms wide. All exports and shutdown passed.
 
 - 2026-12-11 — On 61fd208 the terminal ran for 900.054 seconds, with all four persistent workers, at 1.911% CPU, 61.47 MiB summed RSS and 23.14 MiB physical footprint. Terminal restoration and shutdown passed. In PR CI 48841146584, committing the first hosted Thermals-to-Drivers frame took 173.891 ms. Combining the backing layers of each table row was rejected after physical navigation exceeded the frame limit.
@@ -48,9 +50,11 @@ The documented physical checklist passes on at least one real Mac.
 
 ## Status
 
-M6 compact Processes and terminal CPU passed. Resolve the foreground RSS and hosted Mac navigation failures before deployment.
+On abb685e, all Windows and Linux interface checks passed. The M6 returned a sourced internal SSD temperature through the read-only NVMe interface. Repeat physical resource qualification with the updated health collector. The hosted Mac timing gates remain open.
 
 ## Activity
+
+- 2026-12-11 — On the unlocked M6, both compact Processes visits were within 14.094 ms in User mode and 6.957 ms in Technician mode. The return to CPU in compact Technician mode took 17.490 ms, both exports passed, and the app shut down cleanly. PR #18, abb685e, CI 48855785565.
 
 - 2026-12-11 — 21093b2 retained the Mac interaction and foreground resource failures. Both hosted Apple Silicon and Intel completed native interaction and export checks with navigation overruns in run 48847775216.
 

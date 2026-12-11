@@ -13,8 +13,8 @@
 
 ## Active
 - [ ] **Restore original CPU and memory budgets after v4** - M6 TUI 1.911% CPU and 61.47 MiB RSS; Thermals GUI 1.222% CPU and 158.23 MiB peak RSS against 150 MiB. Complete native qualification (owner codex) #r17
-- [ ] **Qualify Apple Silicon and ship the native macOS interface** - physical M6 baseline, Mac-only SwiftUI/AppKit interface, sensors, universal package and six-target gates (owner codex) #mac
-- [ ] **Restore original frame and input targets after v4** - compact M6 Processes passed; qualify glyph drawing and resolve hosted Mac and x86 Linux navigation overruns (owner codex) #r16
+- [ ] **Qualify Apple Silicon and ship the native macOS interface** - native AppKit interface and M6 storage-temperature validation complete; qualify Mac resources, navigation, universal package and six-target gates (owner codex) #mac
+- [ ] **Restore original frame and input targets after v4** - Windows and all three Linux builds passed interaction checks on abb685e; resolve AppKit navigation after a populated Processes table and the first Drivers visit (owner codex) #r16
 - [ ] **Replace SD-300 app/tray identity and fix Windows icon delivery** - PUBLIC in v3.1.3 with selected artwork, embedded Win32 identity, cross-platform packages, and update/uninstall proof; only the operator-visible Windows taskbar/Alt+Tab/tray appearance check remains (ms #v3n) (owner codex) #n7k
   - [x] Reconstruct the current artwork and Windows icon-delivery failure
     > Confirmed the managed updater installed icon.png; the executable resource and IMAGE_ICON runtime paths are the failures.

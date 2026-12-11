@@ -4,6 +4,8 @@ All notable changes to SD-300 will be documented in this file.
 
 ## 4.2.0 (unreleased)
 
+- On macOS, read the NVMe SMART health log from whole physical drives using the read-only IOKit interface. The collector reports the composite temperature and its source in the terminal, native app and diagnostic export. Unknown storage stacks, unsupported devices and denied reads use the existing diskutil inventory and health provider.
+
 - Initialize the glyph path builder by resetting its cursor and length. The previous optimized x86-64 binary cleared 39,456 bytes for an uncached outline. The renderer reads only the elements appended for the current glyph.
 
 - Paint registered-font text from its per-character measurements on Windows and Linux. Preserve the exact rounded positions of wrapped and clipped text, and keep contextual font providers on their own measurement path. Mac interaction reports now distinguish main-thread CPU from elapsed time inside Core Animation commits.

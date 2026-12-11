@@ -381,7 +381,7 @@ eliminate Windows SmartScreen warnings.
 
 - **Windows**: authoritative Setup API/Config Manager driver health, memory-module inventory, multi-GPU inventory and NVIDIA telemetry, display topology/brightness, physical-disk health and explicit reliability availability, battery/power state, hardware identity, native network link state/speed, hardware-monitor WMI bridges, and guarded read-only Dell AWCC thermal enumeration
 - **Linux**: sysfs-based driver scanning, PCI device enumeration, ALSA audio detection
-- **macOS** reads processor groups, displays, sound devices, network ports and input devices through native system services. Thermals groups the available sensors and reports thermal pressure. Fans show a percentage of their reported maximum speed when available. Open a reading to inspect its source and measured value.
+- **macOS** reads processor groups, displays, sound devices, network ports and input devices through native system services. Thermals groups the available sensors, including the storage temperature on Macs with a readable NVMe health log, and reports thermal pressure. Fans show a percentage of their reported maximum speed when available. Open a reading to inspect its source and measured value.
 
 `sd300 snapshot --json` provides a noninteractive, privacy-redacted diagnostic
 record; `sd300 capabilities --json` distinguishes available, unavailable,
