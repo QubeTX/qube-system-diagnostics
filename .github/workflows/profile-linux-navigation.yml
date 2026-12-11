@@ -1,4 +1,4 @@
-name: Trace Linux display library startup
+name: Compare legacy GLX initialization with the Cairo renderer
 on:
   push:
     branches: [codex/sd300-420-linux-navigation-profile]
@@ -7,7 +7,7 @@ permissions:
   actions: read
 jobs:
   terminal:
-    name: Locate graphics initialization (${{ matrix.target }})
+    name: Compare Cairo display memory (${{ matrix.target }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     strategy:
@@ -45,13 +45,6 @@ jobs:
           python -m pip install 'psutil==7.2.2'
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends libgtk-4-1 xvfb xauth xdotool dbus-x11 gdb
-      - name: Capture the library-load caller in an isolated GUI
-        run: |
-          set -euo pipefail
-          mkdir -p "$RUNNER_TEMP/gui-runtime" "$RUNNER_TEMP/sd300-debug-home"
-          chmod 700 "$RUNNER_TEMP/gui-runtime"
-          GDK_BACKEND=x11 xvfb-run -a dbus-run-session -- env HOME="$RUNNER_TEMP/sd300-debug-home" XDG_RUNTIME_DIR="$RUNNER_TEMP/gui-runtime" timeout 80 gdb -q -batch -ex 'set pagination off' -ex 'catch load libLLVM' -ex run -ex 'bt 40' --args target/measured/sd300-gui >target/measured/llvm-load.txt 2>&1 || true
-          tail -55 target/measured/llvm-load.txt
       - name: Compare startup with library options inherited at exec time
         run: |
           set -euo pipefail
@@ -76,12 +69,13 @@ jobs:
           '''.replace('\n                      ','\n            ').rstrip()+'\n'+old)
           p.write_text(s)
           PY
-          GDK_BACKEND=x11 GSK_RENDERER=cairo GDK_DEBUG=gl-disable,vulkan-disable xvfb-run -a dbus-run-session -- python scripts/measure-gui-unix.py target/measured/sd300-gui --seconds 30 --section Thermals --revision 597d8c4547b307c53ad769466c37f29128ff361e --output target/measured/foreground.json
+          for trial in default-a indirect-a indirect-b default-b; do
+            if [[ "$trial" == indirect-* ]]; then export LIBGL_ALWAYS_INDIRECT=1; else unset LIBGL_ALWAYS_INDIRECT; fi
+            GDK_BACKEND=x11 xvfb-run -a dbus-run-session -- python scripts/measure-gui-unix.py target/measured/sd300-gui --seconds 45 --section Thermals --revision 597d8c4547b307c53ad769466c37f29128ff361e --output "target/measured/$trial.json"
+          done
       - uses: actions/upload-artifact@v6
         if: always()
         with:
-          name: native-library-startup-${{ matrix.target }}
+          name: legacy-glx-cairo-cost-${{ matrix.target }}
           if-no-files-found: error
-          path: |
-            target/measured/foreground.json
-            target/measured/llvm-load.txt
+          path: target/measured/*.json
