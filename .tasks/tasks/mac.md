@@ -13,12 +13,16 @@ Converts hosted-only macOS evidence into physical acceptance.
 The documented physical checklist passes on at least one real Mac.
 
 ## Verification
+- [x] Read-only installed 4.1.0 baseline on macOS 27.2.1 with 12 logical CPUs and 40 temperature channels.
+- [ ] M6 collector accuracy, full GUI and TUI parity, resource and latency targets, and exact-candidate CI.
 - [ ] Physical install/update/uninstall lifecycle passes
 - [ ] GUI interaction and status-item behavior pass
 - [ ] Notarization/Gatekeeper first-run experience is clean
 
 ## Status
-Backlog. Blocked on hardware access; not blocked on #qv3 once released bytes exist.
+Active. The operator owns an Apple M6 Mac with 32 GiB. Target 4.2.0 with a Mac-only GUI redesign. Preserve Windows and Linux GUI behavior.
 
 ## Activity
+- 2026-12-10 — local candidate reads grouped cores, per-device GPU utilization and actual fan RPM. Fixed the false empty endpoint inventory using macOS lsof. Locked root and engine tests, root Clippy, and all version checks pass. GUI and qualification pending. (agent: codex)
+- 2026-12-10 — baseline 8559a05, ARM64 sd300 4.1.0. Native perflevel groups are 2 Super, 4 Performance, 6 Efficiency. Baseline lacks a fan provider and GPU utilization. (agent: codex)
 - 2026-07-22 12:35 — created by Fable from the standing handoff limitation (agent: fable)

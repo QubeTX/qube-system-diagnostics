@@ -62,7 +62,7 @@ for (const name of ["sd300_engine.dll", "libsd300_engine.dylib", "libsd300_engin
 writeFileSync(resolve(appStage, "build.zig.zon"), `.{
     .name = .gui,
     .fingerprint = 0xd4ff50f85a707070,
-    .version = "4.1.0",
+    .version = "4.2.0",
     .minimum_zig_version = "0.16.0",
     .dependencies = .{
         .native_sdk = .{ .path = "../sdk" },

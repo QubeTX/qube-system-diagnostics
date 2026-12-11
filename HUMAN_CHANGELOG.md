@@ -4,6 +4,12 @@ A plain-English companion to [CHANGELOG.md](./CHANGELOG.md). It explains what ch
 
 The newest section describes the monitoring update and the evidence behind it.
 
+## A native Mac monitor
+
+- The Mac network view can now find open connections when macOS withholds its usual list.
+
+- The Mac monitor shows how its processor cores are grouped, fan speed, and graphics activity when the hardware reports them. Temperature readings keep their sensor names so you can see what was measured.
+
 ## A clearer system overview
 
 - Release the clearer overview and verify the public downloads, installation and update paths. Confirm the updated Windows app shows live cards, opens detail pages, and keeps existing preferences. Remaining performance and enlarged-display checks stay on the follow-up list.

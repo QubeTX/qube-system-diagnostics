@@ -11,7 +11,7 @@ type CfRef = *const c_void;
 struct Owned(CfRef);
 impl Owned {
     fn new(value: CfRef) -> Option<Self> {
-        (!value.is_null()).then_some(Self(value))
+        (!value.is_null()).then(|| Self(value))
     }
 }
 impl Drop for Owned {
@@ -33,6 +33,14 @@ unsafe extern "C" {
 }
 #[link(name = "IOKit", kind = "framework")]
 unsafe extern "C" {
+    fn IORegistryEntryIDMatching(id: u64) -> CfRef;
+    fn IOServiceGetMatchingService(port: u32, matching: CfRef) -> u32;
+    fn IORegistryEntryCreateCFProperty(
+        entry: u32,
+        key: CfRef,
+        allocator: CfRef,
+        options: u32,
+    ) -> CfRef;
     fn IOServiceMatching(name: *const i8) -> CfRef;
     fn IOServiceGetMatchingServices(port: u32, matching: CfRef, iterator: *mut u32) -> i32;
     fn IOIteratorNext(iterator: u32) -> u32;
@@ -51,6 +59,7 @@ unsafe extern "C" {
 }
 #[link(name = "CoreFoundation", kind = "framework")]
 unsafe extern "C" {
+    fn CFStringCreateWithCString(allocator: CfRef, value: *const i8, encoding: u32) -> CfRef;
     fn CFRelease(value: CfRef);
     fn CFStringGetCString(value: CfRef, buffer: *mut i8, size: isize, encoding: u32) -> u8;
     fn CFArrayGetCount(array: CfRef) -> isize;
@@ -128,12 +137,27 @@ pub fn gpus() -> (Vec<super::gpu::GpuAdapter>, Observation) {
         } else {
             "Metal graphics device".into()
         };
+        let utilization = gpu_utilization(registry);
+        let mut fields = std::collections::BTreeMap::new();
+        if utilization.is_some() {
+            fields.insert(
+                "utilization_percent".into(),
+                Observation::available(
+                    "IOKit PerformanceStatistics / Device Utilization % (model-specific)",
+                ),
+            );
+        }
         rows.push(super::gpu::GpuAdapter {
-            device_id: format!("iokit:{registry:016x}"), name, unified_memory: Some(unified),
+            utilization_percent: utilization,
+            fields,
+            device_id: format!("iokit:{registry:016x}"),
+            name,
+            unified_memory: Some(unified),
             recommended_working_set_mb: (recommended > 0).then_some(recommended / 1_048_576),
             // Neither recommendedMaxWorkingSetSize nor currentAllocatedSize
             // is total VRAM/system-wide usage. Preserve absent metrics.
-            source: "Metal registry ID and memory architecture; public Metal inventory has no system-wide utilization/temperature".into(), ..Default::default()
+            source: "Metal registry ID and memory architecture".into(),
+            ..Default::default()
         });
     }
     let status = if rows.is_empty() {
@@ -142,6 +166,62 @@ pub fn gpus() -> (Vec<super::gpu::GpuAdapter>, Observation) {
         Observation::available("MTLCopyAllDevices")
     };
     (rows, status)
+}
+
+fn gpu_utilization(id: u64) -> Option<f32> {
+    // Metal registryID identifies the exact accelerator, including on multi-GPU Macs.
+    let matching = unsafe { IORegistryEntryIDMatching(id) };
+    if matching.is_null() {
+        return None;
+    }
+    let service = IoObject(unsafe { IOServiceGetMatchingService(0, matching) });
+    if service.0 == 0 {
+        return None;
+    }
+    let key = Owned::new(unsafe {
+        CFStringCreateWithCString(ptr::null(), c"PerformanceStatistics".as_ptr(), 0x08000100)
+    })?;
+    let stats =
+        Owned::new(unsafe { IORegistryEntryCreateCFProperty(service.0, key.0, ptr::null(), 0) })?;
+    let value = property_list(stats.0)?;
+    let percent = value.as_dictionary()?.get("Device Utilization %")?;
+    let percent = percent
+        .as_real()
+        .or_else(|| percent.as_unsigned_integer().map(|v| v as f64))?;
+    (0.0..=100.0).contains(&percent).then_some(percent as f32)
+}
+
+fn sysctl_value(key: &str) -> Option<Vec<u8>> {
+    let key = std::ffi::CString::new(key).ok()?;
+    let mut bytes = [0u8; 128];
+    let mut size = bytes.len();
+    let status = unsafe {
+        libc::sysctlbyname(
+            key.as_ptr(),
+            bytes.as_mut_ptr().cast(),
+            &mut size,
+            ptr::null_mut(),
+            0,
+        )
+    };
+    (status == 0 && size <= bytes.len()).then(|| bytes[..size].to_vec())
+}
+fn cpu_groups() -> Vec<super::system_info::CpuGroup> {
+    let number = |key: &str| Some(u32::from_ne_bytes(sysctl_value(key)?.try_into().ok()?));
+    (0..number("hw.nperflevels").unwrap_or(0).min(32))
+        .filter_map(|i| {
+            let prefix = format!("hw.perflevel{i}");
+            let name = sysctl_value(&format!("{prefix}.name"))?;
+            let name = std::ffi::CStr::from_bytes_until_nul(&name)
+                .ok()?
+                .to_str()
+                .ok()?
+                .to_string();
+            let logical_cpus = number(&format!("{prefix}.logicalcpu"))?;
+            (!name.is_empty() && logical_cpus != 0)
+                .then_some(super::system_info::CpuGroup { name, logical_cpus })
+        })
+        .collect()
 }
 
 pub fn displays() -> DisplayData {
@@ -325,6 +405,7 @@ pub fn battery() -> (Option<BatteryInfo>, Observation) {
 }
 
 pub fn hardware(data: &mut SystemInfoData) {
+    data.cpu_groups = cpu_groups();
     match super::macos::command_plist(
         "/usr/sbin/ioreg",
         &["-a", "-r", "-c", "IOPlatformExpertDevice"],

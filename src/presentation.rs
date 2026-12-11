@@ -170,6 +170,15 @@ impl Presentation {
                     ),
                     s.cpu.cpu_model.clone(),
                 ];
+                for group in &s.system.cpu_groups {
+                    add(
+                        format!("cpu-group:{}", group.name),
+                        format!("{} cores", group.name),
+                        format!("{} logical processors", group.logical_cpus),
+                        "macOS hw.perflevel".into(),
+                        Target::System,
+                    );
+                }
                 for (i, usage) in s.cpu.per_core_usage.iter().enumerate() {
                     add(
                         format!("cpu:{i}"),

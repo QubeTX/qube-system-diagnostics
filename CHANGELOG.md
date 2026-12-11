@@ -2,6 +2,12 @@
 
 All notable changes to SD-300 will be documented in this file.
 
+## 4.2.0 (unreleased)
+
+- Fall back to current-user socket inventory when macOS suppresses the Internet socket table from netstat.
+
+- Read macOS performance-level names and core counts, AppleSMC actual fan speed, and per-Metal-device utilization. Keep model-specific PMU die temperatures individually labeled.
+
 ## [4.1.0] - 2026-09-29
 
 - Publish 4.1.0 from 1d66a46 after exact-source CI, all native installer producers and public-byte lifecycle checks pass. Verify the live crate, 59 assets, checksums/attestations and stable routes; update the local managed CLI/GUI with settings preserved and verify the installed overview. Original performance/display limitations remain under ADR 0025.

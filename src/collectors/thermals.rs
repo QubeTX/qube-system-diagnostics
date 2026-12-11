@@ -92,7 +92,7 @@ pub fn collect(
 
         sensors.push(SensorInfo {
             device_id: None, // sysinfo does not expose a stable sensor identifier
-            kind: classify_sensor(&label, ""),
+            kind: platform_component_kind(&label),
             label,
             temperature: temp,
             critical,
@@ -136,7 +136,9 @@ pub fn collect(
     let (mut sensors, fans, mut temperature_status, fan_status) =
         super::linux_inventory::thermals(std::path::Path::new("/sys/class/hwmon"));
 
-    #[cfg(not(any(windows, target_os = "linux")))]
+    #[cfg(target_os = "macos")]
+    let (fans, fan_status) = super::apple_smc::fans();
+    #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
     let (fans, fan_status) = (
         Vec::new(),
         Observation::unsupported(
@@ -206,6 +208,16 @@ pub fn collect(
     };
 
     (data, warnings)
+}
+
+#[cfg(not(target_os = "linux"))]
+fn platform_component_kind(label: &str) -> SensorKind {
+    // Apple PMU die channels have no published CPU/GPU component mapping.
+    #[cfg(target_os = "macos")]
+    if label.to_ascii_lowercase().starts_with("pmu") {
+        return SensorKind::Other;
+    }
+    classify_sensor(label, "")
 }
 
 #[cfg(any(not(target_os = "linux"), test))]
@@ -480,7 +492,7 @@ fn collect_wmi_thermals_uncached() -> (
                                 });
                                 sensors.push(SensorInfo {
                                     device_id,
-                                    kind: classify_sensor(&label, ""),
+                                    kind: platform_component_kind(&label),
                                     label,
                                     temperature: celsius,
                                     critical,

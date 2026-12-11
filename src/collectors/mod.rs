@@ -1,5 +1,7 @@
 #[cfg(target_os = "macos")]
 pub mod apple_inventory;
+#[cfg(target_os = "macos")]
+mod apple_smc;
 pub mod command;
 pub mod cpu;
 pub mod disk;

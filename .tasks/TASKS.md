@@ -7,13 +7,13 @@
 - [ ] **Run the extensive post-release testing and performance sweep** - TASK FOR CODEX; everything waived from the v3.0.0 release under the operator's functional-bar directive: exhaustive GUI automation across all sections/modes/keyboard/scaling/exports/unavailable states, published-v2 PTY replay on hosted targets, physical interaction regression sweep (scroll granularity, tray and minimize lifecycle), formal foreground/hidden budget re-proof, and varied-load performance regression checks; feeds patch releases (needs #qv3) (ms #v3n) #ext
 - [ ] **Run the post-release hardening sweep** - TASK FOR CODEX; deferred robustness items from the release reviews: uninstall-fix trio, engine staleness/threading/panic containment, GUI and installer polish, documented quirks (needs #qv3) (ms #v3n) #hrd
 - [ ] **Resolve Makira embedding-license evidence** - obtain vendor documentation for the purchased face or replace with an open font in a patch release; operator-led #mkl
-- [ ] **Run physical macOS acceptance on real hardware** - installed PKG lifecycle, GUI/status-item behavior, and notarization experience when Mac access returns #mac
 - [ ] **Improve GUI screen-reader accessibility beyond the named canvas** - track Native SDK accessibility-tree support; TUI remains the documented fallback #acc
 - [ ] **Harden the release chain against branch-head drift** - make the `workflow_run`-triggered producers and the qualify gate check out the triggering Release's commit (`github.event.workflow_run.head_sha`) rather than the branch head, and add a `concurrency` group to `Release` so a second push queues instead of racing. Root cause of the v3.1.1 release scare (see the post-mortem addendum): a mid-release `main` push desynchronized the chain from the release commit. Do this as its own reviewed change with a full local + hosted dry-run; do not rush it onto a live release. Until then, the operational discipline in AGENTS.md (never push during a release) is the safeguard #rlx
 
 ## To-Do
 
 ## Active
+- [ ] **Qualify Apple Silicon and ship the native macOS interface** - physical M6 baseline, Mac-only SwiftUI/AppKit interface, sensors, universal package and six-target gates (owner codex) #mac
 - [ ] **Restore original frame and input targets after v4** - renderer optimizations and native attribution implemented; remaining timing failures retained under the 4.1.0-only ADR 0025 release exception; owner Codex #r16
 - [ ] **Replace SD-300 app/tray identity and fix Windows icon delivery** - PUBLIC in v3.1.3 with selected artwork, embedded Win32 identity, cross-platform packages, and update/uninstall proof; only the operator-visible Windows taskbar/Alt+Tab/tray appearance check remains (ms #v3n) (owner codex) #n7k
   - [x] Reconstruct the current artwork and Windows icon-delivery failure
