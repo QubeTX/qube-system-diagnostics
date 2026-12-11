@@ -19,7 +19,7 @@ serde_json = "1"
 libc = "0.2"
 
 [dev-dependencies]
-sysinfo = "0.39.1"
+sysinfo = { version = "0.39.1", default-features = false, features = ["component", "disk", "network", "system"] }
 tempfile = "3"
 
 [profile.release]

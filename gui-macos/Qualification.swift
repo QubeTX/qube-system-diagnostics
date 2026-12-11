@@ -140,7 +140,7 @@
         guard self.model.section == section, self.model.page.title == section.title,
           table.selectedRow == section.rawValue
         else { return false }
-        if section == .thermals || section == .overview {
+        if section.hasSummary {
           guard
             let disclosure: NSButton = self.view("reading-disclosure", in: self.window.contentView),
             !disclosure.isHiddenOrHasHiddenAncestor
@@ -233,6 +233,13 @@
       settings.close()
       window.makeKeyAndOrderFront(nil)
       _ = try await select(.cpu, keyboard: true)
+      guard let disclosure: NSButton = view("reading-disclosure", in: window.contentView),
+        !disclosure.isHiddenOrHasHiddenAncestor else { throw MonitorError("Processor readings disclosure missing.") }
+      disclosure.performClick(nil)
+      try await until("Expanded processor readings differ from the collected inventory.") {
+        guard let table: NSTableView = self.view("readings", in: self.window.contentView) else { return false }
+        return !table.isHiddenOrHasHiddenAncestor && table.numberOfRows == self.model.page.rows.count
+      }
       guard let search: NSSearchField = view("reading-search", in: window.contentView),
         let table: NSTableView = view("readings", in: window.contentView),
         let inspector: NSButton = view("reading-inspector", in: window.contentView)

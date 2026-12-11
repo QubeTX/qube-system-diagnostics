@@ -22,6 +22,7 @@ import time
 import tomllib
 
 import psutil
+from gui_endpoint import require_idle_endpoint
 
 
 def timing_verdict(cohorts, product_version, platform):
@@ -311,8 +312,7 @@ class Session:
 def qualify_appkit(binary, output, report, product_version):
     """Measure actual native controls and a committed responding frame on macOS."""
     endpoint = Path(f"/tmp/sd300-{os.geteuid()}/gui.sock")
-    if endpoint.exists():
-        raise RuntimeError("An existing GUI owns the lifecycle endpoint")
+    require_idle_endpoint(endpoint)
     report["method"] = ("AppKit input delivery through a responding table and Core Animation commit; "
                         "main-loop active time measures frame work, and elapsed input latency includes waits. Physical scanout excluded.")
     with tempfile.TemporaryDirectory(prefix="sd300-appkit-") as directory:

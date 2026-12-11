@@ -13,6 +13,7 @@ enum Section: Int, CaseIterable, Identifiable {
       "list.bullet", "thermometer", "externaldrive.connected.to.line.below",
     ][rawValue]
   }
+  var hasSummary: Bool { self == .overview || self == .cpu || self == .thermals }
   var topics: [Int] {
     switch self {
     case .overview: return [0, 1, 3, 7, 8]
@@ -219,9 +220,15 @@ struct PageBuilder {
         }
       }
     case .cpu:
-      page.summary = "\(cpu.text("cpu_model") ?? "Processor") · \(percent(cpuValue))"
+      page.summary = cpu.text("cpu_model") ?? ""
+      if let usage = cpuValue {
+        page.metrics.append(metric("CPU usage", percent(usage), "", .cpu, usage / 100))
+      }
       for g in system.objects("cpu_groups") {
         let name = g.text("name") ?? "Processor"
+        if let count = g.number("logical_cpus"), count > 0 {
+          page.metrics.append(metric(name, String(Int(count)), "Logical processors", .cpu))
+        }
         row(
           "group:\(name)", "\(name) cores",
           g.number("logical_cpus").map { "\(Int($0)) logical processors" } ?? "Unavailable", g, 0)

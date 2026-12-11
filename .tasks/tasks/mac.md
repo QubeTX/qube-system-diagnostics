@@ -30,6 +30,8 @@ Physical M6 qualification is active. The AppKit dashboard, compact sidebar, temp
 
 ## Activity
 
+- 2026-12-11 — The physical CPU summary exposes processor groups and total load, with a native disclosure for every individual processor reading. A mixed fan/SMART fixture and both redacted exports pass. Missing, active, abandoned and invalid Unix endpoint fixtures passed; qualification leaves any active app alone.
+
 - 2026-12-11 — Windows native premerge run 48751758029 passed on 41ffbc0. Global and Corporate MSI and EXE tests passed installation, update-origin discovery, real version transitions, legacy MSI rollback and immutable public 2.0.6 migration. The final changed source still requires native qualification.
 
 - 2026-12-11 — Signed-in dispatches started the Windows composite installer and native resource checks for 41ffbc0 (48751758029 and 48751805640). Physical M6 Thermals measured 1.333% CPU and 153.375 MiB RSS across 15 minutes. Investigate reported hidden-window visibility and remaining native timing failures before promotion.

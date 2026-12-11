@@ -4,6 +4,8 @@ All notable changes to SD-300 will be documented in this file.
 
 ## 4.2.0 (unreleased)
 
+- Show total CPU utilization and detected processor groups in the Mac CPU summary. Prepare the shared inventory controls when the window opens and keep logical-processor frequencies and readings searchable. Disable the unused system user-directory dependency in both Rust builds. Detect abandoned Unix qualification sockets while preserving active sessions.
+
 - Optimize software compositing over opaque destinations on Windows and Linux. Compare RGB and alpha output against straight-alpha reference arithmetic across 393,216 channel, alpha and opacity combinations.
 
 - Include every measured fan and SMART drive temperature in the Mac thermal summary. Test fan readings with missing firmware maxima and valid zero speeds. Build section-specific filters on demand and honor the system and app Reduce Motion preferences during navigation.

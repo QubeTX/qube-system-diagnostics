@@ -19,6 +19,7 @@ import threading
 import time
 
 import psutil
+from gui_endpoint import require_idle_endpoint
 from resource_metrics import sample_family, descriptor_summary, FamilyAttribution, linux_mapping_report, remaining_family
 from shutdown_trace import ShutdownTrace
 from sample_macos import sample_owned_process
@@ -161,8 +162,7 @@ def main():
             if sys.platform == "darwin":
                 config = home / "Library/Application Support/SD-300"
                 endpoint = Path(f"/tmp/sd300-{os.geteuid()}/gui.sock")
-                if endpoint.exists():
-                    raise RuntimeError("Existing GUI endpoint found; leave that session untouched")
+                require_idle_endpoint(endpoint)
             else:
                 config = home / "config/sd300"
                 endpoint = home / "runtime/sd300/gui.sock"

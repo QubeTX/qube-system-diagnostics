@@ -117,6 +117,9 @@ final class Dashboard: NSViewController, NSSearchFieldDelegate, NSMenuDelegate, 
       viewport.bottomAnchor.constraint(equalTo: root.bottomAnchor),
     ])
     view = root
+    prepareDetails()
+    filters.isHidden = true
+    readings.isHidden = true
     metrics.identifier = NSUserInterfaceItemIdentifier("summary-metrics")
     model.pageDidChange = { [weak self] page, navigated in
       guard let self = self else { return }
@@ -377,11 +380,16 @@ final class Dashboard: NSViewController, NSSearchFieldDelegate, NSMenuDelegate, 
     }
   }
   private func updateDetailVisibility(layout: Bool = true) {
-    let grouped = model.section == .thermals || model.section == .overview
+    let grouped = model.section.hasSummary
     let expanded = !grouped || detailsOpen
     disclosure.isHidden = !grouped
     let count = current.rows.filter { $0.id.hasPrefix("sensor:") }.count
-    let title = model.section == .thermals ? "Sensor readings" : "System details"
+    let title: String
+    switch model.section {
+    case .thermals: title = "Sensor readings"
+    case .cpu: title = "Processor readings"
+    default: title = "System details"
+    }
     disclosure.title = title + (model.section == .thermals && count > 0 ? " (\(count))" : "")
     disclosure.image = NSImage(
       systemSymbolName: expanded ? "chevron.down" : "chevron.right", accessibilityDescription: nil)

@@ -45,7 +45,7 @@ path = "src/lib.rs"
 ratatui = "0.30.0"
 crossterm = { version = "0.29", features = ["event-stream"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "time"] }
-sysinfo = "0.39"
+sysinfo = { version = "0.39", default-features = false, features = ["component", "disk", "network", "system"] }
 clap = { version = "4.5", features = ["derive"] }
 thiserror = "2.0"
 futures = "0.3"
