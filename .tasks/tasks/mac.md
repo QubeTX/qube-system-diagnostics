@@ -14,6 +14,8 @@ The documented physical checklist passes on at least one real Mac.
 
 ## Verification
 
+- 2026-12-11 — Physical foreground qualification observed both modes and widths. Existing install, repair and removal checks passed in an isolated prefix. The newest control layout awaits a foreground rerun after the Mac locked.
+
 - 2026-12-11 — A physical M6 exercised the native Disk, GPU and Network disclosures in a 650 × 420 AppKit window and matched 7, 4 and 49 live detail rows respectively. This in-process control test does not establish foreground input timing.
 
 - 2026-12-11 — Apple signing preflight passed on Intel and Apple Silicon for f6f5257. Five physical M6 volumes matched the prior collector before and after writing a temporary file.
@@ -40,9 +42,11 @@ The documented physical checklist passes on at least one real Mac.
 
 ## Status
 
-Disk, GPU and Network now keep full inventories behind native disclosures. Foreground input on the locked M6 and verified public installation remain outstanding.
+Both audience modes passed keyboard, exports and clean shutdown on the unlocked M6. Finish navigation timing, full resource gates, public release and managed installation.
 
 ## Activity
+
+- 2026-12-11 — Both audience modes passed keyboard, exports and clean shutdown on the unlocked M6. Finish navigation timing, full resource gates, public release and managed installation. Baseline PR #18 at 12b6a81 and CI 48781460970.
 
 - 2026-12-11 — On d49ade9 the physical M6 detected attaching a volume, a 4 MiB change in free space and removal through one persistent worker. Exercise the new summary pages on both Mac architectures.
 

@@ -4,6 +4,9 @@ All notable changes to SD-300 will be documented in this file.
 
 ## 4.2.0 (unreleased)
 
+- Use AppKit intrinsic sizes for the Mac page header, chart legend, inventory filters and paging. Keep search flexible on resize and update only the metric fields that changed.
+- Read only storage statistics and whole-media identity from the Mac I/O Registry. Parse Internet rows from netstat without allocating columns for other socket families.
+
 - Add native Mac summaries for storage, graphics and networking. Keep volume, adapter, interface and connection rows behind named disclosures. Opening a disclosure populates the current inventory. Show network rates only when their own observation is available.
 
 - On macOS, query capacity for local, browsable volumes after discovery. Transfer each completed process inventory to its consumer. Reuse unchanged AppKit chart titles, legends, accessibility values and plots, and report navigation costs by control group.

@@ -73,13 +73,17 @@ private final class MetricButton: NSButton {
   }
   func display(_ value: Metric) {
     guard metric != value else { return }
-    if metric?.symbol != value.symbol {
+    let previous = metric
+    if previous?.symbol != value.symbol {
       icon.image = NSImage(systemSymbolName: value.symbol, accessibilityDescription: nil)
     }
     metric = value
-    name.stringValue = value.label
-    reading.stringValue = value.value
-    caption.stringValue = value.caption
+    if previous?.label != value.label {
+      name.stringValue = value.label
+      setAccessibilityLabel(value.label)
+    }
+    if previous?.value != value.value { reading.stringValue = value.value }
+    if previous?.caption != value.caption { caption.stringValue = value.caption }
     let color: NSColor
     switch value.section {
     case .cpu: color = .systemBlue
@@ -95,7 +99,7 @@ private final class MetricButton: NSButton {
       }
     default: color = .controlAccentColor
     }
-    icon.contentTintColor = color
+    if icon.contentTintColor != color { icon.contentTintColor = color }
     if let fraction = value.fraction {
       if level == nil {
         let bar = NSLevelIndicator()
@@ -110,15 +114,19 @@ private final class MetricButton: NSButton {
         level = bar
         needsLayout = true
       }
-      level?.fillColor = color
-      level?.doubleValue = min(1, max(0, fraction))
+      if level?.fillColor != color { level?.fillColor = color }
+      let amount = min(1, max(0, fraction))
+      if level?.doubleValue != amount { level?.doubleValue = amount }
     }
-    level?.isHidden = value.fraction == nil
-    setAccessibilityLabel(value.label)
-    setAccessibilityValue(
-      [value.value, value.caption].filter { !$0.isEmpty }.joined(separator: ", "))
-    toolTip = [value.label, value.value, value.caption].filter { !$0.isEmpty }.joined(
-      separator: " · ")
+    if let level = level, level.isHidden != (value.fraction == nil) {
+      level.isHidden = value.fraction == nil
+    }
+    if previous?.value != value.value || previous?.caption != value.caption {
+      setAccessibilityValue([value.value, value.caption].filter { !$0.isEmpty }.joined(separator: ", "))
+    }
+    if previous?.label != value.label || previous?.value != value.value || previous?.caption != value.caption {
+      toolTip = [value.label, value.value, value.caption].filter { !$0.isEmpty }.joined(separator: " · ")
+    }
   }
   @objc private func openMetric() { if let metric = metric { onSelect?(metric) } }
 }

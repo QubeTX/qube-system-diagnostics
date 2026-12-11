@@ -6,6 +6,9 @@ The newest section describes the monitoring update and the evidence behind it.
 
 ## A native Mac monitor
 
+- The Mac window sizes its search and navigation controls to fit, and refreshes only the parts of a summary card that changed.
+- Behind the scenes, checking disk activity and network connections on the Mac does less work on each reading.
+
 - Disk shows free space on the startup volume. GPU shows the graphics hardware and readings the Mac provides. Network shows measured traffic and connection counts. Open the details on each page for individual readings.
 
 - The Mac now skips storage lookups for hidden volumes and avoids redrawing charts when their readings are unchanged. Behind the scenes, the monitor passes process readings directly to the display.

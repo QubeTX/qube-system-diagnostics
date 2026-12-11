@@ -88,12 +88,6 @@ unsafe extern "C" {
     fn IORegistryEntryGetName(entry: u32, name: *mut i8) -> i32;
     fn IORegistryEntryGetRegistryEntryID(entry: u32, id: *mut u64) -> i32;
     fn IORegistryEntryGetChildIterator(entry: u32, plane: *const i8, iterator: *mut u32) -> i32;
-    fn IORegistryEntryCreateCFProperties(
-        entry: u32,
-        properties: *mut CfRef,
-        allocator: CfRef,
-        options: u32,
-    ) -> i32;
     fn IOPSCopyPowerSourcesInfo() -> CfRef;
     fn IOPSCopyPowerSourcesList(info: CfRef) -> CfRef;
     fn IOPSGetPowerSourceDescription(info: CfRef, source: CfRef) -> CfRef;
@@ -103,6 +97,8 @@ unsafe extern "C" {
     fn CFStringCreateWithCString(allocator: CfRef, value: *const i8, encoding: u32) -> CfRef;
     fn CFRelease(value: CfRef);
     fn CFGetTypeID(value: CfRef) -> usize;
+    fn CFBooleanGetTypeID() -> usize;
+    fn CFBooleanGetValue(value: CfRef) -> u8;
     fn CFStringGetTypeID() -> usize;
     fn CFStringGetCString(value: CfRef, buffer: *mut i8, size: isize, encoding: u32) -> u8;
     fn CFArrayGetCount(array: CfRef) -> isize;
@@ -488,26 +484,58 @@ fn property_list(value: CfRef) -> Option<plist::Value> {
     }
     super::macos::parse_plist(unsafe { std::slice::from_raw_parts(bytes, length as usize) }).ok()
 }
-fn registry_node(entry: u32, depth: usize, remaining: &mut usize) -> Option<plist::Value> {
+struct StorageKeys {
+    stats: Owned,
+    whole: Owned,
+    name: Owned,
+}
+
+impl StorageKeys {
+    fn new() -> Option<Self> {
+        let key = |s: &CStr| {
+            Owned::new(unsafe { CFStringCreateWithCString(ptr::null(), s.as_ptr(), 0x08000100) })
+        };
+        Some(Self {
+            stats: key(c"Statistics")?,
+            whole: key(c"Whole")?,
+            name: key(c"BSD Name")?,
+        })
+    }
+}
+
+fn registry_node(
+    entry: u32,
+    depth: usize,
+    remaining: &mut usize,
+    keys: &StorageKeys,
+) -> Option<plist::Value> {
     if depth > 8 || *remaining == 0 {
         return None;
     }
     *remaining -= 1;
-    let mut properties = ptr::null();
-    if unsafe { IORegistryEntryCreateCFProperties(entry, &mut properties, ptr::null(), 0) } != 0 {
-        return None;
+    let property = |key: &Owned| {
+        Owned::new(unsafe { IORegistryEntryCreateCFProperty(entry, key.0, ptr::null(), 0) })
+    };
+    // The counter parser consumes only driver statistics and the identity of
+    // its whole medium. Other registry properties can contain large blobs.
+    let mut row = plist::Dictionary::new();
+    if let Some(stats) = property(&keys.stats).and_then(|v| property_list(v.0)) {
+        row.insert("Statistics".into(), stats);
+        let mut id = 0;
+        if unsafe { IORegistryEntryGetRegistryEntryID(entry, &mut id) } == 0 {
+            row.insert("IORegistryEntryID".into(), id.into());
+        }
     }
-    let owned = Owned::new(properties)?;
-    let mut value = property_list(owned.0)?;
-    let row = value.as_dictionary_mut()?;
-    let mut id = 0u64;
-    if unsafe { IORegistryEntryGetRegistryEntryID(entry, &mut id) } == 0 {
-        row.insert("IORegistryEntryID".into(), id.into());
-    }
-    // The whole medium identifies the physical driver. Do not walk logical
-    // partitions/containers below it and count their backing activity twice.
-    if row.get("Whole").and_then(plist::Value::as_boolean) == Some(true) {
-        return Some(value);
+    if let Some(whole) = property(&keys.whole) {
+        if unsafe {
+            CFGetTypeID(whole.0) == CFBooleanGetTypeID() && CFBooleanGetValue(whole.0) != 0
+        } {
+            row.insert("Whole".into(), true.into());
+            if let Some(name) = property(&keys.name).and_then(|value| cf_name(&value)) {
+                row.insert("BSD Name".into(), name.into());
+            }
+            return Some(plist::Value::Dictionary(row));
+        }
     }
     let mut children = 0;
     if unsafe { IORegistryEntryGetChildIterator(entry, c"IOService".as_ptr(), &mut children) } == 0
@@ -520,13 +548,13 @@ fn registry_node(entry: u32, depth: usize, remaining: &mut usize) -> Option<plis
             if child.0 == 0 {
                 break;
             }
-            if let Some(value) = registry_node(child.0, depth + 1, remaining) {
+            if let Some(value) = registry_node(child.0, depth + 1, remaining, keys) {
                 rows.push(value);
             }
         }
         row.insert("IORegistryEntryChildren".into(), plist::Value::Array(rows));
     }
-    Some(value)
+    Some(plist::Value::Dictionary(row))
 }
 /// Read only fields shown in the input inventory. Report descriptors and registry
 /// descendants can occupy megabytes and do not describe additional devices here.
@@ -595,12 +623,13 @@ pub fn storage_registry() -> Result<plist::Value, String> {
     let iterator = IoObject(iterator);
     let mut nodes = Vec::new();
     let mut remaining = 1024;
+    let keys = StorageKeys::new().ok_or("Could not create storage registry keys")?;
     while iterator.0 != 0 && remaining > 0 {
         let entry = IoObject(unsafe { IOIteratorNext(iterator.0) });
         if entry.0 == 0 {
             break;
         }
-        if let Some(value) = registry_node(entry.0, 0, &mut remaining) {
+        if let Some(value) = registry_node(entry.0, 0, &mut remaining, &keys) {
             nodes.push(value);
         }
     }

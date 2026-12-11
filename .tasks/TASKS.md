@@ -12,9 +12,9 @@
 ## To-Do
 
 ## Active
-- [ ] **Restore original CPU and memory budgets after v4** - M6 foreground GUI passed at 1.52% CPU and 148.86 MiB; terminal used 2.24% CPU on d49ade9; complete the native matrix (owner codex) #r17
+- [ ] **Restore original CPU and memory budgets after v4** - M6 foreground GUI passed at 1.52% CPU and 148.86 MiB; terminal used 2.034% CPU in the two-minute I/O trial; complete the native matrix (owner codex) #r17
 - [ ] **Qualify Apple Silicon and ship the native macOS interface** - physical M6 baseline, Mac-only SwiftUI/AppKit interface, sensors, universal package and six-target gates (owner codex) #mac
-- [ ] **Restore original frame and input targets after v4** - all four Windows/Linux targets passed on d49ade9; qualify the native Mac navigation; owner Codex #r16
+- [ ] **Restore original frame and input targets after v4** - qualify compact Processes, Mac CPU navigation and all six native targets; owner Codex #r16
 - [ ] **Replace SD-300 app/tray identity and fix Windows icon delivery** - PUBLIC in v3.1.3 with selected artwork, embedded Win32 identity, cross-platform packages, and update/uninstall proof; only the operator-visible Windows taskbar/Alt+Tab/tray appearance check remains (ms #v3n) (owner codex) #n7k
   - [x] Reconstruct the current artwork and Windows icon-delivery failure
     > Confirmed the managed updater installed icon.png; the executable resource and IMAGE_ICON runtime paths are the failures.

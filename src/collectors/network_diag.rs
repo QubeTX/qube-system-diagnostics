@@ -509,22 +509,22 @@ fn parse_macos_connections(stdout: &str) -> Vec<ConnectionInfo> {
     stdout
         .lines()
         .filter_map(|line| {
-            let parts: Vec<_> = line.split_whitespace().collect();
-            if parts.len() < 5 {
-                return None;
-            }
-            let protocol = match parts[0] {
+            let mut fields = line.split_whitespace();
+            let protocol = match fields.next()? {
                 "tcp4" | "tcp6" | "tcp46" => Protocol::Tcp,
                 "udp4" | "udp6" | "udp46" => Protocol::Udp,
                 _ => return None,
             };
+            // Only Internet rows have endpoints. Skip the receive/send queue columns.
+            let local = fields.nth(2)?;
+            let remote = fields.next()?;
             let state = if protocol == Protocol::Tcp {
-                parse_state(parts.get(5)?)
+                parse_state(fields.next()?)
             } else {
                 ConnectionState::Unknown("connectionless".into())
             };
-            let (local_addr, local_port) = parse_addr_port_unix(parts[3]);
-            let (remote_addr, remote_port) = parse_addr_port_unix(parts[4]);
+            let (local_addr, local_port) = parse_addr_port_unix(local);
+            let (remote_addr, remote_port) = parse_addr_port_unix(remote);
             Some(ConnectionInfo {
                 protocol,
                 local_addr,

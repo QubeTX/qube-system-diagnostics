@@ -5,6 +5,38 @@ private final class DashboardDocument: NSView {
   override var isFlipped: Bool { true }
 }
 
+/// Single-line controls keep their native intrinsic sizes. Only the
+/// search field stretches into the remaining width when the window resizes.
+private final class ControlStrip: NSView {
+  private var visibleControls: [NSView] { subviews.filter { !$0.isHidden } }
+  override var fittingSize: NSSize {
+    let controls = visibleControls
+    let sizes = controls.map(\.intrinsicContentSize)
+    return NSSize(
+      width: sizes.reduce(0) { $0 + max(0, $1.width) } + CGFloat(max(0, sizes.count - 1)) * 8,
+      height: sizes.map(\.height).max() ?? 0)
+  }
+  override func layout() {
+    super.layout()
+    let controls = visibleControls
+    let fixed = controls.filter { !($0 is NSSearchField) }.reduce(CGFloat(0)) {
+      $0 + max(0, $1.intrinsicContentSize.width)
+    }
+    var x: CGFloat = 0
+    for control in controls {
+      let size = control.intrinsicContentSize
+      let width = control is NSSearchField
+        ? max(0, bounds.width - fixed - CGFloat(controls.count - 1) * 8)
+        : min(max(0, size.width), max(0, bounds.width - x))
+      let origin = userInterfaceLayoutDirection == .rightToLeft ? bounds.width - x - width : x
+      let frame = NSRect(x: origin, y: floor((bounds.height - size.height) / 2),
+                         width: width, height: size.height)
+      if control.frame != frame { control.frame = frame }
+      x += width + 8
+    }
+  }
+}
+
 final class Dashboard: NSViewController, NSSearchFieldDelegate, NSMenuDelegate, NSWindowDelegate {
   let model: MonitorModel
   let showSettings: () -> Void
@@ -14,11 +46,11 @@ final class Dashboard: NSViewController, NSSearchFieldDelegate, NSMenuDelegate, 
   private let metrics = MetricGrid()
   private let viewport = NSScrollView()
   private let document = DashboardDocument()
-  private var header: NSStackView!
-  private var chartHeader: NSStackView!
+  private var header: ControlStrip!
+  private var chartHeader: ControlStrip!
   private let disclosure = NSButton()
   private var groups: NSPopUpButton?
-  private var filters: NSStackView!
+  private var filters: ControlStrip!
   private var readings: NSScrollView!
   private var detailsOpen = false
   private var sensorGroup: String?
@@ -32,7 +64,7 @@ final class Dashboard: NSViewController, NSSearchFieldDelegate, NSMenuDelegate, 
   private let actions = NSPopUpButton(frame: .zero, pullsDown: true)
   private lazy var notice = NSTextField(wrappingLabelWithString: "")
   private let noticeBar = NSStackView()
-  private let pages = NSStackView()
+  private let pages = ControlStrip()
   private lazy var pageLabel = NSTextField(labelWithString: "")
   private lazy var previous = NSButton()
   private lazy var next = NSButton()
@@ -54,12 +86,10 @@ final class Dashboard: NSViewController, NSSearchFieldDelegate, NSMenuDelegate, 
   private func button(_ title: String, _ action: Selector) -> NSButton {
     NSButton(title: title, target: self, action: action)
   }
-  private func stack(_ views: [NSView]) -> NSStackView {
-    let result = NSStackView(views: views)
-    result.orientation = .horizontal
-    result.alignment = .centerY
-    result.spacing = 8
-    return result
+  private func controlStrip(_ views: [NSView]) -> ControlStrip {
+    let strip = ControlStrip()
+    for view in views { strip.addSubview(view) }
+    return strip
   }
   override func loadView() {
     let root = NSView()
@@ -75,7 +105,7 @@ final class Dashboard: NSViewController, NSSearchFieldDelegate, NSMenuDelegate, 
     info.identifier = NSUserInterfaceItemIdentifier("reading-inspector")
     actions.addItem(withTitle: "Actions")
     actions.menu?.delegate = self
-    header = stack([titleField, actions, info])
+    header = controlStrip([titleField, actions, info])
     metrics.onSelect = { [weak self] metric in self?.openMetric(metric) }
     disclosure.identifier = NSUserInterfaceItemIdentifier("reading-disclosure")
     disclosure.title = "Sensor readings"
@@ -89,7 +119,7 @@ final class Dashboard: NSViewController, NSSearchFieldDelegate, NSMenuDelegate, 
     summary.textColor = .secondaryLabelColor
     chartLabel.font = .systemFont(ofSize: 14, weight: .semibold)
     legend.font = .systemFont(ofSize: 11)
-    chartHeader = stack([chartLabel, legend])
+    chartHeader = controlStrip([chartLabel, legend])
     chart.setAccessibilityElement(true)
     chart.setAccessibilityRole(.image)
     for item: NSView in [header, summary, metrics, chartHeader, chart, disclosure, pages, noticeBar] {
@@ -179,6 +209,11 @@ final class Dashboard: NSViewController, NSSearchFieldDelegate, NSMenuDelegate, 
       var size: NSSize
       if item === metrics {
         size = NSSize(width: width, height: metrics.height(for: width))
+      } else if item === chart {
+        size = NSSize(width: width, height: chart.intrinsicContentSize.height)
+      } else if item === disclosure {
+        size = disclosure.intrinsicContentSize
+        size.width = min(width, size.width)
       } else if item === readings {
         size = NSSize(width: width, height: 100)
       } else if item === summary, let cell = summary.cell {
@@ -186,9 +221,8 @@ final class Dashboard: NSViewController, NSSearchFieldDelegate, NSMenuDelegate, 
         size.width = width
       } else {
         size = item.fittingSize
-        size.width = item === disclosure || item === chartHeader || item === pages
+        size.width = item === chartHeader || item === pages
           ? min(width, size.width) : width
-        if item === chart { size.height = chart.intrinsicContentSize.height }
       }
       size.height = ceil(size.height)
       if !panels.isEmpty { height += 8 }
@@ -213,6 +247,7 @@ final class Dashboard: NSViewController, NSSearchFieldDelegate, NSMenuDelegate, 
     model.inspectedID = nil
     if viewport.contentView.bounds.origin != .zero { viewport.documentView?.scroll(.zero) }
     titleField.stringValue = section.title
+    header.needsLayout = true
     sidebar.selection = section
     if navigation.selectedRow != section.rawValue {
       navigation.selectRowIndexes(IndexSet(integer: section.rawValue), byExtendingSelection: false)
@@ -257,7 +292,7 @@ final class Dashboard: NSViewController, NSSearchFieldDelegate, NSMenuDelegate, 
       record("chartControls")
     #endif
     pages.isHidden = page.limit == 0 || (model.section.hasSummary && !detailsOpen)
-    if page.limit > 0 && pages.arrangedSubviews.isEmpty { configurePaging() }
+    if page.limit > 0 && pages.subviews.isEmpty { configurePaging() }
     if page.limit > 0
       && (prior.limit != page.limit || prior.offset != page.offset || prior.matched != page.matched
         || prior.title != page.title)
@@ -266,6 +301,7 @@ final class Dashboard: NSViewController, NSSearchFieldDelegate, NSMenuDelegate, 
         page.matched == 0
         ? "No matches"
         : "\(page.offset+1)–\(min(page.offset+page.limit,page.matched)) of \(page.matched)"
+      pages.needsLayout = true
       previous.isEnabled = page.offset > 0
       next.isEnabled = page.offset + page.limit < page.matched
     }
@@ -298,9 +334,13 @@ final class Dashboard: NSViewController, NSSearchFieldDelegate, NSMenuDelegate, 
       + (span < 60 ? "\(Int(span)) s" : "\(Int(span / 60)) min")
     if chartLabel.stringValue != title {
       chartLabel.stringValue = title
+      chartHeader.needsLayout = true
       chart.setAccessibilityLabel(title)
     }
-    if legend.isHidden == thermal { legend.isHidden = !thermal }
+    if legend.isHidden == thermal {
+      legend.isHidden = !thermal
+      chartHeader.needsLayout = true
+    }
     if thermal {
       let entries = [(hasPrimary, "  ● CPU", NSColor.systemBlue),
                      (hasSecondary, "  ● GPU", NSColor.systemPurple)].filter { $0.0 }
@@ -310,6 +350,7 @@ final class Dashboard: NSViewController, NSSearchFieldDelegate, NSMenuDelegate, 
           key.append(NSAttributedString(string: name, attributes: [.foregroundColor: color]))
         }
         legend.attributedStringValue = key
+        chartHeader.needsLayout = true
       }
     }
     let accessibleValue = thermal
@@ -356,9 +397,9 @@ final class Dashboard: NSViewController, NSSearchFieldDelegate, NSMenuDelegate, 
     next.title = "Next"
     next.target = self
     next.action = #selector(nextPage)
-    pages.addArrangedSubview(pageLabel)
-    pages.addArrangedSubview(previous)
-    pages.addArrangedSubview(next)
+    pages.addSubview(pageLabel)
+    pages.addSubview(previous)
+    pages.addSubview(next)
   }
 
   private func prepareDetails() {
@@ -367,7 +408,8 @@ final class Dashboard: NSViewController, NSSearchFieldDelegate, NSMenuDelegate, 
     search.placeholderString = "Filter readings"
     search.setAccessibilityLabel("Filter readings")
     search.delegate = self
-    filters = stack([search])
+    filters = ControlStrip()
+    filters.addSubview(search)
     readings = inventory.makeView()
     table = readings.documentView as? NSTableView
     inventory.selectionChanged = { [weak self] id in
@@ -402,7 +444,7 @@ final class Dashboard: NSViewController, NSSearchFieldDelegate, NSMenuDelegate, 
       menu.target = self
       menu.action = #selector(changeSensorGroup)
       menu.setAccessibilityLabel("Sensor group")
-      filters.addArrangedSubview(menu)
+      filters.addSubview(menu)
       groups = menu
       updateGroups()
     case .processes where sort == nil:
@@ -411,11 +453,11 @@ final class Dashboard: NSViewController, NSSearchFieldDelegate, NSMenuDelegate, 
       menu.target = self
       menu.action = #selector(sortChanged)
       menu.setAccessibilityLabel("Process sort")
-      filters.addArrangedSubview(menu)
+      filters.addSubview(menu)
       sort = menu
     case .drivers where attention == nil:
       let toggle = NSButton(checkboxWithTitle: "Needs attention", target: self, action: #selector(attentionChanged))
-      filters.addArrangedSubview(toggle)
+      filters.addSubview(toggle)
       attention = toggle
     default: break
     }
@@ -448,6 +490,7 @@ final class Dashboard: NSViewController, NSSearchFieldDelegate, NSMenuDelegate, 
       groups?.isHidden = model.section != .thermals
       sort?.isHidden = model.section != .processes
       attention?.isHidden = model.section != .drivers
+      filters.needsLayout = true
       filters.isHidden = !expanded
       readings.isHidden = !expanded
     }
