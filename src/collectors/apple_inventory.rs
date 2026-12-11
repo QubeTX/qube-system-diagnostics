@@ -258,6 +258,87 @@ pub(super) fn sysctl_value(key: &str) -> Option<Vec<u8>> {
     };
     (status == 0 && size <= bytes.len()).then(|| bytes[..size].to_vec())
 }
+pub(super) fn is_mac18_1() -> bool {
+    static MODEL: OnceLock<bool> = OnceLock::new();
+    *MODEL.get_or_init(|| sysctl_value("hw.model").as_deref() == Some(b"Mac18,1\0"))
+}
+
+#[cfg(target_arch = "aarch64")]
+pub(super) const HID_TEMPERATURE_SOURCE: &str = "IOKit HID temperature service";
+
+/// Read each temperature service separately. Firmware can give multiple battery
+/// or power-management channels the same product name. Registry IDs distinguish
+/// live services without reading their serial numbers.
+#[cfg(target_arch = "aarch64")]
+pub(super) fn hid_temperatures() -> Option<Vec<super::thermals::SensorInfo>> {
+    use super::thermals::{mac_temperature, platform_component_kind, SensorInfo};
+    unsafe extern "C" {
+        fn IOHIDEventSystemClientCreate(allocator: CfRef) -> CfRef;
+        fn IOHIDEventSystemClientCopyServices(client: CfRef) -> CfRef;
+        fn IOHIDServiceClientConformsTo(service: CfRef, page: u32, usage: u32) -> i32;
+        fn IOHIDServiceClientGetRegistryID(service: CfRef) -> CfRef;
+        fn IOHIDServiceClientCopyProperty(service: CfRef, key: CfRef) -> CfRef;
+        fn IOHIDServiceClientCopyEvent(
+            service: CfRef,
+            kind: i64,
+            options: i32,
+            flags: i64,
+        ) -> CfRef;
+        fn IOHIDEventGetFloatValue(event: CfRef, field: i64) -> f64;
+        fn CFNumberGetTypeID() -> usize;
+        fn CFNumberGetValue(number: CfRef, kind: isize, out: *mut i64) -> u8;
+    }
+    const APPLE_VENDOR_PAGE: u32 = 0xff00;
+    const TEMPERATURE_SENSOR: u32 = 5;
+    const TEMPERATURE_EVENT: i64 = 15;
+    const CF_NUMBER_SINT64: isize = 4;
+    let client = Owned::new(unsafe { IOHIDEventSystemClientCreate(ptr::null()) })?;
+    let services = Owned::new(unsafe { IOHIDEventSystemClientCopyServices(client.0) })?;
+    let product = Owned::new(unsafe {
+        CFStringCreateWithCString(ptr::null(), c"Product".as_ptr(), 0x08000100)
+    })?;
+    let mut sensors = Vec::new();
+    for index in 0..unsafe { CFArrayGetCount(services.0) } {
+        let service = unsafe { CFArrayGetValueAtIndex(services.0, index) };
+        if unsafe { IOHIDServiceClientConformsTo(service, APPLE_VENDOR_PAGE, TEMPERATURE_SENSOR) }
+            == 0
+        {
+            continue;
+        }
+        // Temperature event (15) and its temperature field, as in sysinfo's HID reader.
+        let Some(event) =
+            Owned::new(unsafe { IOHIDServiceClientCopyEvent(service, TEMPERATURE_EVENT, 0, 0) })
+        else {
+            continue;
+        };
+        let Some(temperature) =
+            mac_temperature(unsafe { IOHIDEventGetFloatValue(event.0, TEMPERATURE_EVENT << 16) })
+        else {
+            continue;
+        };
+        let number = unsafe { IOHIDServiceClientGetRegistryID(service) };
+        let mut id = 0;
+        let has_id = !number.is_null()
+            && unsafe {
+                CFGetTypeID(number) == CFNumberGetTypeID()
+                    && CFNumberGetValue(number, CF_NUMBER_SINT64, &mut id) != 0
+            }
+            && id > 0;
+        let label = Owned::new(unsafe { IOHIDServiceClientCopyProperty(service, product.0) })
+            .and_then(|value| cf_name(&value))
+            .unwrap_or_else(|| "Temperature sensor".into());
+        sensors.push(SensorInfo {
+            device_id: has_id.then(|| format!("hid:temperature:{id}")),
+            kind: platform_component_kind(&label),
+            label,
+            temperature,
+            critical: None,
+            source: HID_TEMPERATURE_SOURCE.into(),
+        });
+    }
+    (!sensors.is_empty()).then_some(sensors)
+}
+
 fn cpu_groups() -> Vec<super::system_info::CpuGroup> {
     let number = |key: &str| Some(u32::from_ne_bytes(sysctl_value(key)?.try_into().ok()?));
     (0..number("hw.nperflevels").unwrap_or(0).min(32))

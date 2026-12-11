@@ -137,10 +137,7 @@ pub fn collect(sensors: &mut Vec<SensorInfo>) -> (Vec<FanInfo>, Observation) {
         Ok(connection) => connection,
         Err(status) => return (Vec::new(), status),
     };
-    static M6: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| {
-        super::apple_inventory::sysctl_value("hw.model").as_deref() == Some(b"Mac18,1\0")
-    });
-    if *M6 {
+    if super::apple_inventory::is_mac18_1() {
         for (keys, group, kind) in [
             (M6_CPU, "CPU", SensorKind::Cpu),
             (M6_GPU, "GPU", SensorKind::Gpu),

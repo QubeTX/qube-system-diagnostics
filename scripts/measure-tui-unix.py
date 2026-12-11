@@ -24,7 +24,7 @@ import time
 
 import psutil
 from resource_policy import missing_tui_collectors
-from resource_metrics import sample_family, descriptor_summary, FamilyAttribution
+from resource_metrics import sample_family, descriptor_summary, FamilyAttribution, remaining_family
 from sample_macos import sample_owned_process
 
 
@@ -149,8 +149,8 @@ def main():
                 report["diagnostic_only"] = True
                 report["native_stack_sample"] = sample_owned_process(terminal.pid)
             usage = terminal.quit()
-            remaining = [p for p in known.values() if p.is_running()]
-            if remaining:
+            report["remaining_processes"] = remaining_family(known, attribution)
+            if report["remaining_processes"]["count"]:
                 raise RuntimeError("Owned process remained after normal shutdown")
             cpu = (usage.ru_utime + usage.ru_stime) / elapsed * 100
             peak = max(row[0] for row in samples)

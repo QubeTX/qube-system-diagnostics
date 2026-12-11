@@ -1,0 +1,108 @@
+diff --git a/gui-macos/Dashboard.swift b/gui-macos/Dashboard.swift
+index a2d5efa..4506bd8 100644
+--- a/gui-macos/Dashboard.swift
++++ b/gui-macos/Dashboard.swift
+@@ -47,7 +47,7 @@ final class Dashboard: NSViewController, NSSearchFieldDelegate, NSMenuDelegate,
+   private let viewport = NSScrollView()
+   private let document = DashboardDocument()
+   private var header: ControlStrip!
+-  private var chartHeader: ControlStrip!
++  private let chartHeader = NSTextField(labelWithString: "")
+   private let disclosure = NSButton()
+   private var groups: NSPopUpButton?
+   private var filters: ControlStrip!
+@@ -56,8 +56,6 @@ final class Dashboard: NSViewController, NSSearchFieldDelegate, NSMenuDelegate,
+   private var sensorGroup: String?
+   private let summary = NSTextField(wrappingLabelWithString: "")
+   private let chart = HistoryChart()
+-  private let legend = NSTextField(labelWithString: "")
+-  private let chartLabel = NSTextField(labelWithString: "")
+   private lazy var search = NSSearchField()
+   private var sort: NSPopUpButton?
+   private var attention: NSButton?
+@@ -117,9 +115,9 @@ final class Dashboard: NSViewController, NSSearchFieldDelegate, NSMenuDelegate,
+     metrics.setContentHuggingPriority(.required, for: .vertical)
+     metrics.setContentCompressionResistancePriority(.required, for: .vertical)
+     summary.textColor = .secondaryLabelColor
+-    chartLabel.font = .systemFont(ofSize: 14, weight: .semibold)
+-    legend.font = .systemFont(ofSize: 11)
+-    chartHeader = controlStrip([chartLabel, legend])
++    chartHeader.identifier = NSUserInterfaceItemIdentifier("history-heading")
++    chartHeader.font = .systemFont(ofSize: 14, weight: .semibold)
++    chartHeader.maximumNumberOfLines = 1
+     chart.setAccessibilityElement(true)
+     chart.setAccessibilityRole(.image)
+     for item: NSView in [header, summary, metrics, chartHeader, chart, disclosure, pages, noticeBar] {
+@@ -221,8 +219,7 @@ final class Dashboard: NSViewController, NSSearchFieldDelegate, NSMenuDelegate,
+         size.width = width
+       } else {
+         size = item.fittingSize
+-        size.width = item === chartHeader || item === pages
+-          ? min(width, size.width) : width
++        size.width = item === pages ? min(width, size.width) : width
+       }
+       size.height = ceil(size.height)
+       if !panels.isEmpty { height += 8 }
+@@ -332,26 +329,21 @@ final class Dashboard: NSViewController, NSSearchFieldDelegate, NSMenuDelegate,
+     let span = thermal ? seconds * 5 : seconds
+     let title = page.chartTitle + " · "
+       + (span < 60 ? "\(Int(span)) s" : "\(Int(span / 60)) min")
+-    if chartLabel.stringValue != title {
+-      chartLabel.stringValue = title
+-      chartHeader.needsLayout = true
+-      chart.setAccessibilityLabel(title)
+-    }
+-    if legend.isHidden == thermal {
+-      legend.isHidden = !thermal
+-      chartHeader.needsLayout = true
+-    }
+-    if thermal {
+-      let entries = [(hasPrimary, "  ● CPU", NSColor.systemBlue),
+-                     (hasSecondary, "  ● GPU", NSColor.systemPurple)].filter { $0.0 }
+-      if legend.stringValue != entries.map({ $0.1 }).joined() {
+-        let key = NSMutableAttributedString(string: "")
+-        for (_, name, color) in entries {
+-          key.append(NSAttributedString(string: name, attributes: [.foregroundColor: color]))
+-        }
+-        legend.attributedStringValue = key
+-        chartHeader.needsLayout = true
++    let series: [(String, NSColor)] = thermal
++      ? [(hasPrimary, "    ● CPU", NSColor.systemBlue), (hasSecondary, "    ● GPU", NSColor.systemPurple)]
++        .filter { $0.0 }.map { ($0.1, $0.2) }
++      : []
++    if chartHeader.stringValue != title + series.map({ $0.0 }).joined() {
++      let heading = NSMutableAttributedString(string: title, attributes: [
++        .font: NSFont.systemFont(ofSize: 14, weight: .semibold), .foregroundColor: NSColor.labelColor,
++      ])
++      for (name, color) in series {
++        heading.append(NSAttributedString(string: name, attributes: [
++          .font: NSFont.systemFont(ofSize: 11), .foregroundColor: color,
++        ]))
+       }
++      chartHeader.attributedStringValue = heading
++      chart.setAccessibilityLabel(title)
+     }
+     let accessibleValue = thermal
+       ? page.metrics.filter { ["CPU", "GPU"].contains($0.label) }
+diff --git a/gui-macos/Qualification.swift b/gui-macos/Qualification.swift
+index bffcbfa..99f20e6 100644
+--- a/gui-macos/Qualification.swift
++++ b/gui-macos/Qualification.swift
+@@ -493,6 +493,17 @@
+             disclosure.frame.minY >= grid.frame.maxY
+           else { throw MonitorError("Temperature summaries were clipped or overlapped the reading list.") }
+         }
++        let hasCPUHistory = model.page.chart.contains { $0.value != nil }
++        let hasGPUHistory = model.page.secondaryChart.contains { $0.value != nil }
++        if hasCPUHistory || hasGPUHistory {
++          guard let heading: NSTextField = view("history-heading", in: window.contentView),
++            !heading.isHiddenOrHasHiddenAncestor,
++            heading.stringValue.contains("● CPU") == hasCPUHistory,
++            heading.stringValue.contains("● GPU") == hasGPUHistory,
++            let cell = heading.cell,
++            ceil(heading.attributedStringValue.size().width) <= cell.drawingRect(forBounds: heading.bounds).width
++          else { throw MonitorError("The visible thermal chart legend clipped or omitted a series name.") }
++        }
+         if let path = ProcessInfo.processInfo.environment["SD300_THERMAL_PREVIEW"] {
+           let capture = Process()
+           capture.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")

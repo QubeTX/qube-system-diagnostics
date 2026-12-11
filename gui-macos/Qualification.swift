@@ -394,12 +394,20 @@
         ["label": "Unavailable fan"], ["label": "Intake", "rpm": 1600],
         ["label": "Exhaust", "speed_percent": 0, "rpm": 0],
       ]
+      let sensors: [Object] = [
+        ["device_id": "hid:temperature:12", "label": "gas gauge battery", "temperature": 30.0],
+        ["device_id": "hid:temperature:18", "label": "gas gauge battery", "temperature": 32.0],
+      ]
       var topics: [Int: Object] = [
-        3: ["availability": "available", "freshness": "current", "data": ["thermals": ["fans": fans]]],
+        3: ["availability": "available", "freshness": "current", "data": ["thermals": ["fans": fans, "sensors": sensors]]],
         5: ["availability": "available", "freshness": "current", "data": ["drives": [["device_id": "diskA", "model": "SSD", "temperature_celsius": 42]]]],
       ]
       var builder = PageBuilder(.thermals, topics, [:], Preferences())
       let page = builder.build()
+      let batteryChannels = page.rows.filter { $0.group == "Battery" }
+      guard Set(batteryChannels.map(\.id)).count == 2,
+        Set(batteryChannels.map(\.value)) == ["30.0 °C", "32.0 °C"]
+      else { throw MonitorError("Same-name battery channels lost their individual readings.") }
       let available = page.metrics.filter { $0.sensorGroup == "Fans" }
       guard available.map(\.label) == ["Intake", "Exhaust"],
         available.map(\.value) == ["1600 RPM", "0%"],
@@ -415,7 +423,7 @@
       topics[3]?["freshness"] = "current"
       topics[5]?["availability"] = "error"
       var missingHealth = PageBuilder(.thermals, topics, [:], Preferences())
-      guard missingHealth.build().metrics.map(\.label) == ["Intake", "Exhaust"] else {
+      guard missingHealth.build().metrics.map(\.label) == ["Intake", "Exhaust", "Battery"] else {
         throw MonitorError("Unavailable drive data appeared in the live thermal summary.")
       }
 

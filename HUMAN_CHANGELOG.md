@@ -6,6 +6,14 @@ The newest section describes the monitoring update and the evidence behind it.
 
 ## A native Mac monitor
 
+- The Mac monitor now shows each readable battery and power-management temperature even when several sensors have the same name.
+
+- Closing the terminal or app during a diagnostic check now stops its helper on Mac and Linux. Behind the scenes, the Linux installer tests can set up their shell without relying on unrelated download servers.
+
+- The terminal uses less CPU while waiting for a keypress. Behind the scenes, a failed shutdown test now identifies which part of the monitor kept running.
+
+- Behind the scenes, the Windows tests now identify which shell had trouble returning diagnostic output.
+
 - The Linux app uses less memory on older desktops that load a second graphics driver when opening the window.
 
 - Behind the scenes, the Windows and Linux apps on Intel and AMD computers do less arithmetic when blending text and edges. The displayed colors stay the same.
