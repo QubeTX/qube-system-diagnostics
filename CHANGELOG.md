@@ -4,6 +4,12 @@ All notable changes to SD-300 will be documented in this file.
 
 ## 4.2.0 (unreleased)
 
+- On x86-64, quantize software-rendered color channels and light-table indexes using a widened half-step and integer conversion. Boundary tests cover every byte and lookup index.
+
+- On macOS, read the NVMe SMART health log from whole physical drives using the read-only IOKit interface. The collector reports the composite temperature and its source in the terminal, native app and diagnostic export. Unknown storage stacks, unsupported devices and denied reads use the existing diskutil inventory and health provider.
+
+- Initialize the glyph path builder by resetting its cursor and length. The previous optimized x86-64 binary cleared 39,456 bytes for an uncached outline. The renderer reads only the elements appended for the current glyph.
+
 - Paint registered-font text from its per-character measurements on Windows and Linux. Preserve the exact rounded positions of wrapped and clipped text, and keep contextual font providers on their own measurement path. Mac interaction reports now distinguish main-thread CPU from elapsed time inside Core Animation commits.
 
 - Retain native AppKit rows as an inventory grows or shrinks. Keep accessible text and identity-based selection current, including when filtering, sorting or scrolling. Record the preceding section and the timing around page delivery in Mac navigation reports.

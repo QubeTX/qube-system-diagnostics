@@ -1,0 +1,76 @@
+diff --git a/gui/patches/native-sdk-0.5.4-software-render.patch b/gui/patches/native-sdk-0.5.4-software-render.patch
+--- a/gui/patches/native-sdk-0.5.4-software-render.patch
++++ b/gui/patches/native-sdk-0.5.4-software-render.patch
+@@ -4293,3 +4293,21 @@
+                  };
+              }
+              noteCanvasFontsChanged(self);
++diff --git a/src/runtime/canvas_widget_display.zig b/src/runtime/canvas_widget_display.zig
++--- a/src/runtime/canvas_widget_display.zig
+++++ b/src/runtime/canvas_widget_display.zig
++@@ -325,7 +325,13 @@
++             defer launch_timing.lapOnce("first_display_list_emitted");
++ 
++             var commands: [max_canvas_commands_per_view]canvas.CanvasCommand = undefined;
++-            var chrome_storage = CanvasDisplayListScratch{};
+++            // The display list owns only the written prefix of each buffer.
+++            // Initialize those lengths without clearing the unused backing storage.
+++            var chrome_storage: CanvasDisplayListScratch = undefined;
+++            chrome_storage.gradient_stop_count = 0;
+++            chrome_storage.path_element_count = 0;
+++            chrome_storage.glyph_count = 0;
+++            chrome_storage.text_len = 0;
++             var builder = canvas.Builder.init(&commands);
++             const current = self.views[view_index].canvasDisplayList();
++             const prefix_count = self.views[view_index].canvas_widget_display_list_prefix_count;
+diff --git a/gui/toolchain-lock.json b/gui/toolchain-lock.json
+--- a/gui/toolchain-lock.json
++++ b/gui/toolchain-lock.json
+@@ -8,7 +8,7 @@
+     "npm_git_head": "349618a1385dedea361fbfe3b74ddba40ab6ee66",
+     "zig_content_hash": "native_sdk-0.1.0-hzDzQo8l5gCK6W8hPyRC4voBqyQU8bhy6ktUDXKIqWlb",
+     "renderer_patch": "patches/native-sdk-0.5.4-software-render.patch",
+-    "renderer_patch_sha256": "1cc8b829580292e05216dff36a2fd6db5bef6921f21c284e1f278ac3644046c5"
++    "renderer_patch_sha256": "513d9d508f208a3007a4cc211a71f493fdf66e2cd10c2ebf2f13d286b7c89b73"
+   },
+   "zig": {
+     "version": "0.16.0",
+diff --git a/scripts/prepare-native-sdk.mjs b/scripts/prepare-native-sdk.mjs
+--- a/scripts/prepare-native-sdk.mjs
++++ b/scripts/prepare-native-sdk.mjs
+@@ -17,10 +17,11 @@
+   tarball: "https://registry.npmjs.org/@native-sdk/cli/-/cli-0.5.4.tgz",
+   integrity: "sha512-8ixE8TjN2zQ+9rnnpjOnmHDeloyvKBc9CKXVUdYxge63fSKn6AH3rodRcdE6EYQiAIDYzQiJSr8AKT1qdFcABA==",
+   zigHash: "native_sdk-0.1.0-hzDzQo8l5gCK6W8hPyRC4voBqyQU8bhy6ktUDXKIqWlb",
+-  patchHash: "1cc8b829580292e05216dff36a2fd6db5bef6921f21c284e1f278ac3644046c5",
++  patchHash: "513d9d508f208a3007a4cc211a71f493fdf66e2cd10c2ebf2f13d286b7c89b73",
+ };
+ 
+ const files = new Map([
++  ["src/runtime/canvas_widget_display.zig", ["2770904c329e09f630fbe0dca6d7d50285d745924847af9980fe185023f96c7e", "3d772a269ce37cd2ef514ff7d93fd2c94f041683c7b6c0ad0208145ec2fd3f77"]],
+   ["src/runtime/frame_profile.zig", ["d1778f5d91066a77fedd47bb8979afd3ec4b3d4101709104edb90177b34e0528", "8ecfd3af2f5bd9400a43513916a34882c522ad8c9f75e5caaf3b5284834a7b31"]],
+   ["src/runtime/flow.zig", ["e7bf9baa57457d0835129272a8cb6c9f07ad5a1d77978acc32babf9f85cfad78", "f584ddb37c6e42aaf466bccf821305497f6a66b58b099a01ad96ec4429002891"]],
+   ["src/runtime/gpu_surface_events.zig", ["9ed40fbfb87ec9ad5011815e9d5ab760b8aff270516a2f77eec32e2a66acc439", "0a236f16201f7486be6db3e4fe216a2eecb9c4d14cb0c6e32ef6e3e75a998290"]],
+diff --git a/scripts/prepare-native-sdk.ps1 b/scripts/prepare-native-sdk.ps1
+--- a/scripts/prepare-native-sdk.ps1
++++ b/scripts/prepare-native-sdk.ps1
+@@ -15,7 +15,7 @@
+ $requiredTarball = "https://registry.npmjs.org/@native-sdk/cli/-/cli-0.5.4.tgz"
+ $requiredIntegrity = "sha512-8ixE8TjN2zQ+9rnnpjOnmHDeloyvKBc9CKXVUdYxge63fSKn6AH3rodRcdE6EYQiAIDYzQiJSr8AKT1qdFcABA=="
+ $requiredZigHash = "native_sdk-0.1.0-hzDzQo8l5gCK6W8hPyRC4voBqyQU8bhy6ktUDXKIqWlb"
+-$requiredPatchHash = "1cc8b829580292e05216dff36a2fd6db5bef6921f21c284e1f278ac3644046c5"
++$requiredPatchHash = "513d9d508f208a3007a4cc211a71f493fdf66e2cd10c2ebf2f13d286b7c89b73"
+ 
+ if (-not (Test-Path -LiteralPath $sdkRoot -PathType Container)) {
+     throw "The project-local Native SDK is missing. Run npm ci in '$gui' first."
+@@ -43,6 +43,10 @@
+ }
+ 
+ $files = [ordered]@{
++    "src/runtime/canvas_widget_display.zig" = @{
++        Pristine = "2770904c329e09f630fbe0dca6d7d50285d745924847af9980fe185023f96c7e"
++        Patched = "3d772a269ce37cd2ef514ff7d93fd2c94f041683c7b6c0ad0208145ec2fd3f77"
++    }
+     "src/runtime/frame_profile.zig" = @{
+         Pristine = "d1778f5d91066a77fedd47bb8979afd3ec4b3d4101709104edb90177b34e0528"
+         Patched = "8ecfd3af2f5bd9400a43513916a34882c522ad8c9f75e5caaf3b5284834a7b31"

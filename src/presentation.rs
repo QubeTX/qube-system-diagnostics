@@ -38,6 +38,7 @@ pub enum Target {
     Module(usize),
     Partition(usize),
     Drive(usize),
+    DriveTemperature(usize),
     Activity(usize),
     Gpu(usize),
     Interface(usize),
@@ -520,6 +521,20 @@ impl Presentation {
                         Target::Sensor(i),
                     );
                 }
+                #[cfg(target_os = "macos")]
+                if fresh(app, "health") {
+                    for (i, drive) in s.disk_health.drives.iter().enumerate() {
+                        if let Some(temp) = drive.temperature_celsius {
+                            add(
+                                format!("drive-temp:{}", drive.device_id),
+                                drive.model.clone(),
+                                format_temp(temp, app.temp_unit),
+                                drive.health_source.clone(),
+                                Target::DriveTemperature(i),
+                            );
+                        }
+                    }
+                }
                 for (i, f) in s.thermals.fans.iter().enumerate() {
                     add(
                         f.device_id
@@ -649,7 +664,9 @@ impl Presentation {
                     }
                     Target::Module(i) => json!(s.memory.modules[i]),
                     Target::Partition(i) => json!(s.disk.partitions[i]),
-                    Target::Drive(i) => json!(s.disk_health.drives[i]),
+                    Target::Drive(i) | Target::DriveTemperature(i) => {
+                        json!(s.disk_health.drives[i])
+                    }
                     Target::Activity(i) => json!(s.disk_activity.devices[i]),
                     Target::Gpu(i) => json!(s.gpu.adapters[i]),
                     Target::Interface(i) => {
@@ -729,6 +746,14 @@ impl Presentation {
                 .into(),
             );
         }
+        let lane = if matches!(
+            v.rows.get(v.selected).map(|r| &r.target),
+            Some(Target::DriveTemperature(_))
+        ) {
+            "health"
+        } else {
+            lane
+        };
         v.status = s
             .samples
             .get(lane)
@@ -829,6 +854,43 @@ fn flatten(lines: &mut Vec<String>, prefix: &str, value: &Value, depth: usize) {
 #[cfg(test)]
 mod clock_tests {
     use super::*;
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn drive_temperature_follows_the_health_capture() {
+        let mut app = App::new(Some(DiagnosticMode::Technician));
+        app.current_section = Section::Thermals;
+        app.presentation_time_ms = 100_000;
+        app.snapshot.disk_health.drives.push(serde_json::from_value(json!({
+            "device_id": "/dev/disk2", "model": "Test SSD", "media_type": "nvme",
+            "health_status": "healthy", "temperature_celsius": 32.85, "health_source": "IOKit NVMe SMART health log"
+        })).unwrap());
+        assert!(!Presentation::prepare(&app)
+            .rows
+            .iter()
+            .any(|r| r.id == "drive-temp:/dev/disk2"));
+        app.snapshot.samples.insert(
+            "health".into(),
+            crate::collectors::sampling::SampleMeta {
+                sequence: 1,
+                captured_unix_ms: 99_000,
+                expected_interval_ms: 60_000,
+                observation: Observation::available("NVMe"),
+                ..Default::default()
+            },
+        );
+        app.view.selected_id = Some("drive-temp:/dev/disk2".into());
+        let view = Presentation::prepare(&app);
+        let row = view
+            .rows
+            .iter()
+            .find(|r| r.id == "drive-temp:/dev/disk2")
+            .unwrap();
+        assert_eq!(row.name, "Test SSD");
+        assert_eq!(row.state, "IOKit NVMe SMART health log");
+        assert!(matches!(row.target, Target::DriveTemperature(0)));
+        assert!(view.status.contains("1000 ms old"), "{}", view.status);
+    }
 
     #[test]
     fn future_captures_are_not_presented_as_current_or_zero_age() {

@@ -14,6 +14,12 @@ The documented physical checklist passes on at least one real Mac.
 
 ## Verification
 
+- 2026-12-11 — On 314f056 the physical M6 passed 900 seconds each of Thermals and terminal monitoring. It averaged 1.281% and 1.728% CPU respectively, with peak summed RSS of 148.52 and 58.42 MiB. Four persistent collectors ran. Both apps exited cleanly and terminal restoration passed.
+
+- 2026-12-11 — The native health collector matched the complete diskutil physical inventory, model and health state on this M6. The named-disk route returned the same device and the partition route was rejected. The abb685e collector returned no SSD temperature. The candidate returned a live temperature without elevation. ARM64 build, engine self-test, path scan and Intel C compilation passed.
+
+- 2026-12-11 — Compact User Processes took 15.140 ms in the unlocked M6 repeat. Technician navigation from Processes to CPU took 17.923 ms compact and 17.903 ms wide. All exports and shutdown passed.
+
 - 2026-12-11 — On 61fd208 the terminal ran for 900.054 seconds, with all four persistent workers, at 1.911% CPU, 61.47 MiB summed RSS and 23.14 MiB physical footprint. Terminal restoration and shutdown passed. In PR CI 48841146584, committing the first hosted Thermals-to-Drivers frame took 173.891 ms. Combining the backing layers of each table row was rejected after physical navigation exceeded the frame limit.
 
 - 2026-12-11 — The M6 completed compact and wide navigation in both modes, keyboard switching, live refresh, both exports and shutdown. Retained the original cohort thresholds. Full CI 48838955945 was requested on f1c7c8b. The four persistent processes are present in the normal executable retest.
@@ -46,9 +52,15 @@ The documented physical checklist passes on at least one real Mac.
 
 ## Status
 
-The physical M6 passed all twelve GUI interaction cohorts and the full TUI resource test. Resolve hosted responsiveness and complete platform qualification before deployment.
+The M6 passed both sustained foreground workloads. Hosted navigation, full resource qualification, the physical Windows display check and the release lifecycle remain open.
 
 ## Activity
+
+- 2026-12-11 — Both native Mac builds in 48863147328 exported redacted data and shut down cleanly. First Drivers frame work measured 238.469 ms on Apple Silicon and 230.887 ms on Intel.
+
+- 2026-12-11 — On the unlocked M6, both compact Processes visits were within 14.094 ms in User mode and 6.957 ms in Technician mode. The return to CPU in compact Technician mode took 17.490 ms, both exports passed, and the app shut down cleanly. PR #18, abb685e, CI 48855785565.
+
+- 2026-12-11 — 21093b2 retained the Mac interaction and foreground resource failures. Both hosted Apple Silicon and Intel completed native interaction and export checks with navigation overruns in run 48847775216.
 
 - 2026-12-11 — The physical M6 passed all twelve GUI interaction cohorts and the full TUI resource test. Resolve hosted responsiveness and complete platform qualification before deployment. PR #18, run 48841146584.
 
