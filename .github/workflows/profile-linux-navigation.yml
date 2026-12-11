@@ -31,9 +31,18 @@ jobs:
       - name: Verify optimized glyph scratch initialization
         run: |
           set -euo pipefail
-          exe=$(find gui/node_modules/@native-sdk/cli/.zig-cache -type f -name test -executable | head -1)
-          test -n "$exe"
-          nm -an "$exe" | grep -F drawGlyphBox | cut -c1-150
+          exe=$(python3 - <<'PY'
+          import os,pathlib,subprocess
+          root=pathlib.Path(os.environ["ZIG_LOCAL_CACHE_DIR"])/"o"
+          for p in root.glob("*/*"):
+              if not p.is_file() or not os.access(p,os.X_OK) or p.stat().st_size < 1000000: continue
+              out=subprocess.run(["nm","-an",str(p)],capture_output=True)
+              if b"ReferenceRenderSurface.drawGlyphBox" in out.stdout:
+                  print(p)
+                  break
+          else: raise SystemExit("No canvas test binary with a glyph drawing symbol in "+str(root))
+          PY
+          )
           objdump -d --no-show-raw-insn "$exe" | python3 -c '
           import sys,re
           active=False
