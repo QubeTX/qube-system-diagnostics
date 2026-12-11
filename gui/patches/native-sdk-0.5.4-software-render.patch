@@ -985,7 +985,7 @@ index 5ad2932..9e84877 100644
      if (!host || !host->tray_active) return 0;
      host->tray_items.clear();
 diff --git a/src/primitives/canvas/reference.zig b/src/primitives/canvas/reference.zig
-index bbf819b583b28eb21eead3f69fb1baec6c92cfc1..4f424ac2cce8e7dcdd0c106ca454104c7f54fe20 100644
+index bbf819b583b28eb21eead3f69fb1baec6c92cfc1..832a4b4db6fd33a3f425982cf7ffe40df581cc3f 100644
 --- a/src/primitives/canvas/reference.zig
 +++ b/src/primitives/canvas/reference.zig
 @@ -84,6 +84,56 @@ const referenceDistanceToSegment = reference_paths.referenceDistanceToSegment;
@@ -1873,7 +1873,7 @@ index bbf819b583b28eb21eead3f69fb1baec6c92cfc1..4f424ac2cce8e7dcdd0c106ca454104c
  
  fn referencePixelCenter(x: usize, y: usize) geometry.PointF {
      return geometry.PointF.init(@as(f32, @floatFromInt(x)) + 0.5, @as(f32, @floatFromInt(y)) + 0.5);
-@@ -1193,6 +1872,106 @@ fn referenceSampleLinearGradient(gradient: LinearGradient, transform: Affine, po
+@@ -1193,6 +1872,120 @@ fn referenceSampleLinearGradient(gradient: LinearGradient, transform: Affine, po
      return previous.color;
  }
  
@@ -1942,6 +1942,20 @@ index bbf819b583b28eb21eead3f69fb1baec6c92cfc1..4f424ac2cce8e7dcdd0c106ca454104c
 +    }
 +};
 +
++test "opaque source-over destination matches straight-alpha composition" {
++    for (0..256) |destination| {
++        const channel: u8 = @intCast(destination);
++        const dst = [4]u8{ channel, 255 - channel, channel / 2, 255 };
++        for (0..256) |alpha| {
++            const source = Color.rgba8(255 - channel, channel, 53, @intCast(alpha));
++            for ([_]f32{ 0, 0.00031, 0.123, 0.5, 0.9997, 1 }) |opacity| {
++                const expected = blendOverStraightAlpha(dst, source, source.a * opacity);
++                try std.testing.expectEqual(expected, blendRgba8(dst, source, opacity));
++            }
++        }
++    }
++}
++
 +test "transparent fills preserve every destination channel and alpha" {
 +    var pixels: [4]u8 = undefined;
 +    const surface = try ReferenceRenderSurface.init(1, 1, &pixels);
@@ -1980,6 +1994,32 @@ index bbf819b583b28eb21eead3f69fb1baec6c92cfc1..4f424ac2cce8e7dcdd0c106ca454104c
  fn referenceMixColor(a: Color, b: Color, t: f32) Color {
      const value = std.math.clamp(t, 0, 1);
      return .{
+@@ -1654,6 +2447,25 @@ fn rgba8ToColor(pixel: [4]u8) Color {
+ 
+ fn blendRgba8(dst: [4]u8, src: Color, opacity: f32) [4]u8 {
+     const src_a = std.math.clamp(src.a * std.math.clamp(opacity, 0, 1), 0, 1);
++    // Source-over onto an opaque pixel retains unit alpha. Match the scalar
++    // operation order for RGB, skipping the destination alpha conversion and
++    // three straight-alpha divisions on the common opaque window surface.
++    if (dst[3] == 255) {
++        const remaining = 1 - src_a;
++        const dst_r = @as(f32, @floatFromInt(dst[0])) / 255.0;
++        const dst_g = @as(f32, @floatFromInt(dst[1])) / 255.0;
++        const dst_b = @as(f32, @floatFromInt(dst[2])) / 255.0;
++        return .{
++            colorChannelToByte(std.math.clamp(src.r, 0, 1) * src_a + dst_r * remaining),
++            colorChannelToByte(std.math.clamp(src.g, 0, 1) * src_a + dst_g * remaining),
++            colorChannelToByte(std.math.clamp(src.b, 0, 1) * src_a + dst_b * remaining),
++            255,
++        };
++    }
++    return blendOverStraightAlpha(dst, src, src_a);
++}
++
++fn blendOverStraightAlpha(dst: [4]u8, src: Color, src_a: f32) [4]u8 {
+     const dst_a = @as(f32, @floatFromInt(dst[3])) / 255.0;
+     const out_a = src_a + dst_a * (1 - src_a);
+     if (out_a <= 0) return .{ 0, 0, 0, 0 };
 diff --git a/src/primitives/canvas/reference_memo.zig b/src/primitives/canvas/reference_memo.zig
 index cca05e7..f3070d6 100644
 --- a/src/primitives/canvas/reference_memo.zig

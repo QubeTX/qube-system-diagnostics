@@ -4,6 +4,8 @@ All notable changes to SD-300 will be documented in this file.
 
 ## 4.2.0 (unreleased)
 
+- Optimize software compositing over opaque destinations on Windows and Linux. Compare RGB and alpha output against straight-alpha reference arithmetic across 393,216 channel, alpha and opacity combinations.
+
 - Include every measured fan and SMART drive temperature in the Mac thermal summary. Test fan readings with missing firmware maxima and valid zero speeds. Build section-specific filters on demand and honor the system and app Reduce Motion preferences during navigation.
 - Record section-level AppKit timing and owned window bounds in qualification reports. Run extended resource measurements after a successful production build even if interaction timing fails, retaining both verdicts.
 

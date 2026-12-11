@@ -30,6 +30,8 @@ Physical M6 qualification is active. The AppKit dashboard, compact sidebar, temp
 
 ## Activity
 
+- 2026-12-11 — Windows native premerge run 48751758029 passed on 41ffbc0. Global and Corporate MSI and EXE tests passed installation, update-origin discovery, real version transitions, legacy MSI rollback and immutable public 2.0.6 migration. The final changed source still requires native qualification.
+
 - 2026-12-11 — Signed-in dispatches started the Windows composite installer and native resource checks for 41ffbc0 (48751758029 and 48751805640). Physical M6 Thermals measured 1.333% CPU and 153.375 MiB RSS across 15 minutes. Investigate reported hidden-window visibility and remaining native timing failures before promotion.
 
 - 2026-12-11 — Current AppKit panels passed complete functional navigation, both redacted exports and a two-minute physical resource smoke. Worst Mac navigation p95 29.579 ms still exceeds 16.7 ms. Gate release on functional installer checks, full resources, timing and verified public installation.
