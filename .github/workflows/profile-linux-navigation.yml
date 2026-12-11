@@ -7,6 +7,7 @@ permissions:
   actions: read
 jobs:
   profile:
+    if: false
     runs-on: ubuntu-22.04
     timeout-minutes: 12
     steps:
@@ -47,10 +48,9 @@ jobs:
           path: navigation-profile.txt
           if-no-files-found: error
   mac:
-    if: false
-    name: Trace the first Drivers visit (${{ matrix.target }})
+    name: Compare native driver filter controls (${{ matrix.target }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 12
+    timeout-minutes: 22
     strategy:
       fail-fast: false
       matrix:
@@ -86,24 +86,41 @@ jobs:
         run: |
           set -euo pipefail
           cp -R gui-macos target/trace/src
-          python3 scripts/add-navigation-sampler.py target/trace/src/Qualification.swift
           echo 'let buildVersion = "4.2.0"' > target/trace/BuildVersion.swift
           xcrun tapi stubify -o target/trace/engine.tbd target/trace/libsd300_engine.dylib
           xcrun clang -arch ${{ matrix.arch }} -mmacosx-version-min=11.0 -O2 -c gui/src/platform/lifecycle_unix.c -o target/trace/lifecycle.o
-          xcrun swiftc -swift-version 5 -target ${{ matrix.arch }}-apple-macosx11.0 -O -g -whole-module-optimization -import-objc-header gui-macos/Engine.h -D QUALIFICATION target/trace/src/*.swift target/trace/BuildVersion.swift target/trace/lifecycle.o target/trace/engine.tbd -Xlinker -rpath -Xlinker @executable_path -o target/trace/sd300-gui
-      - name: Capture the main-thread stack while showing Drivers
+          for version in original toggle; do
+            if [[ "$version" == toggle ]]; then
+              python3 - <<'PY'
+          from pathlib import Path
+          p=Path('target/trace/src/Dashboard.swift')
+          s=p.read_text()
+          before='NSButton(checkboxWithTitle: "Needs attention", target: self, action: #selector(attentionChanged))'
+          after='NSButton(title: "Needs attention", target: self, action: #selector(attentionChanged))\n      toggle.setButtonType(.pushOnPushOff)\n      toggle.bezelStyle = .rounded'
+          assert s.count(before)==1
+          p.write_text(s.replace(before,after))
+          PY
+            fi
+          xcrun swiftc -swift-version 5 -target ${{ matrix.arch }}-apple-macosx11.0 -O -whole-module-optimization -import-objc-header gui-macos/Engine.h -D QUALIFICATION target/trace/src/*.swift target/trace/BuildVersion.swift target/trace/lifecycle.o target/trace/engine.tbd -Xlinker -rpath -Xlinker @executable_path -o "target/trace/$version"
+          done
+      - name: Compare the two filters in independent GUI sessions
         run: |
           set -euo pipefail
           python -m pip install 'psutil==7.2.2'
-          export SD300_MAC_SAMPLE_OUTPUT="$PWD/target/trace/drivers.sample"
-          python scripts/qualify-gui-interaction.py target/trace/sd300-gui --output target/trace/observed.json --revision '${{ github.sha }}' || echo "Observer-attached run is diagnostic only"
-          test -s "$SD300_MAC_SAMPLE_OUTPUT"
-          head -50 "$SD300_MAC_SAMPLE_OUTPUT"
+          for trial in original1 toggle1 toggle2 original2; do
+            cp "target/trace/${trial%[12]}" target/trace/sd300-gui
+            python scripts/qualify-gui-interaction.py target/trace/sd300-gui --output "target/trace/$trial.json" --revision '${{ github.sha }}' || echo "See the original timing verdict for $trial"
+            python - "target/trace/$trial.json" <<'PY'
+          import json,sys
+          d=json.load(open(sys.argv[1]))
+          assert d.get('clean_shutdown') and len(d.get('cohorts',[]))==12, d.get('failure')
+          cold=d['cohorts'][0]['navigation_samples']
+          print(sys.argv[1], [(n['section'],n['frame_work_us']) for n in cold if n['section']=='Drivers'], flush=True)
+          PY
+          done
       - uses: actions/upload-artifact@v6
         if: always()
         with:
-          name: cold-drivers-stack-${{ matrix.target }}
+          name: driver-filter-comparison-${{ matrix.target }}
           if-no-files-found: error
-          path: |
-            target/trace/drivers.sample
-            target/trace/observed.json
+          path: target/trace/*.json
