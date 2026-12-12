@@ -250,6 +250,15 @@ jobs:
           fi
           echo "dist ran successfully"
           cat plan-dist-manifest.json
+          # A PR only plans the archives, so catch a stale runner before merging.
+          jq -e '
+            [.ci.github.artifacts_matrix.include[]
+             | select(.targets | index("aarch64-apple-darwin"))
+             | [.runner, .host]] == [["macos-15", "aarch64-apple-darwin"]]
+          ' plan-dist-manifest.json || {
+            echo "::error::Expected one native Apple Silicon archive job on macos-15."
+            exit 1
+          }
           echo "manifest=$(jq -c "." plan-dist-manifest.json)" >> "$GITHUB_OUTPUT"
       - name: "Upload dist-manifest.json"
         uses: actions/upload-artifact@v6

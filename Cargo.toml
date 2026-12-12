@@ -121,6 +121,8 @@ cargo-dist-version = "0.31.0"
 allow-dirty = ["ci", "msi"]
 # CI backends to support
 ci = "github"
+# dist 0.31 defaults to the retired macos-14 image for Apple Silicon.
+github-custom-runners = { "aarch64-apple-darwin" = "macos-15" }
 # The installers to generate for each app
 # The composite Global/Corporate MSI lanes are built after the GUI companion
 # qualifies. Publishing cargo-dist's earlier CLI-only MSI would either fail on
