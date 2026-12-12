@@ -4,7 +4,7 @@ All notable changes to SD-300 will be documented in this file.
 
 ## 4.2.0
 
-- Record the 4.2.0 Mac release decision in ADR 0027. Report the original pointer-navigation and hosted Intel terminal CPU misses separately from release acceptance. Keep native keyboard and refresh gates enforced.
+- Record the 4.2.0 Mac release decision in ADR 0027. Report the original Mac page-drawing and hosted Intel terminal CPU misses separately from release acceptance. Enforce the native keyboard response and ordinary refresh limits.
 
 - Convert native alignment rectangles into full AppKit control frames in Mac dashboard strips. Check both header controls at the compact window size on every section.
 

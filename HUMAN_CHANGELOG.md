@@ -6,7 +6,7 @@ The newest section describes the monitoring update and the evidence behind it.
 
 ## A native Mac monitor
 
-- Some Macs take longer to open a section for the first time. In testing, the terminal also used slightly more processor time than planned on an Intel Mac.
+- Some Macs take longer to draw a section when you open it from the sidebar or with a keyboard shortcut. In testing, the terminal also used slightly more processor time than planned on an Intel Mac.
 
 - The Actions and Inspector buttons show their full names on older Macs, including in compact windows.
 

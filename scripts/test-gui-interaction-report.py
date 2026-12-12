@@ -179,7 +179,7 @@ class ReleaseAcceptanceTests(unittest.TestCase):
         base = self.report()
         base.update(refresh_elapsed_gate=True, verified_exports=["redacted snapshot", "capabilities"])
         for row in base["cohorts"]:
-            row.update(frame_work_p95_us=300000 if row["kind"] == "navigation" else 14000)
+            row.update(frame_work_p95_us={"navigation": 300000, "keyboard": 17113, "refresh": 14000}[row["kind"]])
             if row["kind"] == "refresh":
                 row["frame_work_total_max_us"] = 26000
             else:
@@ -194,14 +194,15 @@ class ReleaseAcceptanceTests(unittest.TestCase):
                                   ("4.2.0", "win32"), ("4.2.0", "linux")):
             self.assertFalse(assess(copy.deepcopy(base), version, platform))
         for key, value in (("verified_exports", []), ("refresh_elapsed_gate", False),
+                           ("refresh_stall_gate", False),
                            ("clean_shutdown", False), ("failure_type", "RuntimeError")):
             self.assertFalse(assess(dict(copy.deepcopy(base), **{key: value})))
         for kind, metric, value in (("keyboard", "input_latency_p95_us", 50001),
-                                    ("keyboard", "frame_work_p95_us", 16701),
                                     ("refresh", "frame_work_p95_us", 16701),
                                     ("refresh", "frame_work_total_max_us", 100001)):
             report = copy.deepcopy(base)
             next(row for row in report["cohorts"] if row["kind"] == kind)[metric] = value
+            report.update(interaction.timing_verdict(report["cohorts"], "4.2.0", "darwin"))
             self.assertFalse(assess(report))
 
     def test_other_versions_and_platforms_still_fail(self):
