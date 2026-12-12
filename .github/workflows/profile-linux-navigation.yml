@@ -11,10 +11,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {os: macos-15, target: macos-arm64}
-          - {os: windows-2025, target: windows-x86_64}
-          - {os: ubuntu-24.04, target: linux-gnu-x86_64}
-          - {os: ubuntu-24.04-arm, target: linux-gnu-arm64}
+          - {os: ubuntu-24.04, target: linux-musl-x86_64}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 14
     env:
@@ -79,7 +76,10 @@ jobs:
           set -euo pipefail
           if [[ "$TARGET" == linux-musl-x86_64 ]]; then
             docker run --rm -e TARGET -e BUNDLE -e CANDIDATE -e RUNNER_OS -v "$PWD:/work" -w /work alpine:3.20 sh -ceu '
-              apk add --no-cache bash dbus xauth xvfb xvfb-run xdotool python3 py3-psutil
+              apk add --no-cache bash dbus xauth xvfb xvfb-run xdotool python3 py3-pip gcc musl-dev linux-headers python3-dev
+              python3 -m venv /tmp/measure
+              export PATH=/tmp/measure/bin:$PATH
+              python -m pip install --disable-pip-version-check psutil==7.2.2
               exec bash measure.sh "$1"
             ' sh "$1"
           else
