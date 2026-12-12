@@ -1,4 +1,4 @@
-name: Attribute Mac Processes submission time to visible cell drawing and AppKit
+name: Compare cached table contents with ordinary Mac drawing on the same runners
 on:
   push:
     branches: [codex/sd300-420-linux-navigation-profile]
@@ -34,50 +34,77 @@ jobs:
         with:
           run-id: 48929198703
           github-token: ${{ github.token }}
-          name: sd300-native-gui-${{ matrix.target }}
+          name: interaction-build-${{ matrix.target }}
           path: old
-      - name: Build an interaction binary with numeric refresh phase tracing
+      - name: Compile the Mac table cache trial
         working-directory: product
         run: |
           set -euo pipefail
+          mkdir control
+          tar -xf ../old/appkit.tar -C control
           python -m pip install --disable-pip-version-check 'psutil==7.2.2'
           python - <<'PY'
           from pathlib import Path
           p=Path('gui-macos/ReadingTable.swift')
-          src=p.read_text().replace('import AppKit','''import AppKit
-          enum CellCost {
-            static var draws = 0
-            static var cpu: UInt64 = 0
-            static var updates = 0
-          }''')
-          src=src.replace('    text = value','    CellCost.updates += 1\n    text = value')
-          src=src.replace('    let font = Self.font','''    let t = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
-              defer {
-                CellCost.cpu += clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - t
-                CellCost.draws += 1
+          s=p.read_text().replace('    super.init(frame: frame)','''    super.init(frame: frame)
+              wantsLayer = true
+              layerContentsRedrawPolicy = .onSetNeedsDisplay''')
+          a=s.index('  override func draw(');b=s.index('  override func viewDidChangeEffectiveAppearance',a)
+          src='''  private static let cache: NSCache<NSString, CGImage> = {
+              let images = NSCache<NSString, CGImage>()
+              images.countLimit = 96
+              images.totalCostLimit = 4 * 1024 * 1024
+              return images
+            }()
+            override var wantsUpdateLayer: Bool { true }
+            override func setFrameSize(_ size: NSSize) {
+              if size != frame.size { needsDisplay = true }
+              super.setFrameSize(size)
+            }
+            override func viewDidChangeBackingProperties() {
+              super.viewDidChangeBackingProperties()
+              needsDisplay = true
+            }
+            override func updateLayer() {
+              guard let layer = layer else { return }
+              let scale = window?.backingScaleFactor ?? 1
+              let width = Int(ceil(bounds.width * scale))
+              let height = Int(ceil(bounds.height * scale))
+              guard width > 0, height > 0, !text.isEmpty else {
+                layer.contents = nil
+                return
               }
-              let font = Self.font''')
-          p.write_text(src)
-          p=Path('gui-macos/Qualification.swift')
-          src=p.read_text().replace('      try await withCheckedThrowingContinuation { continuation in\n        let timeout = Timer.scheduledTimer(withTimeInterval: 6', '''      CellCost.draws = 0
-                CellCost.cpu = 0
-                CellCost.updates = 0
-                return try await withCheckedThrowingContinuation { continuation in
-                  let timeout = Timer.scheduledTimer(withTimeInterval: 6''')
-          src=src.replace('          sample.section = .processes','''          phases["cellCPU"] = Double(CellCost.cpu) / 1000
-                    phases["draws"] = Double(CellCost.draws)
-                    phases["updates"] = Double(CellCost.updates)
-                    sample.section = .processes''')
-          src=src.replace('        row["frame_work_samples_us"] =', '''        row["refresh_samples"] = values.map { sample -> Object in
-                    ["elapsed_us": Int(ceil(sample.elapsed)), "work_us": Int(ceil(sample.work)),
-                     "phases": sample.phases.mapValues { Int(ceil($0)) }]
-                  }
-                  row["frame_work_samples_us"] =''')
-          p.write_text(src)
+              let color = backgroundStyle == .emphasized ? NSColor.alternateSelectedControlTextColor : .labelColor
+              let key = "\\(width):\\(height):\\(scale):\\(color.cgColor):\\(text)" as NSString
+              if let image = Self.cache.object(forKey: key) {
+                layer.contents = image
+                return
+              }
+              guard let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8,
+                bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else {
+                layer.contents = nil
+                return
+              }
+              context.scaleBy(x: scale, y: scale)
+              NSGraphicsContext.saveGraphicsState()
+              NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: false)
+              drawLabel()
+              NSGraphicsContext.restoreGraphicsState()
+              let image = context.makeImage()
+              layer.contents = image
+              if let image = image {
+                Self.cache.setObject(image, forKey: key, cost: image.bytesPerRow * image.height)
+              }
+            }
+            override func draw(_ dirtyRect: NSRect) { drawLabel() }
+            private func drawLabel() {
+          '''
+          s=s[:a]+src+s[s.index('    let font = Self.font',a):];p.write_text(s)
           PY
           for build in diagnostic; do
             mkdir "$build"
-            src="../old/target/native-gui-stage/${{ matrix.target }}/app/zig-out/bin"
+            src=control
             cp "$src/sd300" "$src/libsd300_engine.dylib" "$build/"
             chmod +x "$build/sd300"
             xcrun tapi stubify -o "$build/engine.tbd" "$build/libsd300_engine.dylib"
@@ -85,28 +112,40 @@ jobs:
             echo 'let buildVersion = "4.2.0"' > "$build/BuildVersion.swift"
             xcrun swiftc -swift-version 5 -D QUALIFICATION -target ${{ matrix.arch }}-apple-macosx11.0 -O -whole-module-optimization -import-objc-header gui-macos/Engine.h gui-macos/*.swift "$build/BuildVersion.swift" "$build/lifecycle.o" "$build/engine.tbd" -Xlinker -rpath -Xlinker @executable_path -o "$build/sd300-gui"
           done
-      - name: Exercise the complete interaction suite with refresh tracing
+      - name: Compare window using first
         working-directory: product
         run: |
           set -euo pipefail
-          mkdir results
-          status=0
-          python scripts/qualify-gui-interaction.py diagnostic/sd300-gui --mac-width ${{ matrix.width }} --revision "$GITHUB_SHA" --output results/interaction.json || status=$?
-          echo "Original interaction exit $status"
-          python - <<'PYTHON'
-          import json
-          d=json.load(open('results/interaction.json'))
-          assert d.get('clean_shutdown') and len(d.get('verified_exports',[]))==2, d.get('failure')
-          assert len(d['cohorts']) == 6
-          assert all(r['width']==${{ matrix.width }} for r in d['cohorts'])
-          assert sum(r["frame_work_n"] for r in d['cohorts'] if r["kind"]=="refresh")==40
-          for r in d['cohorts']:
-              if r['kind'] == 'navigation': continue
-              print(r['kind'],r['width'],r['mode'],r['frame_work_p95_us'],r.get('slowest_phases_us'))
-          PYTHON
-          echo "Per-size diagnostics only. The full release check requires both widths."
+          mkdir -p results
+          script=scripts/qualify-gui-interaction.py
+          version=control
+          if [[ "${{ matrix.width }}" = 1180 ]]; then version=diagnostic; fi
+          file="results/$version.json"
+          python "$script" "$version/sd300-gui" --mac-width ${{ matrix.width }} --revision "$(cat control/revision)" --output "$file" || echo 'Timing result retained for comparison'
+          python - "$file" <<'PY'
+          import sys,json
+          d=json.load(open(sys.argv[1]))
+          assert d.get('clean_shutdown') and len(d.get('verified_exports', []))==2 and 'failure_type' not in d, d.get('failure')
+          assert len(d['cohorts']) == 6 and sum(r["frame_work_n"] for r in d['cohorts'] if r["kind"]=="refresh")==40
+          PY
+      - name: Compare window using second
+        working-directory: product
+        run: |
+          set -euo pipefail
+          mkdir -p results
+          script=scripts/qualify-gui-interaction.py
+          version=diagnostic
+          if [[ "${{ matrix.width }}" = 1180 ]]; then version=control; fi
+          file="results/$version.json"
+          python "$script" "$version/sd300-gui" --mac-width ${{ matrix.width }} --revision "$(cat control/revision)" --output "$file" || echo 'Timing result retained for comparison'
+          python - "$file" <<'PY'
+          import sys,json
+          d=json.load(open(sys.argv[1]))
+          assert d.get('clean_shutdown') and len(d.get('verified_exports', []))==2 and 'failure_type' not in d, d.get('failure')
+          assert len(d['cohorts']) == 6 and sum(r["frame_work_n"] for r in d['cohorts'] if r["kind"]=="refresh")==40
+          PY
       - uses: actions/upload-artifact@v6
         if: always()
         with:
-          name: submission-${{ matrix.arch }}-${{ matrix.width }}
+          name: cache-${{ matrix.arch }}-${{ matrix.width }}
           path: product/results/*.json
