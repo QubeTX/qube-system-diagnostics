@@ -1,0 +1,52 @@
+--- a/gui-macos/Monitor.swift
++++ b/gui-macos/Monitor.swift
+@@ -163,6 +163,7 @@
+     private(set) var navigationAppliedAt = 0.0
+     private(set) var lastNavigationPhases: [String: Double] = [:]
+     private(set) var qualificationRefreshCount = 0
++    private(set) var refreshPhases: [String: Double] = [:]
+     private(set) var qualificationRefreshStart = 0.0
+     private(set) var qualificationWorkStart = 0.0
+   #endif
+@@ -271,6 +272,14 @@
+                   ]
+                 }
+                 if section == .processes && !refresh {
++                  let applied = ProcessInfo.processInfo.systemUptime
++                  self.refreshPhases = [
++                    "queue": (samplingStarted - tickStarted) * 1_000_000,
++                    "sample": (sampled - samplingStarted) * 1_000_000,
++                    "delivery": (applying - sampled) * 1_000_000,
++                    "apply": (applied - applying) * 1_000_000,
++                    "appliedUptime": applied,
++                  ]
+                   self.qualificationRefreshStart = tickStarted
+                   self.qualificationWorkStart = workStart
+                   self.qualificationRefreshCount += 1
+--- a/gui-macos/Qualification.swift
++++ b/gui-macos/Qualification.swift
+@@ -239,6 +239,12 @@
+         if durations.count == values.count { breakdown[key] = Int(ceil(durations[rank])) }
+       }
+       row["phase_p95_us"] = breakdown
++      if kind != "navigation" {
++        row["phase_samples"] = values.map { sample -> Object in
++          ["elapsed_us": Int(ceil(sample.elapsed)), "frame_work_us": Int(ceil(sample.work)),
++           "phase_us": sample.phases.mapValues { Int(ceil($0)) }]
++        }
++      }
+       cohorts.append(row)
+     }
+ 
+@@ -488,7 +494,10 @@
+               }
+               var sample = Timing(
+                 since: model.qualificationRefreshStart, workStart: model.qualificationWorkStart)
+-              sample.phases = phases
++              sample.phases = phases.merging(model.refreshPhases) { current, _ in current }
++              if let applied = sample.phases.removeValue(forKey: "appliedUptime") {
++                sample.phases["applyToSettle"] = (lastSettleStarted - applied) * 1_000_000
++              }
+               refresh.append(sample)
+             }
+             try record(refresh, "refresh", width, mode)
