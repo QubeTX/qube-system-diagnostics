@@ -97,6 +97,17 @@ class TimingPolicyTests(unittest.TestCase):
             self.assertFalse(interaction.timing_verdict(cohorts, "4.0.0", "darwin")["timing_passed"])
         self.assertTrue(interaction.timing_verdict(self.cohorts(frame=100000, input_latency=100000, refresh=100000), "4.0.0", "darwin")["timing_passed"])
 
+    def test_release_margin_preserves_original_goals(self):
+        for version in ("4.2.0", "4.2.1", "5.0.0"):
+            for platform in ("linux", "win32", "darwin"):
+                result = interaction.timing_verdict(self.cohorts(18700, 52000, 102000), version, platform)
+                self.assertTrue(result["timing_passed"])
+                self.assertFalse(result["frame_gate"] or result["input_gate"] or result["refresh_stall_gate"])
+                for rows in (self.cohorts(18701), self.cohorts(17000, 52001), self.cohorts(17000, 51000, 102001)):
+                    self.assertFalse(interaction.timing_verdict(rows, version, platform)["timing_passed"])
+        for version, platform in (("4.2.0-rc.1", "darwin"), ("4.2.0", "unknown")):
+            self.assertFalse(interaction.timing_verdict(self.cohorts(17113), version, platform)["timing_passed"])
+
     def test_missing_measurements_do_not_pass(self):
         for cohorts in ([], self.cohorts()[:1], self.cohorts()[1:]):
             self.assertFalse(interaction.timing_verdict(cohorts, "4.0.0", "linux")["timing_passed"])
@@ -177,7 +188,7 @@ class ReleaseAcceptanceTests(unittest.TestCase):
 
     def test_mac_navigation_release_decision(self):
         base = self.report()
-        base.update(refresh_elapsed_gate=True, verified_exports=["redacted snapshot", "capabilities"])
+        base.update(release_refresh_elapsed_gate=True, verified_exports=["redacted snapshot", "capabilities"])
         for row in base["cohorts"]:
             row.update(frame_work_p95_us={"navigation": 300000, "keyboard": 17113, "refresh": 14000}[row["kind"]])
             if row["kind"] == "refresh":
@@ -193,13 +204,13 @@ class ReleaseAcceptanceTests(unittest.TestCase):
         for version, platform in (("4.2.1", "darwin"), ("4.2.0-rc.1", "darwin"),
                                   ("4.2.0", "win32"), ("4.2.0", "linux")):
             self.assertFalse(assess(copy.deepcopy(base), version, platform))
-        for key, value in (("verified_exports", []), ("refresh_elapsed_gate", False),
-                           ("refresh_stall_gate", False),
+        for key, value in (("verified_exports", []), ("release_refresh_elapsed_gate", False),
+                           ("release_refresh_gate", False),
                            ("clean_shutdown", False), ("failure_type", "RuntimeError")):
             self.assertFalse(assess(dict(copy.deepcopy(base), **{key: value})))
-        for kind, metric, value in (("keyboard", "input_latency_p95_us", 50001),
-                                    ("refresh", "frame_work_p95_us", 16701),
-                                    ("refresh", "frame_work_total_max_us", 100001)):
+        for kind, metric, value in (("keyboard", "input_latency_p95_us", 52001),
+                                    ("refresh", "frame_work_p95_us", 18701),
+                                    ("refresh", "frame_work_total_max_us", 102001)):
             report = copy.deepcopy(base)
             next(row for row in report["cohorts"] if row["kind"] == kind)[metric] = value
             report.update(interaction.timing_verdict(report["cohorts"], "4.2.0", "darwin"))

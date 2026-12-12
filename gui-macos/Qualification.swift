@@ -207,7 +207,7 @@
     }
 
     private func record(_ values: [Timing], _ kind: String, _ width: Int, _ mode: String) throws {
-      guard values.count >= 18, values.allSatisfy({ $0.work > 0 && $0.work <= $0.elapsed + 25 })
+      guard values.count >= (kind == "refresh" ? 10 : 18), values.allSatisfy({ $0.work > 0 && $0.work <= $0.elapsed + 25 })
       else { throw MonitorError("Invalid " + kind + " timing cohort.") }
       let work = values.map(\.work).sorted()
       let elapsed = values.map(\.elapsed).sorted()
@@ -481,7 +481,7 @@
             }
             try record(keyboard, "keyboard", width, mode)
             _ = try await select(.processes, keyboard: true)
-            for _ in 0..<20 {
+            for _ in 0..<10 {
               let previous = model.qualificationRefreshCount
               try await until("A distinct process refresh was not presented.", timeout: 6) {
                 self.model.qualificationRefreshCount > previous

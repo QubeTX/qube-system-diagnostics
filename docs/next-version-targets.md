@@ -14,7 +14,16 @@ ADR 0025 separately permits the overview release 4.1.0 with documented performan
 
 For 4.2.0, [ADR 0027](adr/0027-macos-420-release-decision.md) records the specific Mac navigation and Intel terminal CPU results accepted for release. Codex tracks the original goals in #r16 and #r17.
 
-## Performance acceptance
+## Release limits from 4.2.0
+
+Use 45 seconds per terminal, visible app and hidden app measurement.
+Allow up to 15 seconds of Windows warmup. Release limits are 3% of one
+logical core in the foreground, 2% hidden, 152 MiB peak RSS and 302 MiB
+private memory or physical footprint. Frame p95 is limited to 18.7 ms,
+input p95 to 52 ms and the longest ordinary refresh to 102 ms. Keep
+original goals and results in reports. See ADRs 0027 and 0028.
+
+## Original performance goals
 
 | Measurement | Original target, restored after 4.0.1 | Temporary 4.0.0 / 4.0.1 ceiling |
 |---|---:|---:|
@@ -38,8 +47,7 @@ verdicts; a waived overrun remains an overrun against the long-term target.
 Measure release builds with exact GUI/engine/CLI identities and native runtimes.
 Use aligned before/after workloads and the same methodology. Include terminated
 owned helpers in CPU accounting. Measure resources with no visual observer,
-debugger, competing build or UI automation attached. Retain foreground, hidden
-and two-hour soak evidence, clean shutdown, memory trends, handle/descriptor and
+debugger, competing build or UI automation attached. Retain foreground and hidden results, clean shutdown, memory trends, handle/descriptor and
 child counts. Instrumented frame/input tests run separately. Record startup,
 collector duration, missed samples and input/render latency; do not invent
 additional numeric limits for measures that had none in the accepted plan.

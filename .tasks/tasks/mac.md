@@ -14,6 +14,8 @@ The documented physical checklist passes on at least one real Mac.
 
 ## Verification
 
+- 2026-12-11 — CI 48919171586 reported ETXTBSY on Linux ARM64. Switched to a read-only helper fixture. The three worker protocol tests passed on the M6. Recheck all native platforms.
+
 - 2026-12-11 — Installed candidate 0bed235 in an isolated M6 home. Verified both frontends, 95 temperatures, one fan, compact controls, exports, repair, update and uninstall. Windows installer run 48900885051 passed.
 
 - 2026-12-11 — On macOS 15 the native header clipped Actions and Inspector at their intrinsic sizes. Full AppKit frame sizing displayed both titles. Run 48898419745 exercised their visible bounds on all nine compact pages on both Intel and Apple Silicon. Both exports and shutdown passed. The original navigation limits still failed.
@@ -70,9 +72,11 @@ The documented physical checklist passes on at least one real Mac.
 
 ## Status
 
-The M6 passed compact Processes navigation and focus, foreground memory, the terminal workload, the managed install lifecycle and sensor checks. Release qualification is in progress.
+The M6 passed compact Processes, focus, sensor checks and an isolated installation. The release and installation in the real account are pending.
 
 ## Activity
+
+- 2026-12-11 — The M6 passed compact Processes, focus, sensor checks and an isolated installation. The release and installation in the real account are pending. CI 48919171586 reported ETXTBSY on Linux ARM64. Switched to a read-only helper fixture. The three worker protocol tests passed on the M6. Recheck all native platforms.
 
 - 2026-12-11 — Recorded the 4.2.0 release scope in ADR 0027. The M6 passed compact Processes navigation and focus, foreground memory, the terminal workload, the managed install lifecycle and sensor checks. Release qualification is in progress.
 

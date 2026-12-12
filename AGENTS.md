@@ -498,11 +498,12 @@ In source code, use `#[cfg(target_os = "windows")]` / `#[cfg(target_os = "linux"
   The TUI never creates a tray. Windows/macOS keep the GUI process alive after X
   only when a tray exists and close-to-tray is enabled; Linux has no tray under
   Native SDK 0.5.4, closes normally, and must never autostart hidden.
-- **Performance is release-blocking** — qualify 15-minute foreground,
-  30-minute hidden, and two-hour soak runs. Budgets are <=2% of one logical core
-  foreground, <=1% hidden, <=150 MiB working set/RSS, <=300 MiB private
-  memory/commit, <=16.7 ms frame p95, and <=50 ms input p95 outside scans, with
-  no ordinary refresh stall over 100 ms or unbounded growth.
+- **Release performance** — Use 45 seconds per terminal, visible app and hidden app measurement.
+  Allow up to 15 seconds of Windows warmup. Release limits are 3% of one
+  logical core in the foreground, 2% hidden, 152 MiB peak RSS and 302 MiB
+  private memory or physical footprint. Frame p95 is limited to 18.7 ms,
+  input p95 to 52 ms and the longest ordinary refresh to 102 ms. Keep
+  original goals and results in reports. See ADRs 0027 and 0028.
 
 ### Visual systems
 

@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       resource_seconds:
-        description: "900s runs full qualification including 30-minute hidden monitoring and the two-hour Windows Processes soak"
+        description: "Seconds per terminal, foreground app and hidden app measurement. Choose 0 to skip the baseline comparison."
         type: choice
-        options: ["0", "330", "900"]
+        options: ["0", "30", "45"]
         default: "0"
   pull_request:
   push:

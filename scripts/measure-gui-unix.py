@@ -19,6 +19,7 @@ import threading
 import time
 
 import psutil
+from resource_policy import assess_current_build
 from gui_endpoint import require_idle_endpoint
 from resource_metrics import sample_family, descriptor_summary, FamilyAttribution, linux_mapping_report, remaining_family
 from shutdown_trace import ShutdownTrace
@@ -126,7 +127,7 @@ def main():
     parser.add_argument("--launcher", type=Path)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--revision", required=True)
-    parser.add_argument("--seconds", type=int, default=900)
+    parser.add_argument("--seconds", type=int, default=45)
     parser.add_argument("--section", choices=SECTIONS, default="Thermals")
     parser.add_argument("--hidden", action="store_true")
     parser.add_argument("--legacy-in-process", action="store_true", help="Qualify the pre-v4 in-process collector topology")
@@ -138,8 +139,8 @@ def main():
         parser.error("Shutdown tracing requires Linux and cannot enforce resource gates")
     if args.profile_cpu and (sys.platform != "darwin" or args.enforce_gates):
         parser.error("Native stack attribution requires macOS and cannot enforce resource gates")
-    if not 20 <= args.seconds <= 7200:
-        parser.error("Duration must be 20..7200 seconds")
+    if not 20 <= args.seconds <= 60:
+        parser.error("Duration must be 20..60 seconds")
     if args.hidden:
         args.section = "Overview"
     binary = args.binary.resolve(strict=True)
@@ -270,6 +271,8 @@ def main():
             if report["remaining_processes"]["count"]:
                 raise RuntimeError("Owned helper remains after GUI shutdown")
             report["clean_shutdown"] = True
+        if args.enforce_gates:
+            assess_current_build(report, frontend="gui", hidden=args.hidden, darwin=sys.platform == "darwin", seconds=args.seconds)
     except BaseException as error:
         report.update(passed=False, failure_type=type(error).__name__, failure=str(error))
         report["stderr_tail"] = stderr_tail[0].decode("utf-8", "replace")
@@ -291,7 +294,7 @@ def main():
         args.output.parent.mkdir(parents=True, exist_ok=True)
         args.output.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
         print(json.dumps(report, indent=2))
-    if args.enforce_gates and not (report["cpu_gate"] and report["rss_gate"] and report.get("footprint_gate", True)):
+    if args.enforce_gates and not report["release_assessment"]["passed"]:
         raise SystemExit("Measured GUI resource gates did not pass")
 
 

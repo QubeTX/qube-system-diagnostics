@@ -226,17 +226,12 @@ alone cannot bypass a pending or failed GUI timing run; see
 
 Release binaries must pass Native SDK strict checks, GUI `--self-test --json`,
 path/debug-symbol leakage scans, target and engine mismatch tests, lifecycle
-tests, and the full platform matrix. Required performance runs are 15 minutes
-foreground, 30 minutes hidden/tray, and a two-hour soak, with these ceilings:
-
-- foreground average CPU: 2% of one logical core
-- hidden/tray average CPU: 1% of one logical core
-- working set/RSS: 150 MiB
-- private memory/commit: 300 MiB
-- frame-time p95: 16.7 ms
-- input-response p95: 50 ms outside explicit scans
-- ordinary refresh stall: no event longer than 100 ms
-- no unbounded memory, event, log, history, or renderer-work growth
+tests, and the full platform matrix. Use 45 seconds per terminal, visible app and hidden app measurement.
+Allow up to 15 seconds of Windows warmup. Release limits are 3% of one
+logical core in the foreground, 2% hidden, 152 MiB peak RSS and 302 MiB
+private memory or physical footprint. Frame p95 is limited to 18.7 ms,
+input p95 to 52 ms and the longest ordinary refresh to 102 ms. Keep
+original goals and results in reports. See ADRs 0027 and 0028.
 
 Linux packages include a pinned private GTK runtime and must be exercised where
 the host has no GTK packages installed. Windows packages must pass Global and

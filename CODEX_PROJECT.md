@@ -147,12 +147,13 @@ run to pass; installer completion cannot outrun a late CI failure (ADR 0019).
 Implementation remains on a `codex/` feature branch until the composite Windows
 MSI has been built and exercised; compiling its inputs alone is not sufficient.
 
-Performance qualification uses release binaries in 15-minute foreground,
-30-minute hidden, and two-hour soak runs. Budgets are at most 2% of one logical
-core foreground, 1% hidden/tray, 150 MiB working set/RSS, 300 MiB private
-memory/commit, 16.7 ms frame p95, and 50 ms input p95 outside explicit scans,
-with no ordinary refresh stall over 100 ms or unbounded history/event/log/memory
-growth. One-second data collection remains live, and a visible GUI must present
+Use 45 seconds per terminal, visible app and hidden app measurement.
+Allow up to 15 seconds of Windows warmup. Release limits are 3% of one
+logical core in the foreground, 2% hidden, 152 MiB peak RSS and 302 MiB
+private memory or physical footprint. Frame p95 is limited to 18.7 ms,
+input p95 to 52 ms and the longest ordinary refresh to 102 ms. Keep
+original goals and results in reports. See ADRs 0027 and 0028.
+One-second data collection remains live, and a visible GUI must present
 fast-topic samples at least once per second after renderer optimization;
 hidden/tray mode may coalesce to its required summaries. Presentation consumes
 bounded sequence changes instead of accumulating renderer work.

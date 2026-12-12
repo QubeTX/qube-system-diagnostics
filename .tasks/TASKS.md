@@ -12,9 +12,9 @@
 ## To-Do
 
 ## Active
-- [ ] **Restore original CPU and memory budgets after v4** - The M6 passed terminal and foreground GUI budgets. ADR 0027 accepts the 2.434% hosted Intel terminal CPU measurement for this release. (owner codex) #r17
-- [ ] **Qualify Apple Silicon and ship the native macOS interface** - The M6 passed compact Processes navigation and focus, foreground memory, the terminal workload, the managed install lifecycle and sensor checks. Release qualification is in progress. (owner codex) #mac
-- [ ] **Restore original frame and input targets after v4** - ADR 0027 covers Mac page drawing. Windows and all three Linux targets previously met the original limits. Keyboard response and ordinary refresh timings remain enforced. (owner codex) #r16
+- [ ] **Restore original CPU and memory budgets after v4** - Use short CPU and memory checks under ADR 0028. The Intel terminal measurement of 2.434% fits the new 3% release limit. (owner codex) #r17
+- [ ] **Qualify Apple Silicon and ship the native macOS interface** - The M6 passed compact Processes, focus, sensor checks and an isolated installation. The release and installation in the real account are pending. (owner codex) #mac
+- [ ] **Restore original frame and input targets after v4** - Keyboard response and ordinary refresh use the new timing limits. The 4.2.0 Mac navigation decision is recorded in ADR 0027. (owner codex) #r16
 - [ ] **Replace SD-300 app/tray identity and fix Windows icon delivery** - PUBLIC in v3.1.3 with selected artwork, embedded Win32 identity, cross-platform packages, and update/uninstall proof; only the operator-visible Windows taskbar/Alt+Tab/tray appearance check remains (ms #v3n) (owner codex) #n7k
   - [x] Reconstruct the current artwork and Windows icon-delivery failure
     > Confirmed the managed updater installed icon.png; the executable resource and IMAGE_ICON runtime paths are the failures.

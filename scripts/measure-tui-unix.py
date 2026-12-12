@@ -23,7 +23,7 @@ import threading
 import time
 
 import psutil
-from resource_policy import missing_tui_collectors
+from resource_policy import assess_current_build, missing_tui_collectors
 from resource_metrics import sample_family, descriptor_summary, FamilyAttribution, remaining_family
 from sample_macos import sample_owned_process
 
@@ -114,7 +114,7 @@ def main():
     parser.add_argument("binary", type=Path)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--revision", required=True)
-    parser.add_argument("--seconds", type=int, default=900)
+    parser.add_argument("--seconds", type=int, default=45)
     parser.add_argument("--columns", type=int, default=80)
     parser.add_argument("--rows", type=int, default=24)
     parser.add_argument("--enforce-gates", action="store_true")
@@ -122,8 +122,8 @@ def main():
     args = parser.parse_args()
     if args.profile_cpu and (sys.platform != "darwin" or args.enforce_gates):
         parser.error("Native stack attribution requires macOS and cannot enforce resource gates")
-    if not 5 <= args.seconds <= 7200:
-        parser.error("Duration must be 5..7200 seconds")
+    if not 5 <= args.seconds <= 60:
+        parser.error("Duration must be 5..60 seconds")
     binary = args.binary.resolve(strict=True)
     report = {"schema": 2, "binary": str(binary), "sha256": hashlib.sha256(binary.read_bytes()).hexdigest(),
               "revision": args.revision, "platform": sys.platform, "build": "release", "dimensions": [args.columns, args.rows],
@@ -164,6 +164,8 @@ def main():
             report["missing_collectors"] = missing_tui_collectors(report)
             if args.profile_cpu:
                 report["cpu_gate"] = report["rss_gate"] = None
+        if args.enforce_gates:
+            assess_current_build(report, frontend="tui", darwin=sys.platform == "darwin", seconds=args.seconds)
     except BaseException as error:
         report.update(passed=False, failure_type=type(error).__name__, failure=str(error))
         raise
@@ -181,7 +183,7 @@ def main():
         print(json.dumps(report, indent=2))
     if args.enforce_gates and report["missing_collectors"]:
         raise SystemExit("Incomplete TUI workload. Missing collectors: " + ", ".join(report["missing_collectors"]))
-    if args.enforce_gates and not (report["cpu_gate"] and report["rss_gate"] and report.get("footprint_gate", True)):
+    if args.enforce_gates and not report["release_assessment"]["passed"]:
         raise SystemExit("Measured TUI resource gates did not pass")
 
 

@@ -356,15 +356,11 @@ fast-topic samples must reach the GUI at least once per second after renderer
 optimization; hidden/tray mode may coalesce work to the summary data it needs.
 Release builds must pass Native SDK strict checks, lifecycle and compatibility
 matrices, path-leak
-scans, and foreground/hidden/soak performance tests. The v3 budgets are at most
-2% of one logical core foreground, 1% hidden/tray, 150 MiB working set/RSS,
-300 MiB private memory/commit, 16.7 ms frame-time p95, and 50 ms input-response
-p95 outside explicit scans, with no unbounded history, event, log, or memory
-growth. For 4.0.0 only, the operator approved 4% foreground CPU, 3% hidden CPU,
-200 MiB RSS, and frame/input p95 up to 100 ms; private memory and the 100 ms
-ordinary-refresh maximum are unchanged. The [original goals](docs/next-version-targets.md)
-automatically return for the next version. Retained reports distinguish original
-target verdicts from the approved release policy.
+scans and short performance checks. Each CPU and memory check samples
+45 seconds of terminal use, the visible app or the hidden app. Reports show
+the [original goals and release limits](docs/next-version-targets.md).
+The Mac navigation results accepted for 4.2.0 appear in
+[ADR 0027](docs/adr/0027-macos-420-release-decision.md).
 
 Qualified release assets include SHA-256 sidecars, an SPDX SBOM, and GitHub
 artifact attestations. After a public release, verify a downloaded asset with:

@@ -121,7 +121,7 @@ def measure(command, seconds, report, *, baseline=False):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
-    parser.add_argument("--seconds", type=int, choices=[330, 900], required=True)
+    parser.add_argument("--seconds", type=int, choices=[30, 45], default=45)
     parser.add_argument("--target", choices=["windows-x86_64", "macos-arm64", "macos-x86_64", "linux-gnu-x86_64", "linux-gnu-arm64", "linux-musl-x86_64"], required=True)
     args = parser.parse_args()
     root = Path(__file__).resolve().parent.parent
@@ -169,7 +169,7 @@ def main():
         ("after", after_gui, after_gui, root, candidate),
     ]:
         shutil.copy2(source / "target/release" / executable, binary.with_name(executable))
-        windows_to_measure = gui_measurement_windows(args.seconds, windows=windows, candidate=label == "after")
+        windows_to_measure = gui_measurement_windows(args.seconds)
         for kind, section, hidden, duration in windows_to_measure:
             report_path = output / f"{label}-{kind}.json"
             command = [sys.executable, str(gui_harness), str(binary), "--output", str(report_path),

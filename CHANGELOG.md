@@ -4,6 +4,9 @@ All notable changes to SD-300 will be documented in this file.
 
 ## 4.2.0
 
+- Replace the long release measurements with 45-second checks. Retain the original performance goals alongside release limits of 3% foreground and 2% hidden CPU, 152 MiB RSS, 302 MiB private memory, 18.7 ms frame p95, 52 ms input p95 and 102 ms maximum refresh. Sample ten live refreshes per mode and window size.
+- Link a read-only shell fixture for the Unix collector cancellation test. Concurrent Linux test processes could inherit a newly written script and block its launch with ETXTBSY.
+
 - Record the 4.2.0 Mac release decision in ADR 0027. Report the original Mac page-drawing and hosted Intel terminal CPU misses separately from release acceptance. Enforce the native keyboard response and ordinary refresh limits.
 
 - Convert native alignment rectangles into full AppKit control frames in Mac dashboard strips. Check both header controls at the compact window size on every section.
