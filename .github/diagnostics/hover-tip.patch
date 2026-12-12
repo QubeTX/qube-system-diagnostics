@@ -1,0 +1,40 @@
+--- a/gui-macos/Metrics.swift
++++ b/gui-macos/Metrics.swift
+@@ -12,7 +12,9 @@
+ 
+ /// A native button provides keyboard focus, accessibility activation and a
+ /// single hit target for its label, live value and level indicator.
+-private final class MetricButton: NSButton {
++private final class MetricButton: NSButton, NSViewToolTipOwner {
++  private var tipBounds = NSRect.zero
++  private var tipTag: NSView.ToolTipTag?
+   private let icon = NSImageView()
+   private let name = NSTextFieldCell(textCell: "")
+   private let reading = NSTextFieldCell(textCell: "")
+@@ -46,6 +48,11 @@
+   override var isFlipped: Bool { true }
+   override func layout() {
+     super.layout()
++    if bounds != tipBounds {
++      if let tag = tipTag { removeToolTip(tag) }
++      tipBounds = bounds
++      tipTag = bounds.isEmpty ? nil : addToolTip(bounds, owner: self, userData: nil)
++    }
+     let width = max(0, bounds.width - 24)
+     icon.frame = NSRect(x: 12, y: 11, width: 16, height: 16)
+     level?.frame = NSRect(x: 12, y: bounds.height - 11, width: width, height: 4)
+@@ -129,9 +136,11 @@
+     if previous?.value != value.value || previous?.caption != value.caption {
+       setAccessibilityValue([value.value, value.caption].filter { !$0.isEmpty }.joined(separator: ", "))
+     }
+-    if previous?.label != value.label || previous?.value != value.value || previous?.caption != value.caption {
+-      toolTip = [value.label, value.value, value.caption].filter { !$0.isEmpty }.joined(separator: " · ")
+-    }
++  }
++  func view(_ view: NSView, stringForToolTip tag: NSView.ToolTipTag,
++            point: NSPoint, userData: UnsafeMutableRawPointer?) -> String {
++    guard let value = metric else { return "" }
++    return [value.label, value.value, value.caption].filter { !$0.isEmpty }.joined(separator: " · ")
+   }
+   @objc private func openMetric() { if let metric = metric { onSelect?(metric) } }
+ }

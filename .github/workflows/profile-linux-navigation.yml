@@ -1,4 +1,4 @@
-name: Attribute keyboard and live refresh timing on both hosted Macs
+name: Compare native keyboard navigation with live tooltip lookup
 on:
   push:
     branches: [codex/sd300-420-linux-navigation-profile]
@@ -13,8 +13,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {runner: macos-15-intel, target: macos-x86_64, arch: x86_64}
-          - {runner: macos-15, target: macos-arm64, arch: arm64}
+          - {runner: macos-15-intel, target: macos-x86_64, arch: x86_64, order: "unchanged hover hover unchanged"}
+          - {runner: macos-15, target: macos-arm64, arch: arm64, order: "hover unchanged unchanged hover"}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -34,13 +34,13 @@ jobs:
           github-token: ${{ github.token }}
           name: sd300-native-gui-${{ matrix.target }}
           path: old
-      - name: Build an interaction binary with numeric refresh phase tracing
+      - name: Build the same app with both tooltip implementations
         working-directory: product
         run: |
           set -euo pipefail
           python -m pip install --disable-pip-version-check 'psutil==7.2.2'
-          git apply ../trial/.github/diagnostics/hosted-refresh-phases.patch
-          for build in diagnostic; do
+          for build in unchanged hover; do
+            if [[ $build = hover ]]; then git apply ../trial/.github/diagnostics/hover-tip.patch; fi
             mkdir "$build"
             src="../old/target/native-gui-stage/${{ matrix.target }}/app/zig-out/bin"
             cp "$src/sd300" "$src/libsd300_engine.dylib" "$build/"
@@ -50,26 +50,28 @@ jobs:
             echo 'let buildVersion = "4.2.0"' > "$build/BuildVersion.swift"
             xcrun swiftc -swift-version 5 -D QUALIFICATION -target ${{ matrix.arch }}-apple-macosx11.0 -O -whole-module-optimization -import-objc-header gui-macos/Engine.h gui-macos/*.swift "$build/BuildVersion.swift" "$build/lifecycle.o" "$build/engine.tbd" -Xlinker -rpath -Xlinker @executable_path -o "$build/sd300-gui"
           done
-      - name: Exercise the complete interaction suite with refresh tracing
+      - name: Measure both builds in balanced order
         working-directory: product
         run: |
           set -euo pipefail
           mkdir results
-          status=0
-          python scripts/qualify-gui-interaction.py diagnostic/sd300-gui --revision "$GITHUB_SHA" --output results/interaction.json || status=$?
-          echo "Original interaction exit $status"
-          python - <<'PYTHON'
-          import json
-          d=json.load(open('results/interaction.json'))
+          n=0
+          for build in ${{ matrix.order }}; do
+            n=$((n+1))
+            status=0
+            python scripts/qualify-gui-interaction.py "$build/sd300-gui" --revision "$GITHUB_SHA" --output "results/$n-$build.json" || status=$?
+            echo "trial $n $build exit $status"
+            python - "results/$n-$build.json" <<'PY'
+          import json,sys
+          d=json.load(open(sys.argv[1]))
           assert d.get('clean_shutdown') and len(d.get('verified_exports',[]))==2, d.get('failure')
-          assert len(d['cohorts']) == 12
-          for r in d['cohorts']:
-              if r['kind'] == 'navigation': continue
-              slow=sorted(r['phase_samples'],key=lambda s:s['frame_work_us'])[-2:]
-              print(r['kind'],r['width'],r['mode'],r['frame_work_p95_us'],slow)
-          PYTHON
+          for g in d['cohorts']:
+              if g['kind']=='keyboard':
+                  print(g['width'],g['mode'],g['frame_work_p95_us'],g['input_latency_p95_us'])
+          PY
+          done
       - uses: actions/upload-artifact@v6
         if: always()
         with:
-          name: hosted-refresh-phases-${{ matrix.arch }}
+          name: card-tooltip-${{ matrix.arch }}
           path: product/results/*.json
