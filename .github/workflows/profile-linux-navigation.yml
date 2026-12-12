@@ -1,26 +1,52 @@
-name: Measure AppleSMC fan request and connection costs on Intel
+name: Compare Mac process sampling allocations before release
 on:
   push:
     branches: [codex/sd300-420-linux-navigation-profile]
 permissions:
   contents: read
 jobs:
-  read:
+  processes:
     runs-on: macos-15-intel
-    timeout-minutes: 20
+    timeout-minutes: 38
     steps:
       - uses: actions/checkout@v6
-        with: {path: diagnostics, persist-credentials: false}
+        with: {path: trial, persist-credentials: false}
       - uses: actions/checkout@v6
         with: {path: product, ref: 0bed2359061699d1311247af0c59cfcf4c844134, persist-credentials: false}
-      - name: Compare live read-only results and CPU across four balanced trials
+      - uses: actions/setup-python@v6
+        with: {python-version: '3.12'}
+      - name: Compare live process observations, identity, ordered rows and worker CPU
         working-directory: product
         run: |
           set -euo pipefail
-          python3 ../diagnostics/.github/diagnostics/measure-smc.py
+          cp ../trial/.github/diagnostics/profile-process-rows.rs examples/profile-process-rows.rs
           rustup toolchain install 1.95 --profile minimal
-          cargo +1.95 test --release --locked --lib connection_cost::compare_live_smc_connection_lifetimes -- --nocapture | tee smc-report.txt
-          test "$(grep -c SMC_TRIAL smc-report.txt)" = 4
+          mkdir -p "$RUNNER_TEMP"/{original,prepared}
+          for version in original prepared; do
+            if [[ "$version" == prepared ]]; then git apply ../trial/.github/diagnostics/process-rows.patch; fi
+            cargo +1.95 test --locked --lib collectors::processes
+            cargo +1.95 build --release --locked --bin sd300 --example profile-process-rows
+            cp target/release/sd300 target/release/examples/profile-process-rows "$RUNNER_TEMP/$version/"
+          done
+          for version in original prepared prepared original; do
+            printf '%s ' "$version" >> rows.txt
+            "$RUNNER_TEMP/$version/profile-process-rows" >> rows.txt
+          done
+          cat rows.txt
+          python3 -m pip install --disable-pip-version-check psutil==7.2.2 pyte==0.8.2 wcwidth==0.8.4
+          python3 scripts/qualify-tui-pty.py "$RUNNER_TEMP/prepared/sd300" --output pty.json
+      - name: Check the whole terminal if both paired process samples improve
+        working-directory: product
+        run: |
+          set -euo pipefail
+          if python3 -c 'from pathlib import Path; a,b,c,d=[float(x.split()[1]) for x in Path("rows.txt").read_text().splitlines()];raise SystemExit(0 if b<a and c<d and (b+c)<0.94*(a+d) else 1)'; then
+            python3 scripts/measure-tui-unix.py "$RUNNER_TEMP/prepared/sd300" --output terminal.json --seconds 900 --revision '0bed2359061699d1311247af0c59cfcf4c844134-row-trial' --enforce-gates
+          fi
       - uses: actions/upload-artifact@v6
         if: always()
-        with: {name: intel-smc-request-cost, path: product/smc-report.txt}
+        with:
+          name: native-process-row-trial
+          path: |
+            product/rows.txt
+            product/pty.json
+            product/terminal.json

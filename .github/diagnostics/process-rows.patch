@@ -1,0 +1,185 @@
+--- a/src/collectors/processes_macos.rs
++++ b/src/collectors/processes_macos.rs
+@@ -160,95 +160,98 @@
+                 }
+                 let result = read_info::<libc::proc_taskallinfo>(pid, libc::PROC_PIDTASKALLINFO);
+                 let captured = Instant::now();
+-                let (bsd, task, observation) = match result {
+-                    Ok(info) => (
+-                        Some(info.pbsd),
+-                        Some(info.ptinfo),
+-                        Observation::available(SOURCE),
+-                    ),
+-                    Err(error) => (
+-                        read_info::<libc::proc_bsdinfo>(pid, libc::PROC_PIDTBSDINFO).ok(),
+-                        None,
+-                        error,
+-                    ),
++                let (bsd, task) = match result {
++                    Ok(info) => (Some(info.pbsd), Ok(info.ptinfo)),
++                    Err(error) => {
++                        let bsd = read_info::<libc::proc_bsdinfo>(pid, libc::PROC_PIDTBSDINFO).ok();
++                        // A denied process stays visible even when its name cannot be read.
++                        if bsd.is_none()
++                            && error.status == crate::observation::ObservationStatus::Unavailable
++                        {
++                            continue;
++                        }
++                        (bsd, Err(error))
++                    }
+                 };
+-                // An exited row is no longer part of this capture. Denied rows
+-                // stay visible even if their identity/name also cannot be read.
+-                if bsd.is_none()
+-                    && observation.status == crate::observation::ObservationStatus::Unavailable
+-                {
+-                    continue;
+-                }
+-                let mut row = ProcessInfo {
+-                    pid: pid as u32,
+-                    cpu_observation: observation.clone(),
+-                    memory_observation: observation,
+-                    status: "Unknown".into(),
+-                    ..Default::default()
+-                };
+-                let mut creation_us = 0;
+-                if let Some(bsd) = bsd.filter(|bsd| bsd.pbi_pid == pid as u32) {
+-                    row.name = text(&bsd.pbi_name);
+-                    if row.name.is_empty() {
+-                        row.name = text(&bsd.pbi_comm);
++                let pid = pid as u32;
++                let (mut name, creation_us, status) = match bsd.filter(|info| info.pbi_pid == pid) {
++                    Some(info) => {
++                        let mut name = text(&info.pbi_name);
++                        if name.is_empty() {
++                            name = text(&info.pbi_comm);
++                        }
++                        let creation_us = info
++                            .pbi_start_tvsec
++                            .checked_mul(1_000_000)
++                            .and_then(|v| v.checked_add(info.pbi_start_tvusec))
++                            .unwrap_or(0);
++                        let status = match info.pbi_status {
++                            1 => "Idle",
++                            2 => "Run",
++                            3 => "Sleep",
++                            4 => "Stop",
++                            5 => "Zombie",
++                            _ => "Unknown",
++                        };
++                        (name, creation_us, status)
+                     }
+-                    creation_us = bsd
+-                        .pbi_start_tvsec
+-                        .checked_mul(1_000_000)
+-                        .and_then(|v| v.checked_add(bsd.pbi_start_tvusec))
+-                        .unwrap_or(0);
+-                    row.start_time_unix_ms = (creation_us != 0).then_some(creation_us / 1000);
+-                    row.status = match bsd.pbi_status {
+-                        1 => "Idle",
+-                        2 => "Run",
+-                        3 => "Sleep",
+-                        4 => "Stop",
+-                        5 => "Zombie",
+-                        _ => "Unknown",
+-                    }
+-                    .into();
++                    None => (String::new(), 0, "Unknown"),
++                };
++                if name.is_empty() {
++                    name = format!("PID {pid}");
+                 }
+-                if row.name.is_empty() {
+-                    row.name = format!("PID {pid}");
+-                }
+-                row.friendly_name = get_friendly_name(&row.name);
+-                if let Some(task) = task {
+-                    row.memory_bytes = task.pti_resident_size;
+-                    row.memory_percent = if total_memory > 0 {
+-                        row.memory_bytes as f64 / total_memory as f64 * 100.0
+-                    } else {
+-                        0.0
+-                    };
+-                    row.memory_observation = Observation::available("macOS libproc resident bytes");
+-                    total_threads =
+-                        total_threads.saturating_add(task.pti_threadnum.max(0) as usize);
+-                    let current =
+-                        task.pti_total_user
+-                            .checked_add(task.pti_total_system)
+-                            .map(|ticks| CpuSample {
+-                                creation_us,
+-                                ticks,
+-                                captured,
+-                            });
+-                    let measured = current.and_then(|current| {
+-                        self.previous
+-                            .get(&row.pid)
+-                            .and_then(|&previous| cpu_percent(previous, current, timebase))
+-                    });
+-                    row.cpu_percent = measured.unwrap_or(0.0);
+-                    row.cpu_observation = if measured.is_some() {
+-                        Observation::available("macOS libproc; percent of one logical processor")
+-                    } else {
+-                        Observation::unavailable(
+-                            SOURCE,
+-                            "Waiting for a second valid CPU counter from the same process instance",
++                let (cpu_percent, cpu_observation, memory_bytes, memory_observation) = match task {
++                    Ok(task) => {
++                        total_threads =
++                            total_threads.saturating_add(task.pti_threadnum.max(0) as usize);
++                        let current =
++                            task.pti_total_user
++                                .checked_add(task.pti_total_system)
++                                .map(|ticks| CpuSample {
++                                    creation_us,
++                                    ticks,
++                                    captured,
++                                });
++                        let measured = current.and_then(|current| {
++                            self.previous
++                                .get(&pid)
++                                .and_then(|&previous| cpu_percent(previous, current, timebase))
++                        });
++                        let cpu_observation = if measured.is_some() {
++                            Observation::available(
++                                "macOS libproc; percent of one logical processor",
++                            )
++                        } else {
++                            Observation::unavailable(SOURCE, "Waiting for a second valid CPU counter from the same process instance")
++                        };
++                        if let Some(current) = current {
++                            next.insert(pid, current);
++                        }
++                        (
++                            measured.unwrap_or(0.0),
++                            cpu_observation,
++                            task.pti_resident_size,
++                            Observation::available("macOS libproc resident bytes"),
+                         )
+-                    };
+-                    if let Some(current) = current {
+-                        next.insert(row.pid, current);
+                     }
+-                }
+-                list.push(row);
++                    Err(error) => (0.0, error.clone(), 0, error),
++                };
++                list.push(ProcessInfo {
++                    pid,
++                    friendly_name: get_friendly_name(&name),
++                    name,
++                    status: status.into(),
++                    start_time_unix_ms: (creation_us != 0).then_some(creation_us / 1000),
++                    cpu_percent,
++                    cpu_observation,
++                    memory_bytes,
++                    memory_percent: if total_memory > 0 {
++                        memory_bytes as f64 / total_memory as f64 * 100.0
++                    } else {
++                        0.0
++                    },
++                    memory_observation,
++                });
+             }
+             self.previous = next;
+             let total_count = list.len();
