@@ -1,4 +1,4 @@
-name: Measure Mac process table refresh on both architectures
+name: Check event driven Mac refresh through display and submission
 on:
   push:
     branches: [codex/sd300-420-linux-navigation-profile]
@@ -39,8 +39,7 @@ jobs:
         run: |
           set -euo pipefail
           python -m pip install --disable-pip-version-check 'psutil==7.2.2'
-          git apply ../trial/.github/diagnostics/hosted-refresh-phases.patch
-          git apply ../trial/.github/diagnostics/reading-cell.patch
+          git apply ../trial/.github/diagnostics/event.patch
           for build in diagnostic; do
             mkdir "$build"
             src="../old/target/native-gui-stage/${{ matrix.target }}/app/zig-out/bin"
@@ -66,13 +65,12 @@ jobs:
           assert len(d['cohorts']) == 12
           for r in d['cohorts']:
               if r['kind'] == 'navigation': continue
-              slow=sorted(r['phase_samples'],key=lambda s:s['frame_work_us'])[-2:]
-              print(r['kind'],r['width'],r['mode'],r['frame_work_p95_us'],slow)
+              print(r['kind'],r['width'],r['mode'],r['frame_work_p95_us'],r.get('slowest_phases_us'))
           PYTHON
           exit "$status"
       - uses: actions/upload-artifact@v6
         if: always()
         with:
-          name: hosted-refresh-phases-${{ matrix.arch }}
+          name: event-mac-${{ matrix.arch }}
           path: product/results/*.json
 

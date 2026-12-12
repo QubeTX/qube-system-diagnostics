@@ -1,0 +1,103 @@
+diff --git a/gui-macos/Monitor.swift b/gui-macos/Monitor.swift
+index e007bc0..0bfcd4c 100644
+--- a/gui-macos/Monitor.swift
++++ b/gui-macos/Monitor.swift
+@@ -162,9 +162,7 @@ final class MonitorModel {
+     private(set) var navigationSampleRequestedAt = 0.0
+     private(set) var navigationAppliedAt = 0.0
+     private(set) var lastNavigationPhases: [String: Double] = [:]
+-    private(set) var qualificationRefreshCount = 0
+-    private(set) var qualificationRefreshStart = 0.0
+-    private(set) var qualificationWorkStart = 0.0
++    var processFrameReady: ((Double, Double, Double) -> Void)?
+   #endif
+   private var running = false
+ 
+@@ -251,6 +249,9 @@ final class MonitorModel {
+         if self.generation == token {
+           switch result {
+           case .success(let (page, tooltip, message)):
++            #if QUALIFICATION
++              var processAppliedAt: Double?
++            #endif
+             if let page = page, page != self.page || section != self.section {
+               let navigated = section != self.section
+               self.section = section
+@@ -270,10 +271,8 @@ final class MonitorModel {
+                     "apply": (self.navigationAppliedAt - applying) * 1_000_000,
+                   ]
+                 }
+-                if section == .processes && !refresh {
+-                  self.qualificationRefreshStart = tickStarted
+-                  self.qualificationWorkStart = workStart
+-                  self.qualificationRefreshCount += 1
++                if section == .processes && !refresh && !navigated {
++                  processAppliedAt = ProcessInfo.processInfo.systemUptime
+                 }
+               #endif
+             }
+@@ -282,6 +281,11 @@ final class MonitorModel {
+               self.tooltipDidChange?(tooltip)
+             }
+             if let message = message { self.notice = message }
++            #if QUALIFICATION
++              if let applied = processAppliedAt {
++                self.processFrameReady?(tickStarted, workStart, applied)
++              }
++            #endif
+           case .failure(let error): self.notice = error.localizedDescription
+           }
+         }
+diff --git a/gui-macos/Qualification.swift b/gui-macos/Qualification.swift
+index 0fa1647..0eca004 100644
+--- a/gui-macos/Qualification.swift
++++ b/gui-macos/Qualification.swift
+@@ -206,6 +206,32 @@
+       return sample
+     }
+ 
++    // Use the same start and presentation boundaries as page navigation.
++    // Waking a polling task every millisecond perturbs the main loop and
++    // can include an unrelated event after AppKit has submitted the frame.
++    private func nextProcessFrame() async throws -> Timing {
++      try await withCheckedThrowingContinuation { continuation in
++        let timeout = Timer.scheduledTimer(withTimeInterval: 6, repeats: false) { [weak self] _ in
++          MainActor.assumeIsolated {
++            guard let self = self, self.model.processFrameReady != nil else { return }
++            self.model.processFrameReady = nil
++            continuation.resume(throwing: MonitorError("A distinct process refresh was not presented."))
++          }
++        }
++        model.processFrameReady = { [self] start, workStart, applied in
++          model.processFrameReady = nil
++          timeout.invalidate()
++          phases = [:]
++          settle()
++          var sample = Timing(since: start, workStart: workStart)
++          sample.section = .processes
++          sample.phases = phases
++          sample.phases["applyToSettle"] = (lastSettleStarted - applied) * 1_000_000
++          continuation.resume(returning: sample)
++        }
++      }
++    }
++
+     private func record(_ values: [Timing], _ kind: String, _ width: Int, _ mode: String) throws {
+       guard values.count >= (kind == "refresh" ? 10 : 18), values.allSatisfy({ $0.work > 0 && $0.work <= $0.elapsed + 25 })
+       else { throw MonitorError("Invalid " + kind + " timing cohort.") }
+@@ -482,14 +508,7 @@
+             try record(keyboard, "keyboard", width, mode)
+             _ = try await select(.processes, keyboard: true)
+             for _ in 0..<10 {
+-              let previous = model.qualificationRefreshCount
+-              try await until("A distinct process refresh was not presented.", timeout: 6) {
+-                self.model.qualificationRefreshCount > previous
+-              }
+-              var sample = Timing(
+-                since: model.qualificationRefreshStart, workStart: model.qualificationWorkStart)
+-              sample.phases = phases
+-              refresh.append(sample)
++              refresh.append(try await nextProcessFrame())
+             }
+             try record(refresh, "refresh", width, mode)
+           }
