@@ -1,25 +1,25 @@
-name: Qualify 4.2.0 terminal resources on six native targets
+name: Check SD-300 4.2.0 desktop CPU and memory
 on:
   push:
     branches: [codex/sd300-420-linux-navigation-profile]
 permissions:
   contents: read
+  actions: read
 jobs:
-  terminal:
+  desktop:
     strategy:
       fail-fast: false
       matrix:
         include:
           - {os: macos-15, target: macos-arm64}
-          - {os: macos-15-intel, target: macos-x86_64}
           - {os: windows-2025, target: windows-x86_64}
           - {os: ubuntu-24.04, target: linux-gnu-x86_64}
           - {os: ubuntu-24.04-arm, target: linux-gnu-arm64}
-          - {os: ubuntu-24.04, target: linux-musl-x86_64}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 14
     env:
       RUSTFLAGS: "-D warnings"
+      TARGET: ${{ matrix.target }}
       CANDIDATE: 149a865ff0aefda3a0a344349e8293f9c442b8ca
     defaults:
       run: {shell: bash}
@@ -28,49 +28,73 @@ jobs:
         with: {ref: 149a865ff0aefda3a0a344349e8293f9c442b8ca, persist-credentials: false}
       - uses: actions/setup-python@v6
         with: {python-version: '3.12'}
-      - name: Build and verify the native release CLI
+      - uses: actions/download-artifact@v6
+        with:
+          run-id: 48919992533
+          github-token: ${{ github.token }}
+          name: sd300-native-gui-${{ matrix.target }}
+          path: payload
+      - name: Verify the native release app and collectors
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$CANDIDATE"
-          rustup toolchain install 1.95 --profile minimal
-          if [[ '${{ matrix.target }}' == linux-musl-x86_64 ]]; then
-            sudo apt-get update -qq
-            sudo apt-get install -y musl-tools
-            rustup +1.95 target add x86_64-unknown-linux-musl
-            cargo +1.95 build --locked --release --target x86_64-unknown-linux-musl --bin sd300
-          else
-            cargo +1.95 build --locked --release --bin sd300
-          fi
           python -m pip install --disable-pip-version-check 'psutil==7.2.2' "pywinpty==3.0.5; sys_platform == 'win32'"
-      - name: Measure the complete native process family for 45 seconds
-        run: |
-          set -euo pipefail
-          if [[ '${{ matrix.target }}' == linux-musl-x86_64 ]]; then
-            docker run --rm -e CANDIDATE -v "$PWD:/work" -w /work alpine:3.20 sh -ceu '
-              apk add --no-cache python3 py3-pip gcc musl-dev linux-headers python3-dev
-              python3 -m venv /tmp/measure
-              /tmp/measure/bin/python -m pip install --disable-pip-version-check psutil==7.2.2
-              /tmp/measure/bin/python scripts/measure-tui-unix.py target/x86_64-unknown-linux-musl/release/sd300 --seconds 45 --output terminal.json --revision "$CANDIDATE"'
-          elif [[ "$RUNNER_OS" == Windows ]]; then
-            python scripts/measure-tui-windows.py target/release/sd300.exe --seconds 45 --output terminal.json --revision "$CANDIDATE"
-          else
-            python scripts/measure-tui-unix.py target/release/sd300 --seconds 45 --output terminal.json --revision "$CANDIDATE"
+          bin="payload/target/native-gui-stage/$TARGET/app/zig-out/bin"
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            opt=(-o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-)
+            sudo apt-get "${opt[@]}" update -qq
+            if [[ "$TARGET" == linux-musl-x86_64 ]]; then
+              sudo apt-get "${opt[@]}" install -y musl-tools
+              rustup toolchain install 1.95 --profile minimal --target x86_64-unknown-linux-musl
+              cargo +1.95 build --locked --release --target x86_64-unknown-linux-musl --bin sd300
+              (cd payload && sha256sum -c sd300-gui-linux-musl-x86_64.tar.xz.sha256 && tar xf sd300-gui-linux-musl-x86_64.tar.xz)
+              bin=payload/sd300/libexec
+              cp target/x86_64-unknown-linux-musl/release/sd300 "$bin/"
+            else
+              sudo apt-get "${opt[@]}" install -y libgtk-4-dev xvfb xauth xdotool dbus-x11
+            fi
+          elif [[ "$RUNNER_OS" == Windows && ! -e "$bin/sd300.exe" ]]; then
+            rustup toolchain install 1.95 --profile minimal
+            cargo +1.95 build --locked --release --bin sd300
+            cp target/release/sd300.exe "$bin/"
           fi
-          python - <<'PY'
-          import sys,json,platform
-          from pathlib import Path
-          sys.path.insert(0,'scripts')
-          from resource_policy import resource_verdict
-          d=json.loads(Path('terminal.json').read_text())
-          verdict=resource_verdict(d,'4.2.0',frontend='tui',windows=sys.platform=='win32',darwin=sys.platform=='darwin',seconds=45)
-          Path('verdict.json').write_text(json.dumps(verdict,indent=2))
-          print(verdict)
-          sys.exit(0 if verdict['passed'] else 1)
-          PY
+          chmod +x "$bin"/sd300*
+          if [[ "$RUNNER_OS" != Windows ]]; then test -x "$bin/sd300"; test -x "$bin/sd300-gui"; fi
+          echo "BUNDLE=$bin" >> "$GITHUB_ENV"
+          mkdir reports
+          cat > measure.sh <<'SH'
+          set -euo pipefail
+          flags=(--seconds 45 --revision "$CANDIDATE" --output "reports/$1.json" --enforce-gates)
+          if [[ "$1" == hidden ]]; then flags+=(--hidden); else flags+=(--section Thermals); fi
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            python scripts/measure-gui-windows.py "$BUNDLE/sd300-gui.exe" "${flags[@]}"
+          elif [[ "$RUNNER_OS" == macOS ]]; then
+            python scripts/measure-gui-unix.py "$BUNDLE/sd300-gui" "${flags[@]}"
+          else
+            if [[ "$TARGET" == linux-musl-x86_64 ]]; then flags+=(--launcher payload/sd300/bin/sd300-gui); fi
+            GDK_BACKEND=x11 xvfb-run -a dbus-run-session -- python scripts/measure-gui-unix.py "$BUNDLE/sd300-gui" "${flags[@]}"
+          fi
+          SH
+          cat > run.sh <<'SH'
+          set -euo pipefail
+          if [[ "$TARGET" == linux-musl-x86_64 ]]; then
+            docker run --rm -e TARGET -e BUNDLE -e CANDIDATE -e RUNNER_OS -v "$PWD:/work" -w /work alpine:3.20 sh -ceu '
+              apk add --no-cache bash dbus xauth xvfb xvfb-run xdotool python3 py3-psutil
+              exec bash measure.sh "$1"
+            ' sh "$1"
+          else
+            bash measure.sh "$1"
+          fi
+          SH
+      - name: Measure visible Thermals for 45 seconds
+        run: bash run.sh foreground
+      - name: Measure hidden Overview for 45 seconds
+        if: ${{ !cancelled() && env.BUNDLE != '' }}
+        run: bash run.sh hidden
       - uses: actions/upload-artifact@v6
         if: always()
         with:
-          name: terminal-${{ matrix.target }}
-          path: |
-            terminal.json
-            verdict.json
+          name: desktop-${{ matrix.target }}
+          path: reports/*.json
+          if-no-files-found: error
+
