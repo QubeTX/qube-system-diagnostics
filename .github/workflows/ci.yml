@@ -275,7 +275,9 @@ jobs:
           cp target/release/sd300 "$bundle/sd300"
           out="target/gui-resource-smoke/${{ matrix.target }}"
           if [[ '${{ runner.os }}' == Linux ]]; then
-            cc -Wall -Wextra -Werror scripts/test-linux-window-visibility.c gui/src/platform/window_visibility_linux.c $(pkg-config --cflags --libs gtk4) -o target/test-linux-window-visibility
+            gtk_flags=$(pkg-config --cflags --libs gtk4)
+            read -r -a flags <<< "$gtk_flags"
+            cc -Wall -Wextra -Werror scripts/test-linux-window-visibility.c gui/src/platform/window_visibility_linux.c "${flags[@]}" -o target/test-linux-window-visibility
             xvfb-run -a target/test-linux-window-visibility
             for mode in foreground hidden; do
               flags=(); [[ $mode != hidden ]] || flags+=(--hidden)
@@ -352,7 +354,21 @@ jobs:
         run: |
           SD300_SKIP_NPM_CI=1 SD300_SKIP_NATIVE_TESTS=1 SD300_GUI_QUALIFICATION_AUTOMATION=1 bash scripts/build-native-gui.sh '${{ matrix.target }}'
           cp target/release/sd300 'target/native-gui-stage/${{ matrix.target }}-automation/app/zig-out/bin/sd300'
+      - name: Preserve the exact Mac interaction build for both window sizes
+        if: runner.os == 'macOS'
+        run: |
+          cd 'target/native-gui-stage/${{ matrix.target }}-automation/app/zig-out/bin'
+          echo "$GITHUB_SHA" > revision
+          tar -cf "$RUNNER_TEMP/appkit.tar" revision sd300 sd300-gui libsd300_engine.dylib
+      - uses: actions/upload-artifact@v6
+        if: runner.os == 'macOS'
+        with:
+          name: interaction-build-${{ matrix.target }}
+          path: ${{ runner.temp }}/appkit.tar
+          if-no-files-found: error
+          overwrite: true
       - name: Qualify native GUI navigation, keyboard and refresh timing
+        if: runner.os != 'macOS'
         timeout-minutes: 8
         shell: bash
         run: |
@@ -366,7 +382,7 @@ jobs:
             "${command[@]}"
           fi
       - uses: actions/upload-artifact@v6
-        if: always()
+        if: always() && runner.os != 'macOS'
         with:
           name: sd300-gui-interaction-${{ matrix.target }}
           if-no-files-found: warn
@@ -386,6 +402,81 @@ jobs:
           name: sd300-resources-${{ matrix.target }}
           if-no-files-found: error
           path: target/resource-qualification/${{ matrix.target }}/*.json
+
+  mac-window:
+    name: Mac interaction (${{ matrix.arch }}, ${{ matrix.width }})
+    needs: native-gui
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [arm64, x86_64]
+        width: [950, 1180]
+    runs-on: ${{ matrix.arch == 'arm64' && 'macos-15' || 'macos-15-intel' }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v6
+        with:
+          name: interaction-build-macos-${{ matrix.arch }}
+          path: target/interaction
+      - name: Verify the Mac build and test dependencies
+        run: |
+          python -m pip install --disable-pip-version-check 'psutil==7.2.2'
+          cd target/interaction
+          tar -xf appkit.tar
+          test "$(cat revision)" = "$GITHUB_SHA"
+          test "$(uname -m)" = '${{ matrix.arch }}'
+      - name: Check both modes and 20 live updates per mode
+        timeout-minutes: 2
+        run: |
+          python scripts/qualify-gui-interaction.py target/interaction/sd300-gui \
+            --mac-width ${{ matrix.width }} --revision "$GITHUB_SHA" \
+            --output target/window-${{ matrix.width }}.json
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: window-${{ matrix.arch }}-${{ matrix.width }}
+          path: target/window-${{ matrix.width }}.json
+          if-no-files-found: error
+          overwrite: true
+
+  mac-interaction:
+    name: Verify all Mac interactions (${{ matrix.arch }})
+    needs: mac-window
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [arm64, x86_64]
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v6
+        with:
+          pattern: window-${{ matrix.arch }}-*
+          merge-multiple: true
+          path: target/windows
+      - name: Require the same build, all 12 groups and both sets of exports
+        run: |
+          python -m pip install --disable-pip-version-check 'psutil==7.2.2'
+          python scripts/qualify-gui-interaction.py --arch '${{ matrix.arch }}' \
+            --combine-mac target/windows/window-950.json target/windows/window-1180.json \
+            --revision "$GITHUB_SHA" --output target/macos-${{ matrix.arch }}.json
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: sd300-gui-interaction-macos-${{ matrix.arch }}
+          path: target/macos-${{ matrix.arch }}.json
+          if-no-files-found: error
+          overwrite: true
 
   native-gui-musl:
     name: Native GUI (Linux musl x86-64)

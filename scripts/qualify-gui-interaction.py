@@ -58,6 +58,18 @@ def timing_verdict(cohorts, product_version, platform):
     }
 
 
+def mac_live_limits_met(report):
+    """Called after validating complete coverage for the requested window sizes."""
+    limits = report["timing_limits_us"]
+    rows = report["cohorts"]
+    return (report.get("release_refresh_elapsed_gate") is True
+            and report.get("release_refresh_gate") is True
+            and all(row["frame_work_p95_us"] <= limits["frame_p95"]
+                    for row in rows if row["kind"] == "refresh")
+            and all(row["input_latency_p95_us"] <= limits["input_p95"]
+                    for row in rows if row["kind"] == "keyboard"))
+
+
 def apply_release_acceptance(report, product_version, platform):
     """Keep timing failures visible under explicit, exact-version release decisions."""
     expected = {(kind, width, 760, mode)
@@ -75,14 +87,8 @@ def apply_release_acceptance(report, product_version, platform):
     if product_version == "4.2.0" and platform == "darwin" and complete and "failure_type" not in report:
         # Keyboard cohorts select pages using the real section shortcuts. Drawing
         # the selected page is covered; input latency and live refresh stay gated.
-        keyboard = [row for row in cohorts if row["kind"] == "keyboard"]
-        refresh = [row for row in cohorts if row["kind"] == "refresh"]
-        limits = report.get("timing_limits_us", {})
         if (report.get("verified_exports") == ["redacted snapshot", "capabilities"]
-                and report.get("release_refresh_elapsed_gate") is True
-                and report.get("release_refresh_gate") is True
-                and all(row["frame_work_p95_us"] <= limits["frame_p95"] for row in refresh)
-                and all(row["input_latency_p95_us"] <= limits["input_p95"] for row in keyboard)):
+                and mac_live_limits_met(report)):
             release_exception = "ADR-0027-mac-navigation-4.2.0"
     waived = (release_exception is not None and platform in ("win32", "linux", "darwin")
               and complete and report.get("timing_passed") is False
@@ -111,8 +117,9 @@ def interaction_failure(report):
             lines.append(f"{loc}: {', '.join(failed)}" + (f". Phase p95: {details}" if details else ""))
     if not report.get("clean_shutdown"):
         lines.append("The application did not shut down cleanly.")
-    if len(report["cohorts"]) != 12:
-        lines.append(f"Completed {len(report['cohorts'])} of 12 required interaction cohorts.")
+    required = 6 if "window_width" in report else 12
+    if len(report["cohorts"]) != required:
+        lines.append(f"Completed {len(report['cohorts'])} of {required} required interaction cohorts.")
     return "\n".join(lines)
 
 
@@ -332,7 +339,60 @@ class Session:
         self.closed = True
 
 
-def qualify_appkit(binary, output, report, product_version):
+def appkit_timings(report, product_version):
+    rows = report["cohorts"]
+    report.update(timing_verdict(rows, product_version, "darwin"))
+    elapsed_max = max(row["present_elapsed_max_us"] for row in rows if row["kind"] == "refresh")
+    report["refresh_elapsed_gate"] = elapsed_max <= report["timing_goals_us"]["refresh_max"]
+    report["release_refresh_elapsed_gate"] = elapsed_max <= report["timing_limits_us"]["refresh_max"]
+    report["timing_passed"] = report["timing_passed"] and report["release_refresh_elapsed_gate"]
+
+
+def validate_mac_window(report, width):
+    expected = {(kind, mode) for kind in ("navigation", "keyboard", "refresh")
+                for mode in ("User mode", "Technician mode")}
+    if (report.get("window_width") != width or report.get("platform") != "darwin"
+            or report.get("automation_enabled") is not True or "failure_type" in report
+            or report.get("clean_shutdown") is not True
+            or report.get("verified_exports") != ["redacted snapshot", "capabilities"]):
+        raise ValueError(f"Incomplete Mac checks for width {width}")
+    for row in report["cohorts"]:
+        key = (row["kind"], row["mode"])
+        if row["width"] != width or row["height"] != 760 or key not in expected:
+            raise ValueError(f"Unexpected or duplicate Mac interaction group at width {width}")
+        expected.remove(key)
+        n = 18 if row["kind"] == "navigation" else 20
+        if row["frame_work_n"] != n:
+            raise ValueError(f"Expected {n} frames for {key} at width {width}")
+        if row["kind"] != "refresh":
+            require_input_count(row, n)
+        else:
+            work = sorted(row["frame_work_samples_us"])
+            if (len(work) != n or work[0] <= 0 or row["frame_work_p95_us"] != work[18]
+                    or row["frame_work_total_max_us"] != work[-1]):
+                raise ValueError(f"Inconsistent refresh samples for {key} at width {width}")
+    if expected:
+        raise ValueError(f"Missing groups for width {width}: {sorted(expected)}")
+
+
+def combine_mac_windows(compact, wide, product_version, revision, arch):
+    """Only the combined report can qualify a release. Recheck the raw timings."""
+    for width, report in ((950, compact), (1180, wide)):
+        validate_mac_window(report, width)
+        if (report["revision"] != revision or report["product_version"] != product_version
+                or report["architecture"] != arch):
+            raise ValueError("Mac interaction reports do not match the requested build")
+    for key in ("sha256", "engine_sha256", "collector_sha256"):
+        if not re.fullmatch("[0-9a-f]{64}", compact[key]) or compact[key] != wide[key]:
+            raise ValueError(f"Mismatched Mac binaries: {key}")
+    combined = dict(compact, cohorts=compact["cohorts"] + wide["cohorts"])
+    del combined["window_width"]
+    appkit_timings(combined, product_version)
+    apply_release_acceptance(combined, product_version, "darwin")
+    return combined
+
+
+def qualify_appkit(binary, output, report, product_version, width=None):
     """Measure actual native controls and a committed responding frame on macOS."""
     endpoint = Path(f"/tmp/sd300-{os.geteuid()}/gui.sock")
     require_idle_endpoint(endpoint)
@@ -341,6 +401,11 @@ def qualify_appkit(binary, output, report, product_version):
     with tempfile.TemporaryDirectory(prefix="sd300-appkit-") as directory:
         evidence = Path(directory) / "interaction.json"
         env = dict(os.environ, HOME=directory)
+        env.pop("SD300_QUALIFICATION_WIDTH", None)
+        report["architecture"] = os.uname().machine
+        if width is not None:
+            env["SD300_QUALIFICATION_WIDTH"] = str(width)
+            report["window_width"] = width
         bundle = Path(directory) / "SD-300 Qualification.app"
         executables = bundle / "Contents/MacOS"
         executables.mkdir(parents=True)
@@ -365,12 +430,12 @@ def qualify_appkit(binary, output, report, product_version):
             # The public sd300 gui command opens the bundle with Launch Services.
             # Retain ownership of the executable so crashes and exit status stay observable.
             subprocess.run(["/usr/bin/open", str(bundle)], check=True, timeout=15)
-            proc.wait(timeout=400)
+            proc.wait(timeout=70)
             if proc.returncode or not evidence.exists():
                 raise RuntimeError(f"Native interaction exited {proc.returncode} without complete evidence")
             result = json.loads(evidence.read_bytes())
             report["cohorts"] = result["cohorts"]
-            if not result.get("complete") or len(report["cohorts"]) != 12:
+            if not result.get("complete") or len(report["cohorts"]) != (6 if width else 12):
                 raise RuntimeError(result.get("error", "Incomplete native interaction matrix"))
             reports = Path(directory) / "Library/Application Support/SD-300/reports"
             for stem in ("sd300-redacted-snapshot", "sd300-capabilities"):
@@ -388,12 +453,9 @@ def qualify_appkit(binary, output, report, product_version):
                     raise RuntimeError("Exported capability inventory is empty")
             report["verified_exports"] = ["redacted snapshot", "capabilities"]
             report["clean_shutdown"] = not endpoint.exists()
-            report.update(timing_verdict(report["cohorts"], product_version, sys.platform))
-            elapsed_max = max(row["present_elapsed_max_us"] for row in report["cohorts"]
-                              if row["kind"] == "refresh")
-            report["refresh_elapsed_gate"] = elapsed_max <= report["timing_goals_us"]["refresh_max"]
-            report["release_refresh_elapsed_gate"] = elapsed_max <= report["timing_limits_us"]["refresh_max"]
-            report["timing_passed"] = report["timing_passed"] and report["release_refresh_elapsed_gate"]
+            if width is not None:
+                validate_mac_window(report, width)
+            appkit_timings(report, product_version)
         except BaseException as error:
             report.update(failure_type=type(error).__name__, failure=str(error))
             raise
@@ -408,18 +470,38 @@ def qualify_appkit(binary, output, report, product_version):
             apply_release_acceptance(report,product_version,sys.platform)
             output.parent.mkdir(parents=True,exist_ok=True)
             output.write_text(json.dumps(report,indent=2) + "\n",encoding="utf-8")
+    if width is not None:
+        if not (report["timing_passed"] or (product_version == "4.2.0" and mac_live_limits_met(report))):
+            raise SystemExit(interaction_failure(report))
+        print(f"Measured width {width}. A release verdict requires both window sizes.")
+        return
     if not report["release_accepted"]:
         raise SystemExit(interaction_failure(report))
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("binary", type=Path)
+    parser.add_argument("binary", type=Path, nargs="?")
+    parser.add_argument("--mac-width", type=int, choices=(950, 1180), help="Measure one window for a paired Mac check")
+    parser.add_argument("--combine-mac", nargs=2, type=Path, metavar=("COMPACT", "WIDE"))
+    parser.add_argument("--arch", choices=("arm64", "x86_64"))
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--revision", required=True)
     parser.add_argument("--inspect", action="store_true", help="Print authored controls only; no timing qualification")
     args = parser.parse_args()
     product_version = tomllib.loads(Path(__file__).resolve().parents[1].joinpath("Cargo.toml").read_text(encoding="utf-8"))["package"]["version"]
+    if args.combine_mac:
+        if not args.arch or args.binary or args.mac_width or args.inspect:
+            parser.error("--combine-mac requires --arch and two reports only")
+        compact, wide = (json.loads(p.read_bytes()) for p in args.combine_mac)
+        combined = combine_mac_windows(compact, wide, product_version, args.revision, args.arch)
+        args.output.parent.mkdir(parents=True, exist_ok=True)
+        args.output.write_text(json.dumps(combined, indent=2) + "\n", encoding="utf-8")
+        if not combined["release_accepted"]:
+            raise SystemExit(interaction_failure(combined))
+        return
+    if not args.binary or args.arch or (args.mac_width and (sys.platform != "darwin" or args.inspect)):
+        parser.error("Supply a binary. --mac-width only measures Mac interactions.")
     binary = args.binary.resolve(strict=True)
     engine = binary.with_name("sd300_engine.dll" if sys.platform == "win32" else "libsd300_engine.dylib" if sys.platform == "darwin" else "libsd300_engine.so")
     collector = binary.with_name("sd300.exe" if sys.platform == "win32" else "sd300")
@@ -430,7 +512,7 @@ def main():
         "method": "Synchronous event work through host present; input receipt to responding present. Queue wait excluded from work. Physical scanout not measured.",
         "cohorts": [], "passed": False}
     if sys.platform == "darwin":
-        qualify_appkit(binary,args.output,report,product_version)
+        qualify_appkit(binary, args.output, report, product_version, args.mac_width)
         return
     session = None
     try:

@@ -8,6 +8,7 @@ The newest section describes the monitoring update and the evidence behind it.
 
 ### Behind the scenes
 
+- Compact and wide Mac windows now run their checks at the same time. This gives us more readings and lets us repeat a failed test without rebuilding the app.
 - The Mac test checks each fresh Processes screen as it appears. This reduces extra work from the test itself.
 
 - Mac app checks show how much work it takes to open the app and how much it uses while monitoring. This makes the results easier to compare with Windows.

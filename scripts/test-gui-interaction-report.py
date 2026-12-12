@@ -116,6 +116,57 @@ class TimingPolicyTests(unittest.TestCase):
 
 
 class ReleaseAcceptanceTests(unittest.TestCase):
+    def window(self, width):
+        report = dict(platform="darwin", architecture="arm64", revision="abc", product_version="4.2.0",
+                      window_width=width, automation_enabled=True, clean_shutdown=True, cohorts=[],
+                      sha256="a"*64, engine_sha256="e"*64, collector_sha256="c"*64,
+                      verified_exports=["redacted snapshot", "capabilities"])
+        for row in self.report()["cohorts"]:
+            if row["width"] != width:
+                continue
+            n = 18 if row["kind"] == "navigation" else 20
+            row.update(frame_work_n=n, frame_work_p95_us=14000, frame_work_total_max_us=57000,
+                       present_elapsed_max_us=58000)
+            if row["kind"] == "refresh":
+                row["frame_work_samples_us"] = [14000]*19 + [57000]
+            else:
+                row.update(input_latency_n=n, input_latency_p95_us=15000)
+            report["cohorts"].append(row)
+        interaction.appkit_timings(report, "4.2.0")
+        interaction.apply_release_acceptance(report, "4.2.0", "darwin")
+        self.assertFalse(report["release_accepted"])
+        return report
+
+    def test_both_windows_require_matching_binaries_and_complete_evidence(self):
+        def paired(wide):
+            return interaction.combine_mac_windows(self.window(950), wide, "4.2.0", "abc", "arm64")
+        report = paired(self.window(1180))
+        self.assertTrue(report["passed"])
+        self.assertEqual(len(report["cohorts"]), 12)
+        for key, value in (("window_width", 950), ("architecture", "x86_64"), ("revision", "def"),
+                           ("verified_exports", []), ("product_version", "4.2.1"), ("clean_shutdown", False),
+                           ("sha256", "b"*64), ("collector_sha256", ""), ("engine_sha256", "d"*64)):
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                paired(dict(self.window(1180), **{key: value}))
+        for change in (lambda rows: rows.pop(), lambda rows: rows.append(rows[0]),
+                       lambda rows: rows[-1]["frame_work_samples_us"].pop(),
+                       lambda rows: rows[-1].update(frame_work_n=19),
+                       lambda rows: rows[-1].update(frame_work_p95_us=100)):
+            wide = self.window(1180)
+            change(wide["cohorts"])
+            with self.assertRaises(ValueError):
+                paired(wide)
+
+    def test_combined_verdict_checks_outliers_and_ignores_claimed_passes(self):
+        for values in (dict(present_elapsed_max_us=102001),
+                       dict(frame_work_total_max_us=102001, frame_work_samples_us=[14000]*19+[102001]),
+                       dict(frame_work_p95_us=18701, frame_work_samples_us=[14000]*18+[18701,57000])):
+            wide = self.window(1180)
+            wide["cohorts"][-1].update(values)
+            wide["release_accepted"] = True
+            combined = interaction.combine_mac_windows(self.window(950), wide, "4.2.0", "abc", "arm64")
+            self.assertFalse(combined["release_accepted"])
+
     def report(self):
         return {"timing_passed": False, "clean_shutdown": True, "frame_gate": False,
                 "cohorts": [{"kind": kind, "width": width, "height": 760, "mode": mode}

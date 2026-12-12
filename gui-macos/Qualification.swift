@@ -265,6 +265,9 @@
         if durations.count == values.count { breakdown[key] = Int(ceil(durations[rank])) }
       }
       row["phase_p95_us"] = breakdown
+      if kind == "refresh" {
+        row["frame_work_samples_us"] = work.map { Int(ceil($0)) }
+      }
       cohorts.append(row)
     }
 
@@ -486,7 +489,17 @@
           sidebar.numberOfRows == Section.allCases.count,
           window.makeFirstResponder(sidebar), window.firstResponder === sidebar
         else { throw MonitorError("The diagnostic tables could not be named or focused.") }
-        for width in [950, 1180] {
+        // Hosted checks use one window per runner. Keep the standalone
+        // two-window check within the same time budget.
+        var widths = [950, 1180]
+        if let value = ProcessInfo.processInfo.environment["SD300_QUALIFICATION_WIDTH"] {
+          guard let width = Int(value), widths.contains(width) else {
+            throw MonitorError("Invalid interaction window width.")
+          }
+          widths = [width]
+        }
+        let refreshCount = 20 / widths.count
+        for width in widths {
           window.setContentSize(NSSize(width: width, height: 760))
           settle()
           await Task.yield()
@@ -507,7 +520,7 @@
             }
             try record(keyboard, "keyboard", width, mode)
             _ = try await select(.processes, keyboard: true)
-            for _ in 0..<10 {
+            for _ in 0..<refreshCount {
               refresh.append(try await nextProcessFrame())
             }
             try record(refresh, "refresh", width, mode)
