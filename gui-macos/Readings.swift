@@ -162,10 +162,6 @@ struct PageBuilder {
         metric(section == .gpu ? "Utilization" : "GPU", percent(load),
                section == .gpu && gpu.objects("adapters").count == 1 ? "" : adapter.text("name") ?? "Graphics", .gpu, load / 100))
     }
-    if section == .overview, let hot = thermal.number("cpu_temp") {
-      page.metrics.append(
-        metric("Temperature", temperature(hot), "Warmest CPU zone", .thermals, nil, "CPU"))
-    }
     if section == .network, live(1),
       network.object("sample").object("observation").text("status") == "available"
     {
@@ -179,7 +175,7 @@ struct PageBuilder {
         }
       }
     }
-    if section == .disk, live(3),
+    if section == .disk || section == .overview, live(3),
       let volume = slow.object("disk").objects("partitions").first(where: {
         $0.text("mount_point") == "/"
       }),
@@ -187,12 +183,53 @@ struct PageBuilder {
     {
       page.metrics.append(
         metric(
-          "Startup volume free", byteCount(free), "of " + byteCount(size), .disk, free / size))
+          section == .overview ? "Storage free" : "Startup volume free",
+          byteCount(free), "of " + byteCount(size), .disk, free / size))
     }
     switch section {
     case .overview:
-      page.summary = [system.text("model"), cpu.text("cpu_model"), system.text("os_name")]
+      let os = system.text("os_name").map { $0 == "Darwin" ? "macOS" : $0 }
+      page.summary = [system.text("model"), cpu.text("cpu_model"), os]
         .compactMap { $0 }.joined(separator: " · ")
+      let processSummary = fast.object("processes")
+      if live(1), processSummary.object("observation").text("status") == "available",
+        let count = processSummary.number("total_count")
+      {
+        let threads = processSummary.number("total_threads").map { "\(Int($0)) threads" } ?? ""
+        page.metrics.append(metric("Processes", String(Int(count)), threads, .processes))
+      }
+      if live(1), network.object("sample").object("observation").text("status") == "available" {
+        let down = network.number("total_download_rate")
+        let up = network.number("total_upload_rate")
+        if let speed = down ?? up {
+          let caption = down != nil && up != nil ? "Upload " + rate(up) : ""
+          page.metrics.append(metric(down == nil ? "Upload" : "Download", rate(speed), caption, .network))
+        }
+      }
+      let cpuTemp = thermal.number("cpu_temp")
+      let gpuTemp = thermal.number("gpu_temp")
+      if let hot = cpuTemp ?? gpuTemp {
+        let zone = cpuTemp != nil ? "CPU" : "GPU"
+        let caption = cpuTemp != nil && gpuTemp != nil ? "GPU " + temperature(gpuTemp) : ""
+        page.metrics.append(metric(zone + " temperature", temperature(hot), caption, .thermals, nil, zone))
+      }
+      let pressure = thermal.text("thermal_pressure")
+      let fans = thermal.objects("fans").filter { $0.number("speed_percent") != nil || $0.number("rpm") != nil }
+      let scaled = fans.filter { $0.number("speed_percent") != nil }
+      let candidates = scaled.isEmpty ? fans : scaled
+      let key = scaled.isEmpty ? "rpm" : "speed_percent"
+      if let fan = candidates.max(by: { ($0.number(key) ?? 0) < ($1.number(key) ?? 0) }),
+        let speed = fan.number(key)
+      {
+        let value = scaled.isEmpty ? "\(Int(speed)) RPM" : String(format: "%.0f%%", speed)
+        let label = fans.count == 1 ? "Fan speed"
+          : candidates.count == fans.count ? "Fastest fan" : fan.text("label") ?? "Fan speed"
+        let caption = pressure.map { "Pressure · " + $0 } ?? ""
+        page.metrics.append(metric(label, value, caption, .thermals, scaled.isEmpty ? nil : speed / 100,
+                                   "Fans", symbol: "fanblades"))
+      } else if let pressure = pressure {
+        page.metrics.append(metric("Thermal pressure", pressure, "", .thermals))
+      }
       row("cpu", "Processor", percent(cpuValue), cpu, 1, cpuValue)
       row("memory", "Memory", "\(byteCount(used)) of \(byteCount(total))", memory, 1, used)
       row(

@@ -80,6 +80,10 @@ private final class SamplingSession {
     page.chartTitle =
       [.cpu: "CPU usage", .gpu: "GPU utilization", .memory: "Memory in use"][chartSection] ?? ""
     page.chartInterval = chartSection == .gpu ? 5 : 1
+    if section == .overview {
+      page.secondaryChart = history[.memory] ?? []
+      page.chartTitle = "Activity"
+    }
     if section == .thermals {
       page.secondaryChart = gpuTemperatures
       page.chartInterval = 5

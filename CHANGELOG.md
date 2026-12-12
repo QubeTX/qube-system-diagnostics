@@ -4,6 +4,8 @@ All notable changes to SD-300 will be documented in this file.
 
 ## 4.2.0
 
+- Expand Mac Overview to show startup volume free space, active processes and threads, download and upload rates, chip temperatures, fan speed and thermal pressure when available. Reuse the existing snapshots and CPU and memory histories. Verify card navigation and distinguish idle traffic and stopped fans from unavailable readings.
+
 - Let AppKit composite each readings row in one layer. Keep the native cells and verify both columns' visibility, tooltips and accessibility values against the live Processes page after refreshes in both modes and window sizes.
 - Remap local Rust dependency and checkout paths when building Mac CLI release archives. Check the executable inside each Apple Silicon and Intel archive before upload.
 

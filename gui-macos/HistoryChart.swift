@@ -2,13 +2,14 @@ import AppKit
 
 final class HistoryChart: NSView {
   override var intrinsicContentSize: NSSize {
-    NSSize(width: NSView.noIntrinsicMetric, height: thermal ? 116 : 72)
+    NSSize(width: NSView.noIntrinsicMetric, height: overview ? 132 : thermal ? 116 : 72)
   }
   var points: [ChartPoint] = []
   var secondary: [ChartPoint] = []
   var span = 60.0
   var interval = 1.0
   var thermal = false { didSet { if thermal != oldValue { invalidateIntrinsicContentSize() } } }
+  var overview = false { didSet { if overview != oldValue { invalidateIntrinsicContentSize() } } }
   var fahrenheit = false
   private func value(_ raw: Double) -> Double { thermal && fahrenheit ? raw * 1.8 + 32 : raw }
   override func draw(_ dirtyRect: NSRect) {
@@ -76,7 +77,8 @@ final class HistoryChart: NSView {
         NSBezierPath(ovalIn: .init(x: p.x - 2.5, y: p.y - 2.5, width: 5, height: 5)).fill()
       }
     }
-    drawSeries(points, color: thermal ? .systemBlue : .controlAccentColor)
+    drawSeries(points, color: thermal || overview ? .systemBlue : .controlAccentColor)
+    if overview { drawSeries(secondary, color: .systemTeal) }
     if thermal { drawSeries(secondary, color: .systemPurple) }
   }
 }

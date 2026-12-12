@@ -326,6 +326,7 @@ final class Dashboard: NSViewController, NSSearchFieldDelegate, NSMenuDelegate, 
     let hasPrimary = page.chart.contains { $0.value != nil }
     let hasSecondary = page.secondaryChart.contains { $0.value != nil }
     let thermal = model.section == .thermals
+    let overview = model.section == .overview
     let hidden = !hasPrimary && !hasSecondary
     let wasHidden = chart.isHidden
     if wasHidden != hidden { chart.isHidden = hidden }
@@ -338,8 +339,9 @@ final class Dashboard: NSViewController, NSSearchFieldDelegate, NSMenuDelegate, 
     let span = thermal ? seconds * 5 : seconds
     let title = page.chartTitle + " · "
       + (span < 60 ? "\(Int(span)) s" : "\(Int(span / 60)) min")
-    let series: [(String, NSColor)] = thermal
-      ? [(hasPrimary, "    ● CPU", NSColor.systemBlue), (hasSecondary, "    ● GPU", NSColor.systemPurple)]
+    let series: [(String, NSColor)] = thermal || overview
+      ? [(hasPrimary, "    ● CPU", NSColor.systemBlue),
+         (hasSecondary, overview ? "    ● Memory" : "    ● GPU", overview ? NSColor.systemTeal : NSColor.systemPurple)]
         .filter { $0.0 }.map { ($0.1, $0.2) }
       : []
     if chartHeader.stringValue != title + series.map({ $0.0 }).joined() {
@@ -354,18 +356,22 @@ final class Dashboard: NSViewController, NSSearchFieldDelegate, NSMenuDelegate, 
       chartHeader.attributedStringValue = heading
       chart.setAccessibilityLabel(title)
     }
-    let accessibleValue = thermal
+    let accessibleValue = overview
+      ? [page.chart.last?.value.map { "CPU " + percent($0) },
+         page.secondaryChart.last?.value.map { "Memory " + percent($0) }].compactMap { $0 }.joined(separator: ", ")
+      : thermal
       ? page.metrics.filter { ["CPU", "GPU"].contains($0.label) }
         .map { $0.label + " " + $0.value }.joined(separator: ", ")
       : percent(page.chart.last?.value)
     if chart.accessibilityValue() as? String != accessibleValue {
       chart.setAccessibilityValue(accessibleValue)
     }
-    guard wasHidden || chart.thermal != thermal || chart.fahrenheit != fahrenheit
+    guard wasHidden || chart.thermal != thermal || chart.overview != overview || chart.fahrenheit != fahrenheit
       || chart.span != span || chart.interval != page.chartInterval
       || chart.points != page.chart || chart.secondary != page.secondaryChart
     else { return }
     chart.thermal = thermal
+    chart.overview = overview
     chart.fahrenheit = fahrenheit
     chart.span = span
     chart.interval = page.chartInterval

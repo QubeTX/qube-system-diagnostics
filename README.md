@@ -196,7 +196,7 @@ Navigate between 9 sections using number keys:
 
 | # | Section | User Mode | Technician Mode |
 |---|---------|-----------|-----------------|
-| 1 | **Overview** | Resource cards in the app; system dashboard in the terminal | Identity, resource readings, top processes and findings |
+| 1 | **Overview** | Resource cards in the app and a system dashboard in the terminal | Identity, resource readings, top processes and findings |
 | 2 | **CPU** | Load status, sparkline | Per-core bars, frequency, process table |
 | 3 | **Memory** | Usage summary, top consumers | RAM/Swap sparklines, process table |
 | 4 | **Disk** | Drive health, space usage | Mount table, filesystem details |
@@ -205,6 +205,10 @@ Navigate between 9 sections using number keys:
 | 7 | **Processes** | Running apps in plain language | Sortable process table with scroll |
 | 8 | **Thermals** | Temperature, fans, battery | Sensor table, fan RPM, battery details |
 | 9 | **Drivers** | Device health overview | Driver versions, dates, service status |
+
+Mac Overview fits up to eight cards in two rows on a wide window. Select a card
+to inspect storage, network traffic, cooling or another reading. The activity
+chart compares CPU and memory use. Only readings the Mac reports appear.
 
 ### Live Updates
 

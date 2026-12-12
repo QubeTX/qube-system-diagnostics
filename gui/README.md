@@ -5,6 +5,12 @@ Windows and Linux use the Vercel Native SDK, the declarative view in
 AppKit controls and native settings in `../gui-macos`. All three load the
 bundle-relative Rust engine. The target-pinned wrapper selects the frontend.
 
+On Mac, Overview uses the existing live samples to show CPU, memory, GPU,
+free space on the startup volume, process and thread counts, network rates,
+temperatures and cooling. Each card opens the matching section. CPU and
+memory share a percentage chart. A Mac without fan readings can still show
+thermal pressure. Fan percentages take priority over RPM when available.
+
 Editing this GUI almost always means editing the CLI/TUI in the same commit.
 Before changing collector-backed behavior, read the **Dual-frontend editing
 model** section in `AGENTS.md` (identical in `CLAUDE.md`): it defines what the

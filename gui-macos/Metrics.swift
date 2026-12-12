@@ -94,6 +94,8 @@ private final class MetricButton: NSButton {
     case .cpu: color = .systemBlue
     case .memory: color = .systemTeal
     case .gpu: color = .systemPurple
+    case .network: color = .systemGreen
+    case .disk: color = .systemIndigo
     case .thermals:
       switch value.sensorGroup {
       case "CPU": color = .systemBlue
@@ -140,7 +142,10 @@ final class MetricGrid: NSView {
   private var buttons: [MetricButton] = []
   private var visibleCount = 0
   var onSelect: ((Metric) -> Void)?
-  private func columns(at width: CGFloat) -> Int { width >= 720 ? (visibleCount > 4 ? 3 : 4) : 2 }
+  private func columns(at width: CGFloat) -> Int {
+    if width < 720 { return 2 }
+    return (5...6).contains(visibleCount) ? 3 : 4
+  }
   private let heightPerRow: CGFloat = 92
   private let gap: CGFloat = 8
   func height(for width: CGFloat) -> CGFloat {

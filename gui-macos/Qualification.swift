@@ -121,7 +121,8 @@
         throw MonitorError("Section sidebar missing.")
       }
       guard NSApp.isActive, window.isKeyWindow else {
-        throw MonitorError("The diagnostic window lost keyboard focus before navigating to " + section.title)
+        let reason = NSApp.isActive ? "another window in the app became key" : "the app is inactive"
+        throw MonitorError("Lost keyboard focus before navigating to \(section.title) because \(reason).")
       }
       let previousSection = model.section
       let start = now
@@ -408,10 +409,53 @@
       let network = page(.network, ["network": ["total_download_rate": 0, "total_upload_rate": 0,
         "sample": ["observation": ["status": "unavailable"]]]], 1)
       guard network.metrics.isEmpty else { throw MonitorError("Unavailable network rates appeared as measured traffic.") }
+      let storageAndCooling = page(.overview, [
+        "disk": ["partitions": [
+          ["mount_point": "/Volumes/External", "available_bytes": 9, "total_bytes": 10],
+          ["mount_point": "/", "available_bytes": 25, "total_bytes": 100]]],
+        "thermals": ["cpu_temp": 45, "gpu_temp": 39, "thermal_pressure": "Nominal",
+                     "fans": [["speed_percent": 0, "rpm": 0]]],
+      ], 3)
+      guard storageAndCooling.metrics.map(\.label) == ["Storage free", "CPU temperature", "Fan speed"],
+        storageAndCooling.metrics[0].fraction == 0.25,
+        storageAndCooling.metrics[1].caption == "GPU 39.0 °C",
+        storageAndCooling.metrics[2].value == "0%"
+      else { throw MonitorError("Overview lost startup storage, chip temperature or a stopped fan.") }
+      let fanless = page(.overview, ["thermals": ["thermal_pressure": "Nominal"]], 3)
+      guard fanless.metrics.map(\.label) == ["Thermal pressure"],
+        page(.overview, [:], 3).metrics.isEmpty
+      else { throw MonitorError("Overview invented missing cooling readings.") }
+      let mixed = page(.overview, ["thermals": ["fans": [
+        ["label": "Intake", "rpm": 2200], ["label": "Exhaust", "speed_percent": 30]]]], 3)
+      let unscaled = page(.overview, ["thermals": ["fans": [["rpm": 1100], ["rpm": 2400]]]], 3)
+      guard mixed.metrics.first?.label == "Exhaust", mixed.metrics.first?.value == "30%",
+        unscaled.metrics.first?.value == "2400 RPM", unscaled.metrics.first?.fraction == nil
+      else { throw MonitorError("Overview compared fans with different units.") }
+      let idle = page(.overview, ["network": ["total_download_rate": 0, "total_upload_rate": 1024,
+        "sample": ["observation": ["status": "available"]]]], 1)
+      guard idle.metrics.first?.value == "0 B/s", idle.metrics.first?.caption == "Upload 1.0 KiB/s",
+        page(.overview, ["network": ["total_download_rate": 0]], 1).metrics.isEmpty
+      else { throw MonitorError("Overview confused unavailable and measured network traffic.") }
       let sockets = page(.network, ["connections_observation": ["status": "available"],
         "total_count": 47, "matched_count": 3, "page_offset": 0], 2)
       guard sockets.metrics.first?.value == "47", sockets.matched == 3
       else { throw MonitorError("The filtered connections page replaced the total connection count.") }
+    }
+
+    private func checkOverviewLinks() async throws {
+      for target in [Section.disk, .network, .thermals, .processes] {
+        guard let metric = model.page.metrics.first(where: { $0.section == target }) else { continue }
+        guard let grid: MetricGrid = view("summary-metrics", in: window.contentView),
+          let button = grid.subviews.compactMap({ $0 as? NSButton }).first(where: {
+            !$0.isHiddenOrHasHiddenAncestor && $0.accessibilityLabel() == metric.label
+          })
+        else { throw MonitorError("Missing Overview control for " + metric.label) }
+        button.performClick(nil)
+        try await until("Overview did not open " + target.title) {
+          self.model.section == target && self.model.page.title == target.title
+        }
+        _ = try await select(.overview, keyboard: true)
+      }
     }
 
     private func checkDetailDisclosures() async throws {
@@ -468,6 +512,18 @@
         throw MonitorError("Unavailable drive data appeared in the live thermal summary.")
       }
 
+    }
+
+    private func capturePreview(_ key: String) throws {
+      guard let path = ProcessInfo.processInfo.environment[key] else { return }
+      let capture = Process()
+      capture.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+      capture.arguments = ["-x", "-o", "-l", String(window.windowNumber), path]
+      try capture.run()
+      capture.waitUntilExit()
+      if capture.terminationStatus != 0 {
+        FileHandle.standardError.write(Data("Window preview capture unavailable.\n".utf8))
+      }
     }
 
     private func checkProcessCells() throws {
@@ -543,6 +599,17 @@
             try checkProcessCells()
           }
         }
+        _ = try await select(.overview, keyboard: true)
+        if model.page.secondaryChart.contains(where: { $0.value != nil }) {
+          guard let heading: NSTextField = view("history-heading", in: window.contentView),
+            heading.stringValue.contains("● Memory"), !heading.isHiddenOrHasHiddenAncestor
+          else { throw MonitorError("Overview lost the memory history legend.") }
+        }
+        if ProcessInfo.processInfo.environment["SD300_OVERVIEW_PREVIEW"] != nil {
+          try await Task.sleep(nanoseconds: 6_000_000_000)
+          try capturePreview("SD300_OVERVIEW_PREVIEW")
+        }
+        try await checkOverviewLinks()
         try await checkDetailDisclosures()
         _ = try await select(.thermals, keyboard: true)
         guard let disclosure: NSButton = view("reading-disclosure", in: window.contentView) else {
@@ -566,16 +633,7 @@
             ceil(heading.attributedStringValue.size().width) <= cell.drawingRect(forBounds: heading.bounds).width
           else { throw MonitorError("The visible thermal chart legend clipped or omitted a series name.") }
         }
-        if let path = ProcessInfo.processInfo.environment["SD300_THERMAL_PREVIEW"] {
-          let capture = Process()
-          capture.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
-          capture.arguments = ["-x", "-o", "-l", String(window.windowNumber), path]
-          try capture.run()
-          capture.waitUntilExit()
-          if capture.terminationStatus != 0 {
-            FileHandle.standardError.write(Data("Window preview capture unavailable.\n".utf8))
-          }
-        }
+        try capturePreview("SD300_THERMAL_PREVIEW")
         disclosure.performClick(nil)
         try await until("Expanded sensors differ from the captured inventory.") {
           guard let table: NSTableView = self.view("readings", in: self.window.contentView) else {

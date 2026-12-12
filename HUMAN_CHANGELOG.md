@@ -6,6 +6,8 @@ The newest section describes the monitoring update and the evidence behind it.
 
 ## A native Mac monitor
 
+- On a Mac, Overview now shows how much storage is free, how busy the network is, how many processes are running and how the computer is cooling itself. Click a reading to see more. A shared chart lets you compare processor and memory use over time.
+
 ### Behind the scenes
 
 - The Mac draws each process name and its readings together. This reduces the work of updating a busy list while keeping both columns available to screen readers.
