@@ -11,7 +11,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {os: ubuntu-24.04, target: linux-musl-x86_64}
+          - {os: macos-15, target: macos-arm64}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 14
     env:
@@ -59,6 +59,18 @@ jobs:
           if [[ "$RUNNER_OS" != Windows ]]; then test -x "$bin/sd300"; test -x "$bin/sd300-gui"; fi
           echo "BUNDLE=$bin" >> "$GITHUB_ENV"
           mkdir reports
+          python - <<'PY'
+          from pathlib import Path
+          f=Path('scripts/measure-gui-unix.py')
+          key='                samples.append(sample_family(root, known, attribution))'
+          assert f.read_text().count(key)==1
+          f.write_text(f.read_text().replace(key,key+'''
+                          timeline = report.setdefault("sampled_role_cpu_ms", {})
+                          for edge in [1, 3, 5, 10, 15, 20, 30, 40, 44]:
+                              if time.monotonic() - begin >= edge and edge not in timeline:
+                                  timeline[edge] = {k: round(v["observed_cpu_seconds"] * 1000, 1) for k,v in attribution.report()["diagnostic_live_role_cost"].items()}
+          '''.rstrip()))
+          PY
           cat > measure.sh <<'SH'
           set -euo pipefail
           flags=(--seconds 45 --revision "$CANDIDATE" --output "reports/$1.json" --enforce-gates)
@@ -76,10 +88,7 @@ jobs:
           set -euo pipefail
           if [[ "$TARGET" == linux-musl-x86_64 ]]; then
             docker run --rm -e TARGET -e BUNDLE -e CANDIDATE -e RUNNER_OS -v "$PWD:/work" -w /work alpine:3.20 sh -ceu '
-              apk add --no-cache bash dbus xauth xvfb xvfb-run xdotool python3 py3-pip gcc musl-dev linux-headers python3-dev
-              python3 -m venv /tmp/measure
-              export PATH=/tmp/measure/bin:$PATH
-              python -m pip install --disable-pip-version-check psutil==7.2.2
+              apk add --no-cache bash dbus xauth xvfb xvfb-run xdotool python3 py3-psutil
               exec bash measure.sh "$1"
             ' sh "$1"
           else
