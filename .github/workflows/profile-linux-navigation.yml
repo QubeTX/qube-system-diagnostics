@@ -1,36 +1,88 @@
-name: Measure table redraw without collection
+name: Measure 20 Mac refreshes per mode and window in parallel
 on:
   push:
     branches: [codex/sd300-420-linux-navigation-profile]
 permissions:
   contents: read
+  actions: read
 jobs:
-  redraw:
+  compare:
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 16
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, macos-15-intel]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 5
+        include:
+          - {runner: macos-15-intel, target: macos-x86_64, arch: x86_64, width: 950}
+          - {runner: macos-15-intel, target: macos-x86_64, arch: x86_64, width: 1180}
+          - {runner: macos-15, target: macos-arm64, arch: arm64, width: 950}
+          - {runner: macos-15, target: macos-arm64, arch: arm64, width: 1180}
     steps:
       - uses: actions/checkout@v6
         with:
-          path: trial
           persist-credentials: false
+          path: trial
       - uses: actions/checkout@v6
         with:
-          ref: 9d3bddba5dee469fdeb4e40a05cbe76a6bd780b4
-          path: candidate
           persist-credentials: false
-      - name: Compile AppKit tables with no collectors or engine
-        run: |
-          cp trial/.github/diagnostics/table-only.swift main.swift
-          xcrun swiftc -swift-version 5 -O -whole-module-optimization main.swift candidate/gui-macos/ReadingTable.swift -o verify
-      - name: Compare 20 live updates per table (42 seconds)
-        run: ./verify stock product
-      - uses: actions/upload-artifact@v6
+          path: product
+          ref: 9d3bddba5dee469fdeb4e40a05cbe76a6bd780b4
+      - uses: actions/setup-python@v6
         with:
-          name: redraw-${{ matrix.os }}
-          path: table.json
-          if-no-files-found: error
+          python-version: '3.12'
+      - uses: actions/download-artifact@v6
+        with:
+          run-id: 48919992533
+          github-token: ${{ github.token }}
+          name: sd300-native-gui-${{ matrix.target }}
+          path: old
+      - name: Build an interaction binary with numeric refresh phase tracing
+        working-directory: product
+        run: |
+          set -euo pipefail
+          python -m pip install --disable-pip-version-check 'psutil==7.2.2'
+          python - <<'PY'
+          from pathlib import Path
+          p=Path('gui-macos/Qualification.swift')
+          src=p.read_text().replace("width in [950, 1180]", "width in [${{ matrix.width }}]").replace("in 0..<10 {","in 0..<20 {")
+          src=src.replace('      row["phase_p95_us"] = breakdown','      row["phase_p95_us"] = breakdown\n      row["frame_work_samples"] = work.map { Int(ceil($0)) }')
+          p.write_text(src)
+          p=Path('scripts/qualify-gui-interaction.py')
+          p.write_text(p.read_text().replace('not result.get("complete") or len(report["cohorts"]) != 12','not result.get("complete") or len(report["cohorts"]) != 6'))
+          PY
+          for build in diagnostic; do
+            mkdir "$build"
+            src="../old/target/native-gui-stage/${{ matrix.target }}/app/zig-out/bin"
+            cp "$src/sd300" "$src/libsd300_engine.dylib" "$build/"
+            chmod +x "$build/sd300"
+            xcrun tapi stubify -o "$build/engine.tbd" "$build/libsd300_engine.dylib"
+            xcrun clang -mmacosx-version-min=11.0 -O2 -c gui/src/platform/lifecycle_unix.c -o "$build/lifecycle.o"
+            echo 'let buildVersion = "4.2.0"' > "$build/BuildVersion.swift"
+            xcrun swiftc -swift-version 5 -D QUALIFICATION -target ${{ matrix.arch }}-apple-macosx11.0 -O -whole-module-optimization -import-objc-header gui-macos/Engine.h gui-macos/*.swift "$build/BuildVersion.swift" "$build/lifecycle.o" "$build/engine.tbd" -Xlinker -rpath -Xlinker @executable_path -o "$build/sd300-gui"
+          done
+      - name: Exercise the complete interaction suite with refresh tracing
+        working-directory: product
+        run: |
+          set -euo pipefail
+          mkdir results
+          status=0
+          python scripts/qualify-gui-interaction.py diagnostic/sd300-gui --revision "$GITHUB_SHA" --output results/interaction.json || status=$?
+          echo "Original interaction exit $status"
+          python - <<'PYTHON'
+          import json
+          d=json.load(open('results/interaction.json'))
+          assert d.get('clean_shutdown') and len(d.get('verified_exports',[]))==2, d.get('failure')
+          assert len(d['cohorts']) == 6
+          assert all(r['width']==${{ matrix.width }} for r in d['cohorts'])
+          assert sum(r["frame_work_n"] for r in d['cohorts'] if r["kind"]=="refresh")==40
+          for r in d['cohorts']:
+              if r['kind'] == 'navigation': continue
+              print(r['kind'],r['width'],r['mode'],r['frame_work_p95_us'],r.get('slowest_phases_us'))
+          PYTHON
+          echo "Per-size diagnostics only. The full release check requires both widths."
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: width-${{ matrix.arch }}-${{ matrix.width }}
+          path: product/results/*.json
 
