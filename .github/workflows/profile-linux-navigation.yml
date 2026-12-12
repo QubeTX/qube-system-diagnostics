@@ -1,4 +1,4 @@
-name: Compare shared row drawing with ordinary Mac drawing on the same runners
+name: Compare compact and wide windows on the same Intel hosts
 on:
   push:
     branches: [codex/sd300-420-linux-navigation-profile]
@@ -8,102 +8,71 @@ permissions:
 jobs:
   compare:
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 16
+    timeout-minutes: 6
     strategy:
       fail-fast: false
       matrix:
         include:
           - {runner: macos-15-intel, target: macos-x86_64, arch: x86_64, width: 950}
           - {runner: macos-15-intel, target: macos-x86_64, arch: x86_64, width: 1180}
-          - {runner: macos-15, target: macos-arm64, arch: arm64, width: 950}
-          - {runner: macos-15, target: macos-arm64, arch: arm64, width: 1180}
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-          path: trial
-      - uses: actions/checkout@v6
-        with:
-          persist-credentials: false
           path: product
-          ref: b93d8d1f7ac5564b4ab786756a95fa1ca2469f18
+          ref: 85f46cb05c859b125addd75aad53634ee1f5d210
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
       - uses: actions/download-artifact@v6
         with:
-          run-id: 48929198703
+          run-id: 48938450926
           github-token: ${{ github.token }}
           name: interaction-build-${{ matrix.target }}
-          path: old
-      - name: Compile the Mac shared row drawing trial
-        working-directory: product
-        run: |
-          set -euo pipefail
-          mkdir control
-          tar -xf ../old/appkit.tar -C control
-          python -m pip install --disable-pip-version-check 'psutil==7.2.2'
-          python - <<'PY'
-          from pathlib import Path
-          p=Path("gui-macos/ReadingTable.swift")
-          s=p.read_text().replace("  func numberOfRows(in tableView:",'''  func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? {
-              let identifier = NSUserInterfaceItemIdentifier("reading-row")
-              if let view = tableView.makeView(withIdentifier: identifier, owner: nil) as? NSTableRowView {
-                return view
-              }
-              let view = NSTableRowView()
-              view.identifier = identifier
-              view.wantsLayer = true
-              view.canDrawSubviewsIntoLayer = true
-              return view
-            }
-            func numberOfRows(in tableView:''')
-          p.write_text(s)
-          PY
-          for build in diagnostic; do
-            mkdir "$build"
-            src=control
-            cp "$src/sd300" "$src/libsd300_engine.dylib" "$build/"
-            chmod +x "$build/sd300"
-            xcrun tapi stubify -o "$build/engine.tbd" "$build/libsd300_engine.dylib"
-            xcrun clang -mmacosx-version-min=11.0 -O2 -c gui/src/platform/lifecycle_unix.c -o "$build/lifecycle.o"
-            echo 'let buildVersion = "4.2.0"' > "$build/BuildVersion.swift"
-            xcrun swiftc -swift-version 5 -D QUALIFICATION -target ${{ matrix.arch }}-apple-macosx11.0 -O -whole-module-optimization -import-objc-header gui-macos/Engine.h gui-macos/*.swift "$build/BuildVersion.swift" "$build/lifecycle.o" "$build/engine.tbd" -Xlinker -rpath -Xlinker @executable_path -o "$build/sd300-gui"
-          done
-      - name: Compare window using first
+          path: product/control
+      - name: Verify the Intel interaction artifact
         working-directory: product
         run: |
           set -euo pipefail
           mkdir -p results
-          script=scripts/qualify-gui-interaction.py
-          version=control
-          if [[ "${{ matrix.width }}" = 1180 ]]; then version=diagnostic; fi
-          file="results/$version.json"
-          python "$script" "$version/sd300-gui" --mac-width ${{ matrix.width }} --revision "$(cat control/revision)" --output "$file" || echo 'Timing result retained for comparison'
-          python - "$file" <<'PY'
-          import sys,json
-          d=json.load(open(sys.argv[1]))
+          python -m pip install --disable-pip-version-check 'psutil==7.2.2'
+          cd control
+          tar -xf appkit.tar
+          test "$(cat revision)" = '6f99909066d2fda46de510ff82698d606b3d2351'
+          test "$(uname -m)" = x86_64
+          sysctl -n hw.ncpu machdep.cpu.brand_string
+          shasum -a 256 sd300-gui sd300 libsd300_engine.dylib
+      - name: Compare first window
+        working-directory: product
+        timeout-minutes: 2
+        run: |
+          set -euo pipefail
+          width=${{ matrix.width }}
+          test "$width" = 950 || test "$width" = 1180
+          python scripts/qualify-gui-interaction.py control/sd300-gui --mac-width "$width" --revision "$(cat control/revision)" --output "results/$width.json" || echo 'Retain every timing miss'
+          python - "$width" <<'PY'
+          import json,sys
+          d=json.load(open('results/'+sys.argv[1]+'.json'))
           assert d.get('clean_shutdown') and len(d.get('verified_exports', []))==2 and 'failure_type' not in d, d.get('failure')
           assert len(d['cohorts']) == 6 and sum(r["frame_work_n"] for r in d['cohorts'] if r["kind"]=="refresh")==40
           PY
-      - name: Compare window using second
+      - name: Compare second window
         working-directory: product
+        timeout-minutes: 2
         run: |
           set -euo pipefail
-          mkdir -p results
-          script=scripts/qualify-gui-interaction.py
-          version=diagnostic
-          if [[ "${{ matrix.width }}" = 1180 ]]; then version=control; fi
-          file="results/$version.json"
-          python "$script" "$version/sd300-gui" --mac-width ${{ matrix.width }} --revision "$(cat control/revision)" --output "$file" || echo 'Timing result retained for comparison'
-          python - "$file" <<'PY'
-          import sys,json
-          d=json.load(open(sys.argv[1]))
+          width=${{ matrix.width }}
+          width=$((2130 - width))
+          python scripts/qualify-gui-interaction.py control/sd300-gui --mac-width "$width" --revision "$(cat control/revision)" --output "results/$width.json" || echo 'Retain every timing miss'
+          python - "$width" <<'PY'
+          import json,sys
+          d=json.load(open('results/'+sys.argv[1]+'.json'))
           assert d.get('clean_shutdown') and len(d.get('verified_exports', []))==2 and 'failure_type' not in d, d.get('failure')
           assert len(d['cohorts']) == 6 and sum(r["frame_work_n"] for r in d['cohorts'] if r["kind"]=="refresh")==40
           PY
       - uses: actions/upload-artifact@v6
         if: always()
         with:
-          name: row-${{ matrix.arch }}-${{ matrix.width }}
+          name: pair-${{ matrix.width }}
           path: product/results/*.json
+          if-no-files-found: error
