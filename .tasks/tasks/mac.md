@@ -14,6 +14,8 @@ The documented physical checklist passes on at least one real Mac.
 
 ## Verification
 
+- 2026-12-12 — PR #18 merged as b3a32bb after all 17 jobs in 48938450926 passed. The isolated M6 installation passed update from 4.1.0, checksum rejection, repair, 36 terminal checks, sensor collection and uninstall. GitHub cancelled job 150527653731 before checkout in Release 48941414513 because macOS 14 ARM64 is unsupported. Verified the updated plan changes only that runner and rejects the old configuration.
+
 - 2026-12-11 — On 12df5c2 with the new Mac Overview, the M6 passed all 12 groups, including 72 pointer changes, 80 shortcuts and 40 live updates. Compact Processes took at most 14.131 ms, keyboard drawing reached 4.426 ms and refresh reached 9.964 ms. Tested Overview links, stopped and missing fans, mixed units, idle traffic, both exports and clean exit.
 
 - 2026-12-11 — The physical M6 completed all groups in 43.29 seconds. Compact Processes drew in 15.333 ms or less and the longest refresh took 10.264 ms. After adding the per-column checks the first group passed, then the screen locked before CPU. The original Mac CLI archive contained 155 local Rust dependency paths. An isolated cargo-dist build remapped all 155. The new pre-upload guard rejected the original archive and passed the rebuilt CLI.
@@ -82,9 +84,11 @@ The documented physical checklist passes on at least one real Mac.
 
 ## Status
 
-Overview and compact Processes passed on the M6. Require cross-platform checks, then verify public downloads and the active Mac install.
+Pin the native macOS 15 runner for the Apple Silicon archive. Recheck the plan and require the complete signed release.
 
 ## Activity
+
+- 2026-12-12 — PR #18 merged as b3a32bb after all 17 jobs in 48938450926 passed. The isolated M6 installation passed update from 4.1.0, checksum rejection, repair, 36 terminal checks, sensor collection and uninstall. GitHub cancelled job 150527653731 before checkout in Release 48941414513 because macOS 14 ARM64 is unsupported. Verified the updated plan changes only that runner and rejects the old configuration.
 
 - 2026-12-11 — On 12df5c2 with the new Mac Overview, the M6 passed all 12 groups, including 72 pointer changes, 80 shortcuts and 40 live updates. Compact Processes took at most 14.131 ms, keyboard drawing reached 4.426 ms and refresh reached 9.964 ms. Tested Overview links, stopped and missing fans, mixed units, idle traffic, both exports and clean exit.
 

@@ -4,6 +4,8 @@ All notable changes to SD-300 will be documented in this file.
 
 ## 4.2.0
 
+- Pin the Apple Silicon cargo-dist archive to the native macOS 15 runner. Validate the generated host and runner in the release plan before merging. The default macOS 14 runner was rejected before checkout.
+
 - Prepare both Overview projections in the optional Windows/Linux renderer benchmark using timestamps one second apart. Report the damaged region counts on failure and keep the original two-region minimum and pixel equality checks.
 
 - Expand Mac Overview to show startup volume free space, active processes and threads, download and upload rates, chip temperatures, fan speed and thermal pressure when available. Reuse the existing snapshots and CPU and memory histories. Verify card navigation and distinguish idle traffic and stopped fans from unavailable readings.
