@@ -14,6 +14,10 @@ The documented physical checklist passes on at least one real Mac.
 
 ## Verification
 
+- 2026-12-11 — The physical M6 completed all groups in 43.29 seconds. Compact Processes drew in 15.333 ms or less and the longest refresh took 10.264 ms. After adding the per-column checks the first group passed, then the screen locked before CPU. The original Mac CLI archive contained 155 local Rust dependency paths. An isolated cargo-dist build remapped all 155. The new pre-upload guard rejected the original archive and passed the rebuilt CLI.
+
+- 2026-12-11 — PR 18 at b93d8d1. Windows and Linux passed. Both window sizes verified exports, focus and clean shutdown on both Mac architectures. The physical M6 still reported 95 valid temperatures and one fan. GitHub, crates.io, the production page and guide all show 4.1.0. The login shell and installed app agree. The notarized app passed Gatekeeper and the ARM64 engine self-test.
+
 - 2026-12-11 — On 9d3bddb the physical M6 passed all twelve groups in 43.40 seconds, including focus, compact Processes, both exports and shutdown. All compact Processes visits drew within 15.607 ms. Test-only changes preserve product binaries. The ARM64 automation build, self-test and distribution checks passed.
 
 - 2026-12-11 — 149a865 passed the 43.88 s physical M6 test. Compact Processes took at most 14.690 ms. Both modes, both widths, keyboard focus, both exports and clean shutdown passed. Release build 0bed235 used 1.34% visible and 0.13% hidden after startup. Including launch the first 45 seconds measured 1.54% and 0.36%. Peak RSS was 138.98 MiB visible and 93.92 MiB hidden.
@@ -76,9 +80,13 @@ The documented physical checklist passes on at least one real Mac.
 
 ## Status
 
-The M6 passed all twelve interaction checks. Verify both window sizes in hosted CI before publication and installation.
+The M6 passed all twelve groups with shared row drawing. Verify the added column checks on both hosted Macs before release.
 
 ## Activity
+
+- 2026-12-11 — The physical M6 completed all groups in 43.29 seconds. Compact Processes drew in 15.333 ms or less and the longest refresh took 10.264 ms. After adding the per-column checks the first group passed, then the screen locked before CPU. The original Mac CLI archive contained 155 local Rust dependency paths. An isolated cargo-dist build remapped all 155. The new pre-upload guard rejected the original archive and passed the rebuilt CLI.
+
+- 2026-12-11 — PR 18 at b93d8d1. Windows and Linux passed. Both window sizes verified exports, focus and clean shutdown on both Mac architectures. The physical M6 still reported 95 valid temperatures and one fan. GitHub, crates.io, the production page and guide all show 4.1.0. The login shell and installed app agree. The notarized app passed Gatekeeper and the ARM64 engine self-test.
 
 - 2026-12-11 — On 9d3bddb the physical M6 passed all twelve groups in 43.40 seconds, including focus, compact Processes, both exports and shutdown. All compact Processes visits drew within 15.607 ms. Test-only changes preserve product binaries. The ARM64 automation build, self-test and distribution checks passed.
 

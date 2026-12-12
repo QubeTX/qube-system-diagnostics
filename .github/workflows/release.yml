@@ -309,6 +309,11 @@ jobs:
       - name: Install dependencies
         run: |
           ${{ matrix.packages_install }}
+      - name: Keep local build paths out of Mac CLI archives
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          echo "RUSTFLAGS=${RUSTFLAGS:-} --remap-path-prefix=$HOME=/build-user --remap-path-prefix=$GITHUB_WORKSPACE=/src/sd300" >> "$GITHUB_ENV"
       - name: Build artifacts
         run: |
           # Actually do builds and make zips and whatnot
@@ -329,6 +334,24 @@ jobs:
           } >> "$GITHUB_OUTPUT"
 
           cp dist-manifest.json "$BUILD_MANIFEST_NAME"
+      - name: Verify packaged Mac CLIs before upload
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import tarfile
+
+          archives = list(Path("target/distrib").glob("tr300-tui-*-apple-darwin.tar.xz"))
+          if not archives:
+              raise SystemExit("No Mac CLI archive to verify")
+          for path in archives:
+              with tarfile.open(path) as archive:
+                  data = archive.extractfile(path.name.removesuffix(".tar.xz") + "/sd300").read()
+              if not data or b"/Users/" in data or str(Path.cwd()).encode() in data:
+                  raise SystemExit(f"Empty CLI or local build paths in {path.name}")
+              print(f"Verified {path.name}")
+          PY
       - name: "Upload artifacts"
         uses: actions/upload-artifact@v6
         with:

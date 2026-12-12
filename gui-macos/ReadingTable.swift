@@ -48,6 +48,21 @@ final class ReadingTable: NSObject, NSTableViewDataSource, NSTableViewDelegate {
   var rows: [Reading] = []
   private var displayed: [Reading] = []
   private var reloading = false
+
+  // Process rankings often change both cells at once. Composite the row
+  // once while retaining each native cell for focus, tooltips and VoiceOver.
+  func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? {
+    let identifier = NSUserInterfaceItemIdentifier("reading-row")
+    if let view = tableView.makeView(withIdentifier: identifier, owner: nil) as? NSTableRowView {
+      return view
+    }
+    let view = NSTableRowView()
+    view.identifier = identifier
+    view.wantsLayer = true
+    view.canDrawSubviewsIntoLayer = true
+    return view
+  }
+
   func numberOfRows(in tableView: NSTableView) -> Int { displayed.count }
   func tableView(_ tableView: NSTableView, viewFor column: NSTableColumn?, row: Int) -> NSView? {
     guard displayed.indices.contains(row), let column = column else { return nil }

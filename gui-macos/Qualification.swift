@@ -470,6 +470,22 @@
 
     }
 
+    private func checkProcessCells() throws {
+      guard let table: NSTableView = view("readings", in: window.contentView),
+        model.section == .processes, let first = model.page.rows.first,
+        table.numberOfRows == model.page.rows.count,
+        let row = table.rowView(atRow: 0, makeIfNecessary: false),
+        row.canDrawSubviewsIntoLayer
+      else { throw MonitorError("No visible process row after live updates.") }
+      for (index, text) in [first.title, first.value].enumerated() {
+        guard let cell = table.view(atColumn: index, row: 0, makeIfNecessary: false),
+          cell.accessibilityRole() == .staticText,
+          cell.accessibilityValue() as? String == text, cell.toolTip == text,
+          !cell.isHiddenOrHasHiddenAncestor, !cell.visibleRect.isEmpty
+        else { throw MonitorError("A process cell lost its live text or accessibility value.") }
+      }
+    }
+
     func run() async {
       var evidence: Object = [:]
       do {
@@ -524,6 +540,7 @@
               refresh.append(try await nextProcessFrame())
             }
             try record(refresh, "refresh", width, mode)
+            try checkProcessCells()
           }
         }
         try await checkDetailDisclosures()

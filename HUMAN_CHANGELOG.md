@@ -8,6 +8,9 @@ The newest section describes the monitoring update and the evidence behind it.
 
 ### Behind the scenes
 
+- The Mac draws each process name and its readings together. This reduces the work of updating a busy list while keeping both columns available to screen readers.
+- Mac downloads now leave out personal folder names from the computer used to build them.
+
 - Compact and wide Mac windows now run their checks at the same time. This gives us more readings and lets us repeat a failed test without rebuilding the app.
 - The Mac test checks each fresh Processes screen as it appears. This reduces extra work from the test itself.
 

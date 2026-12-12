@@ -4,6 +4,9 @@ All notable changes to SD-300 will be documented in this file.
 
 ## 4.2.0
 
+- Let AppKit composite each readings row in one layer. Keep the native cells and verify both columns' visibility, tooltips and accessibility values against the live Processes page after refreshes in both modes and window sizes.
+- Remap local Rust dependency and checkout paths when building Mac CLI release archives. Check the executable inside each Apple Silicon and Intel archive before upload.
+
 - Time live Mac Processes updates from the collector tick through AppKit layout, display and Core Animation submission. The interaction test now waits for an actual changed page instead of polling the main queue every millisecond. Keep the six-second timeout, raw elapsed time and main-loop work.
 
 - Measure the Mac app for 45 seconds after 15 seconds of startup, matching Windows. Record CPU for the first 45 seconds from launch separately. Include memory from launch and CPU for active and completed helper processes. Retain cold-start results and their original verdicts.
