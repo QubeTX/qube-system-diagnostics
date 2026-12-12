@@ -1,4 +1,4 @@
-name: Check SD-300 4.2.0 desktop CPU and memory
+name: Separate Mac startup and live CPU using the same shipping apps
 on:
   push:
     branches: [codex/sd300-420-linux-navigation-profile]
@@ -11,6 +11,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - {os: macos-15, target: macos-arm64}
           - {os: macos-15-intel, target: macos-x86_64}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 14
@@ -59,18 +60,73 @@ jobs:
           if [[ "$RUNNER_OS" != Windows ]]; then test -x "$bin/sd300"; test -x "$bin/sd300-gui"; fi
           echo "BUNDLE=$bin" >> "$GITHUB_ENV"
           mkdir reports
+          cat > scripts/mac_cpu_trial.py <<'PY'
+          import ctypes as c
+          import errno
+          import os
+          import psutil
+          from resource_metrics import MacFootprint
+          
+          class FamilyCPU(MacFootprint.Usage):
+              _fields_ = [(key, c.c_uint64) for key in
+                          ("child_user", "child_system", "child_pkg", "child_int", "child_page", "child_elapsed")]
+          
+          
+          def family_cpu(root):
+              """Count active and waited-for descendants. Read each parent first to avoid counting exits twice."""
+              base = (c.c_uint32 * 2)()
+              if c.CDLL(None).mach_timebase_info(c.byref(base)) or not all(base):
+                  raise RuntimeError("Darwin timebase unavailable")
+              kernel = MacFootprint()
+              visited = set()
+          
+              def ticks(process):
+                  if process.pid in visited or len(visited) >= 4096:
+                      raise RuntimeError("Unexpected collector hierarchy")
+                  visited.add(process.pid)
+                  usage = FamilyCPU()
+                  if kernel.query(process.pid, 1, c.byref(usage)) != 0:
+                      if process != root and c.get_errno() == errno.ESRCH:
+                          return 0
+                      raise OSError(c.get_errno(), "Cannot measure process CPU")
+                  clock = usage.user + usage.system + usage.child_user + usage.child_system
+                  try:
+                      children = process.children()
+                  except psutil.NoSuchProcess:
+                      if process == root:
+                          raise
+                      children = []
+                  return clock + sum(ticks(p) for p in children)
+          
+              return ticks(root) * base[0] / base[1] / 1e9
+          PY
           python - <<'PY'
           from pathlib import Path
           f=Path('scripts/measure-gui-unix.py')
-          key='                samples.append(sample_family(root, known, attribution))'
-          assert f.read_text().count(key)==1
-          f.write_text(f.read_text().replace(key,key+'''
-                          timeline = report.setdefault("sampled_role_cpu_ms", {})
-                          for edge in [1, 3, 5, 10, 15, 20, 30, 40, 44]:
-                              if time.monotonic() - begin >= edge and edge not in timeline:
-                                  timeline[edge] = {k: round(v["observed_cpu_seconds"] * 1000, 1) for k,v in attribution.report()["diagnostic_live_role_cost"].items()}
-          '''.rstrip()))
+          s='from mac_cpu_trial import family_cpu\n'+f.read_text()
+          s=s.replace('while time.monotonic() - begin < args.seconds:', '''start_cpu = None
+                      pre = None
+                      active = begin
+                      while start_cpu is None or time.monotonic() - active < args.seconds:''')
+          s=s.replace('                    checked = True','''                    start_cpu = family_cpu(root)
+                              active = time.monotonic()
+                              checked = True
+                              report.update(startup_cpu_seconds=start_cpu, startup_elapsed=active-begin)
+                          if pre is None and time.monotonic() - begin >= 45:
+                              pre = family_cpu(root)
+                              report.update(first_45_seconds_percent=100*pre/(time.monotonic()-begin))''')
+          s=s.replace('elapsed = time.monotonic() - begin\n            record_window', '''elapsed = time.monotonic() - active
+                      report["pre_exit_cpu_seconds"] = family_cpu(root)
+                      record_window''')
+          s=s.replace('cpu = (result.ru_utime + result.ru_stime) / elapsed * 100','''all_cpu = result.ru_utime + result.ru_stime
+                          report.update(total_waited_cpu_seconds=all_cpu,whole_run_percent=all_cpu*100/(elapsed+active-begin),
+                                        cpu_method="15 s startup retained separately, 45 s active incl shutdown and waited children")
+                          if all_cpu <= start_cpu:
+                              raise RuntimeError("Inconsistent startup readings")
+                          cpu = (all_cpu - start_cpu) / elapsed * 100''')
+          f.write_text(s)
           PY
+          python -m py_compile scripts/mac_cpu_trial.py scripts/measure-gui-unix.py
           cat > measure.sh <<'SH'
           set -euo pipefail
           flags=(--seconds 45 --revision "$CANDIDATE" --output "reports/$1.json" --enforce-gates)
