@@ -4,6 +4,8 @@ All notable changes to SD-300 will be documented in this file.
 
 ## 4.2.0
 
+- Prepare both Overview projections in the optional Windows/Linux renderer benchmark using timestamps one second apart. Report the damaged region counts on failure and keep the original two-region minimum and pixel equality checks.
+
 - Expand Mac Overview to show startup volume free space, active processes and threads, download and upload rates, chip temperatures, fan speed and thermal pressure when available. Reuse the existing snapshots and CPU and memory histories. Verify card navigation and distinguish idle traffic and stopped fans from unavailable readings.
 
 - Let AppKit composite each readings row in one layer. Keep the native cells and verify both columns' visibility, tooltips and accessibility values against the live Processes page after refreshes in both modes and window sizes.

@@ -149,6 +149,19 @@ npm test -- -Doptimize=ReleaseFast
 $env:SD300_RENDER_BENCH = "1"; npm test -- -Doptimize=ReleaseFast
 ```
 
+To exercise the Windows and Linux renderer on an Apple Silicon development
+Mac with the macOS 26.5 SDK installed, run this from `gui/`. The pinned Zig
+compiler needs the SDK framework path and cannot parse the new availability
+annotations in the macOS 27.2 headers. The shipping Mac app uses AppKit and
+has its own interaction tests.
+
+```sh
+sdk=/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk
+SDKROOT="$sdk" SD300_RENDER_BENCH=1 npm test -- -Doptimize=ReleaseFast -Dtarget=aarch64-macos.13.0 \
+  "-Dsystem-include-dir=$sdk/usr/include" \
+  "-Dsystem-framework-dir=$sdk/System/Library/Frameworks"
+```
+
 Release-shaped builds also pass `-Dtrace=off`. Native SDK 0.5.4 defaults to
 serializing every runtime event for development; SD-300 keeps panic capture,
 engine self-testing, and explicit qualification telemetry without paying that

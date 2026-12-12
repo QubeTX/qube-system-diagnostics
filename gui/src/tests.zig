@@ -1267,9 +1267,15 @@ test "headless SD-300 1 Hz renderer benchmark" {
     const direct_sample_count: usize = 6;
     const cached_sample_count: usize = 30;
 
+    // Direct summary updates bypass the event loop that prepares the cards.
+    // Render two actual Overview states one sample interval apart.
+    var clock = native_sdk.TestClock{};
+    clock.setWallMs(1_777_777_777_000);
     var model_a = main.initialModel();
+    model_a.clock = clock.clock();
     main.applySummary(&model_a, .{
         .sequence = 62,
+        .captured_unix_ms = 1_777_777_777_000,
         .cpu_percent = 37.4,
         .memory_percent = 68.2,
         .memory_used_bytes = 21 * 1024 * 1024 * 1024,
@@ -1277,9 +1283,12 @@ test "headless SD-300 1 Hz renderer benchmark" {
         .logical_processors = 22,
         .warning_count = 0,
     });
+    model_a.overview.prepare(&model_a);
+    clock.setWallMs(1_777_777_778_000);
     var model_b = model_a;
     main.applySummary(&model_b, .{
         .sequence = 63,
+        .captured_unix_ms = 1_777_777_778_000,
         .cpu_percent = 78.0,
         .memory_percent = 69.6,
         .memory_used_bytes = 22 * 1024 * 1024 * 1024,
@@ -1287,6 +1296,7 @@ test "headless SD-300 1 Hz renderer benchmark" {
         .logical_processors = 22,
         .warning_count = 0,
     });
+    model_b.overview.prepare(&model_b);
 
     var arena_a = std.heap.ArenaAllocator.init(allocator);
     defer arena_a.deinit();
@@ -1331,6 +1341,9 @@ test "headless SD-300 1 Hz renderer benchmark" {
     var diff_ba_storage: [render_bench_capacity]canvas.DiffChange = undefined;
     const damage_ab = renderBenchDamage(try canvas.DisplayList.diff(list_a, list_b, &diff_ab_storage));
     const damage_ba = renderBenchDamage(try canvas.DisplayList.diff(list_b, list_a, &diff_ba_storage));
+    if (damage_ab.count < 2 or damage_ba.count < 2) {
+        std.debug.print("Overview expected CPU and memory redraws, got {d} regions forward and {d} back\n", .{ damage_ab.count, damage_ba.count });
+    }
     try testing.expect(damage_ab.count >= 2);
     try testing.expect(damage_ba.count >= 2);
 
@@ -1367,7 +1380,7 @@ test "headless SD-300 1 Hz renderer benchmark" {
     try cached_surface.renderPass(initial_frame.renderPass(), clear);
     // Warm the finite glyph alphabet and both alternating layouts before the
     // measured 1 Hz steady-state run. Cold-start cost is reported separately
-    // by the full-frame test/build path; it must not distort a 15-minute gate.
+    // by the full-frame test/build path.
     for (0..8) |index| {
         const frame = if (index % 2 == 0) frame_ab else frame_ba;
         const damage = if (index % 2 == 0) &damage_ab else &damage_ba;

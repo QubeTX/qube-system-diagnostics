@@ -10,6 +10,8 @@ The newest section describes the monitoring update and the evidence behind it.
 
 ### Behind the scenes
 
+- A drawing test now refreshes the processor and memory cards before comparing two screens. It can spot missing updates without mistaking an unchanged test screen for an app failure.
+
 - The Mac draws each process name and its readings together. This reduces the work of updating a busy list while keeping both columns available to screen readers.
 - Mac downloads now leave out personal folder names from the computer used to build them.
 
