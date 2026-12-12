@@ -1,4 +1,4 @@
-name: Compare cached table contents with ordinary Mac drawing on the same runners
+name: Compare native process row moves with ordinary Mac drawing on the same runners
 on:
   push:
     branches: [codex/sd300-420-linux-navigation-profile]
@@ -36,7 +36,7 @@ jobs:
           github-token: ${{ github.token }}
           name: interaction-build-${{ matrix.target }}
           path: old
-      - name: Compile the Mac table cache trial
+      - name: Compile the Mac process row move trial
         working-directory: product
         run: |
           set -euo pipefail
@@ -45,62 +45,27 @@ jobs:
           python -m pip install --disable-pip-version-check 'psutil==7.2.2'
           python - <<'PY'
           from pathlib import Path
-          p=Path('gui-macos/ReadingTable.swift')
-          s=p.read_text().replace('    super.init(frame: frame)','''    super.init(frame: frame)
-              wantsLayer = true
-              layerContentsRedrawPolicy = .onSetNeedsDisplay''')
-          a=s.index('  override func draw(');b=s.index('  override func viewDidChangeEffectiveAppearance',a)
-          src='''  private static let cache: NSCache<NSString, CGImage> = {
-              let images = NSCache<NSString, CGImage>()
-              images.countLimit = 96
-              images.totalCostLimit = 4 * 1024 * 1024
-              return images
-            }()
-            override var wantsUpdateLayer: Bool { true }
-            override func setFrameSize(_ size: NSSize) {
-              if size != frame.size { needsDisplay = true }
-              super.setFrameSize(size)
-            }
-            override func viewDidChangeBackingProperties() {
-              super.viewDidChangeBackingProperties()
-              needsDisplay = true
-            }
-            override func updateLayer() {
-              guard let layer = layer else { return }
-              let scale = window?.backingScaleFactor ?? 1
-              let width = Int(ceil(bounds.width * scale))
-              let height = Int(ceil(bounds.height * scale))
-              guard width > 0, height > 0, !text.isEmpty else {
-                layer.contents = nil
-                return
+          p=Path("gui-macos/ReadingTable.swift")
+          s=p.read_text().replace("    let oldCount = displayed.count","    let previous = displayed\n    let oldCount = previous.count")
+          s=s.replace("    // Keep existing AppKit row views",'''    // Keep process labels in their existing row views when CPU sorting changes.
+              if previous.count == displayed.count, !displayed.isEmpty, displayed.count <= 16,
+                 previous.allSatisfy({ $0.id.hasPrefix("pid:") }),
+                 displayed.allSatisfy({ $0.id.hasPrefix("pid:") }) {
+                var order = previous.map(\\.id)
+                NSAnimationContext.runAnimationGroup { context in
+                  context.duration = 0
+                  context.allowsImplicitAnimation = false
+                  table.beginUpdates()
+                  defer { table.endUpdates() }
+                  for (target, item) in displayed.enumerated() where order[target] != item.id {
+                    guard let source = order[(target + 1)...].firstIndex(of: item.id) else { continue }
+                    order.insert(order.remove(at: source), at: target)
+                    table.moveRow(at: source, to: target)
+                  }
+                }
               }
-              let color = backgroundStyle == .emphasized ? NSColor.alternateSelectedControlTextColor : .labelColor
-              let key = "\\(width):\\(height):\\(scale):\\(color.cgColor):\\(text)" as NSString
-              if let image = Self.cache.object(forKey: key) {
-                layer.contents = image
-                return
-              }
-              guard let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8,
-                bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
-                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else {
-                layer.contents = nil
-                return
-              }
-              context.scaleBy(x: scale, y: scale)
-              NSGraphicsContext.saveGraphicsState()
-              NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: false)
-              drawLabel()
-              NSGraphicsContext.restoreGraphicsState()
-              let image = context.makeImage()
-              layer.contents = image
-              if let image = image {
-                Self.cache.setObject(image, forKey: key, cost: image.bytesPerRow * image.height)
-              }
-            }
-            override func draw(_ dirtyRect: NSRect) { drawLabel() }
-            private func drawLabel() {
-          '''
-          s=s[:a]+src+s[s.index('    let font = Self.font',a):];p.write_text(s)
+              // Keep existing AppKit row views''')
+          p.write_text(s)
           PY
           for build in diagnostic; do
             mkdir "$build"
@@ -147,5 +112,5 @@ jobs:
       - uses: actions/upload-artifact@v6
         if: always()
         with:
-          name: cache-${{ matrix.arch }}-${{ matrix.width }}
+          name: move-${{ matrix.arch }}-${{ matrix.width }}
           path: product/results/*.json
