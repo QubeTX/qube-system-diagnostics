@@ -1,69 +1,36 @@
-name: Compare AppKit string layout with bounded Core Text lines
+name: Measure table redraw without collection
 on:
   push:
     branches: [codex/sd300-420-linux-navigation-profile]
 permissions:
   contents: read
-  actions: read
 jobs:
-  compare:
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 16
+  redraw:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - {runner: macos-15-intel, target: macos-x86_64, arch: x86_64}
-          - {runner: macos-15, target: macos-arm64, arch: arm64}
+        os: [macos-15, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v6
         with:
-          persist-credentials: false
           path: trial
+          persist-credentials: false
       - uses: actions/checkout@v6
         with:
-          persist-credentials: false
-          path: product
           ref: 9d3bddba5dee469fdeb4e40a05cbe76a6bd780b4
-      - uses: actions/setup-python@v6
-        with:
-          python-version: '3.12'
-      - uses: actions/download-artifact@v6
-        with:
-          run-id: 48919992533
-          github-token: ${{ github.token }}
-          name: sd300-native-gui-${{ matrix.target }}
-          path: old
-      - name: Build an interaction binary with numeric refresh phase tracing
-        working-directory: product
+          path: candidate
+          persist-credentials: false
+      - name: Compile AppKit tables with no collectors or engine
         run: |
-          set -euo pipefail
-          python -m pip install --disable-pip-version-check 'psutil==7.2.2'
-          for build in current lines; do
-            if [[ "$build" == lines ]]; then git apply ../trial/.github/diagnostics/line.patch; fi
-            mkdir "$build"
-            src="../old/target/native-gui-stage/${{ matrix.target }}/app/zig-out/bin"
-            cp "$src/sd300" "$src/libsd300_engine.dylib" "$build/"
-            chmod +x "$build/sd300"
-            xcrun tapi stubify -o "$build/engine.tbd" "$build/libsd300_engine.dylib"
-            xcrun clang -mmacosx-version-min=11.0 -O2 -c gui/src/platform/lifecycle_unix.c -o "$build/lifecycle.o"
-            echo 'let buildVersion = "4.2.0"' > "$build/BuildVersion.swift"
-            xcrun swiftc -swift-version 5 -D QUALIFICATION -target ${{ matrix.arch }}-apple-macosx11.0 -O -whole-module-optimization -import-objc-header gui-macos/Engine.h gui-macos/*.swift "$build/BuildVersion.swift" "$build/lifecycle.o" "$build/engine.tbd" -Xlinker -rpath -Xlinker @executable_path -o "$build/sd300-gui"
-          done
-      - name: Read current release frame timings
-        working-directory: product
-        run: |
-          mkdir results
-          python scripts/qualify-gui-interaction.py current/sd300-gui --revision "$GITHUB_SHA" --output results/current.json
-      - name: Read Core Text frame timings
-        working-directory: product
-        if: ${{ !cancelled() }}
-        run: |
-          mkdir -p results
-          python scripts/qualify-gui-interaction.py lines/sd300-gui --revision "$GITHUB_SHA" --output results/lines.json
+          cp trial/.github/diagnostics/table-only.swift main.swift
+          xcrun swiftc -swift-version 5 -O -whole-module-optimization main.swift candidate/gui-macos/ReadingTable.swift -o verify
+      - name: Compare 20 live updates per table (42 seconds)
+        run: ./verify stock product
       - uses: actions/upload-artifact@v6
-        if: always()
         with:
-          name: text-${{ matrix.arch }}
-          path: product/results/*.json
+          name: redraw-${{ matrix.os }}
+          path: table.json
+          if-no-files-found: error
 
