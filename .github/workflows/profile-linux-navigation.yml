@@ -1,4 +1,4 @@
-name: Check event driven Mac refresh through display and submission
+name: Compare AppKit string layout with bounded Core Text lines
 on:
   push:
     branches: [codex/sd300-420-linux-navigation-profile]
@@ -24,7 +24,7 @@ jobs:
         with:
           persist-credentials: false
           path: product
-          ref: 149a865ff0aefda3a0a344349e8293f9c442b8ca
+          ref: 9d3bddba5dee469fdeb4e40a05cbe76a6bd780b4
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
@@ -39,8 +39,8 @@ jobs:
         run: |
           set -euo pipefail
           python -m pip install --disable-pip-version-check 'psutil==7.2.2'
-          git apply ../trial/.github/diagnostics/event.patch
-          for build in diagnostic; do
+          for build in current lines; do
+            if [[ "$build" == lines ]]; then git apply ../trial/.github/diagnostics/line.patch; fi
             mkdir "$build"
             src="../old/target/native-gui-stage/${{ matrix.target }}/app/zig-out/bin"
             cp "$src/sd300" "$src/libsd300_engine.dylib" "$build/"
@@ -50,27 +50,20 @@ jobs:
             echo 'let buildVersion = "4.2.0"' > "$build/BuildVersion.swift"
             xcrun swiftc -swift-version 5 -D QUALIFICATION -target ${{ matrix.arch }}-apple-macosx11.0 -O -whole-module-optimization -import-objc-header gui-macos/Engine.h gui-macos/*.swift "$build/BuildVersion.swift" "$build/lifecycle.o" "$build/engine.tbd" -Xlinker -rpath -Xlinker @executable_path -o "$build/sd300-gui"
           done
-      - name: Exercise the complete interaction suite with refresh tracing
+      - name: Read current release frame timings
         working-directory: product
         run: |
-          set -euo pipefail
           mkdir results
-          status=0
-          python scripts/qualify-gui-interaction.py diagnostic/sd300-gui --revision "$GITHUB_SHA" --output results/interaction.json || status=$?
-          echo "Original interaction exit $status"
-          python - <<'PYTHON'
-          import json
-          d=json.load(open('results/interaction.json'))
-          assert d.get('clean_shutdown') and len(d.get('verified_exports',[]))==2, d.get('failure')
-          assert len(d['cohorts']) == 12
-          for r in d['cohorts']:
-              if r['kind'] == 'navigation': continue
-              print(r['kind'],r['width'],r['mode'],r['frame_work_p95_us'],r.get('slowest_phases_us'))
-          PYTHON
-          exit "$status"
+          python scripts/qualify-gui-interaction.py current/sd300-gui --revision "$GITHUB_SHA" --output results/current.json
+      - name: Read Core Text frame timings
+        working-directory: product
+        if: ${{ !cancelled() }}
+        run: |
+          mkdir -p results
+          python scripts/qualify-gui-interaction.py lines/sd300-gui --revision "$GITHUB_SHA" --output results/lines.json
       - uses: actions/upload-artifact@v6
         if: always()
         with:
-          name: event-mac-${{ matrix.arch }}
+          name: text-${{ matrix.arch }}
           path: product/results/*.json
 

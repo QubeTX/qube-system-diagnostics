@@ -1,0 +1,70 @@
+--- a/gui-macos/ReadingTable.swift
++++ b/gui-macos/ReadingTable.swift
+@@ -1,14 +1,19 @@
+ import AppKit
++import CoreText
+ 
+ /// The table owns selection and accessibility rows. Each reusable cell draws
+ /// one read-only string using the native font, truncation and selection color.
+ private final class ReadingCell: NSTableCellView {
+-  private static let paragraph: NSParagraphStyle = {
+-    let style = NSMutableParagraphStyle()
+-    style.lineBreakMode = .byTruncatingTail
+-    return style
+-  }()
+   private static let font = NSFont.systemFont(ofSize: NSFont.systemFontSize)
++  private static func line(_ string: String) -> CTLine {
++    let attributes: [NSAttributedString.Key: Any] = [
++      .font: font,
++      NSAttributedString.Key(kCTForegroundColorFromContextAttributeName as String): true,
++    ]
++    return CTLineCreateWithAttributedString(NSAttributedString(string: string, attributes: attributes))
++  }
++  private static let ellipsis = line("…")
++  private var layout: CTLine?
+   private var text = ""
+   override init(frame: NSRect) {
+     super.init(frame: frame)
+@@ -22,19 +27,36 @@
+   func display(_ value: String) {
+     guard value != text else { return }
+     text = value
++    layout = nil
+     toolTip = value
+     setAccessibilityValue(value)
+     needsDisplay = true
+   }
+   override func draw(_ dirtyRect: NSRect) {
++    guard let context = NSGraphicsContext.current?.cgContext, bounds.width > 4 else { return }
++    // Keep one shaped line per reusable cell. Selection and appearance only
++    // change its color, and resizing can reuse the full-width line.
++    let full = layout ?? Self.line(text)
++    layout = full
++    let width = bounds.width - 4
++    let line: CTLine
++    if CTLineGetTypographicBounds(full, nil, nil, nil) <= width {
++      line = full
++    } else {
++      guard let clipped = CTLineCreateTruncatedLine(full, width, .end, Self.ellipsis) else { return }
++      line = clipped
++    }
+     let font = Self.font
+-    let height = ceil(font.ascender - font.descender + font.leading)
+-    let rect = NSRect(
+-      x: 2, y: floor(bounds.midY - height / 2), width: max(0, bounds.width - 4), height: height)
++    let baseline = floor(bounds.midY - (font.ascender + font.descender) / 2)
+     let color = backgroundStyle == .emphasized ? NSColor.alternateSelectedControlTextColor : .labelColor
+-    (text as NSString).draw(in: rect, withAttributes: [
+-      .font: font, .foregroundColor: color, .paragraphStyle: Self.paragraph,
+-    ])
++    context.saveGState()
++    defer { context.restoreGState() }
++    context.translateBy(x: 2, y: isFlipped ? bounds.height - baseline : baseline)
++    if isFlipped { context.scaleBy(x: 1, y: -1) }
++    context.textMatrix = .identity
++    context.textPosition = .zero
++    color.setFill()
++    CTLineDraw(line, context)
+   }
+   override func viewDidChangeEffectiveAppearance() {
+     super.viewDidChangeEffectiveAppearance()
