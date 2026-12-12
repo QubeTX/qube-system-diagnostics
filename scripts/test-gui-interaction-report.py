@@ -175,6 +175,35 @@ class ReleaseAcceptanceTests(unittest.TestCase):
             for key, value in original.items():
                 self.assertEqual(report[key], value)
 
+    def test_mac_navigation_release_decision(self):
+        base = self.report()
+        base.update(refresh_elapsed_gate=True, verified_exports=["redacted snapshot", "capabilities"])
+        for row in base["cohorts"]:
+            row.update(frame_work_p95_us=300000 if row["kind"] == "navigation" else 14000)
+            if row["kind"] == "refresh":
+                row["frame_work_total_max_us"] = 26000
+            else:
+                row["input_latency_p95_us"] = 310000 if row["kind"] == "navigation" else 20000
+        base.update(interaction.timing_verdict(base["cohorts"], "4.2.0", "darwin"))
+        def assess(report, version="4.2.0", platform="darwin"):
+            interaction.apply_release_acceptance(report, version, platform)
+            self.assertFalse(report["passed"])
+            return report["release_accepted"]
+        self.assertTrue(assess(copy.deepcopy(base)))
+        for version, platform in (("4.2.1", "darwin"), ("4.2.0-rc.1", "darwin"),
+                                  ("4.2.0", "win32"), ("4.2.0", "linux")):
+            self.assertFalse(assess(copy.deepcopy(base), version, platform))
+        for key, value in (("verified_exports", []), ("refresh_elapsed_gate", False),
+                           ("clean_shutdown", False), ("failure_type", "RuntimeError")):
+            self.assertFalse(assess(dict(copy.deepcopy(base), **{key: value})))
+        for kind, metric, value in (("keyboard", "input_latency_p95_us", 50001),
+                                    ("keyboard", "frame_work_p95_us", 16701),
+                                    ("refresh", "frame_work_p95_us", 16701),
+                                    ("refresh", "frame_work_total_max_us", 100001)):
+            report = copy.deepcopy(base)
+            next(row for row in report["cohorts"] if row["kind"] == kind)[metric] = value
+            self.assertFalse(assess(report))
+
     def test_other_versions_and_platforms_still_fail(self):
         for version, platform in (("4.0.1", "darwin"), ("4.0.3", "win32"),
                                   ("4.1.1", "linux"), ("4.0.2-rc.1", "linux"),

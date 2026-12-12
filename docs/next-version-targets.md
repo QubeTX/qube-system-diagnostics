@@ -12,6 +12,8 @@ ADR 0021 separately authorizes nonblocking performance evidence for the EULA-onl
 
 ADR 0025 separately permits the overview release 4.1.0 with documented performance overruns and deferred full resource/physical 200% display evidence. Original goals and failed verdicts remain unchanged. This exception expires after exactly 4.1.0; Codex owns the remaining work in #r16/#r17/#ext.
 
+For 4.2.0, [ADR 0027](adr/0027-macos-420-release-decision.md) records the specific Mac navigation and Intel terminal CPU results accepted for release. Codex tracks the original goals in #r16 and #r17.
+
 ## Performance acceptance
 
 | Measurement | Original target, restored after 4.0.1 | Temporary 4.0.0 / 4.0.1 ceiling |

@@ -14,6 +14,8 @@ The documented physical checklist passes on at least one real Mac.
 
 ## Verification
 
+- 2026-12-11 — Installed candidate 0bed235 in an isolated M6 home. Verified both frontends, 95 temperatures, one fan, compact controls, exports, repair, update and uninstall. Windows installer run 48900885051 passed.
+
 - 2026-12-11 — On macOS 15 the native header clipped Actions and Inspector at their intrinsic sizes. Full AppKit frame sizing displayed both titles. Run 48898419745 exercised their visible bounds on all nine compact pages on both Intel and Apple Silicon. Both exports and shutdown passed. The original navigation limits still failed.
 
 - 2026-12-11 — Exact ff970d9 Windows installers passed all four lifecycle tests in 48892177451. M6 compact Processes focus and all four visits passed. Hidden resources passed. Foreground summed RSS and the return to CPU missed their targets.
@@ -68,9 +70,11 @@ The documented physical checklist passes on at least one real Mac.
 
 ## Status
 
-Both frontends reported the M6 sensor inventory. Compact Processes, keyboard focus, isolated exports and hidden GUI resources passed. Foreground memory and navigation still block publication.
+The M6 passed compact Processes navigation and focus, foreground memory, the terminal workload, the managed install lifecycle and sensor checks. Release qualification is in progress.
 
 ## Activity
+
+- 2026-12-11 — Recorded the 4.2.0 release scope in ADR 0027. The M6 passed compact Processes navigation and focus, foreground memory, the terminal workload, the managed install lifecycle and sensor checks. Release qualification is in progress.
 
 - 2026-12-11 — Use native alignment insets for dashboard controls. The M6 reports zero insets for the two affected buttons. Compare the physical chart renderer and recheck the shipping window after the M6 terminal measurement on ca43c86.
 

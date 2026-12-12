@@ -62,6 +62,14 @@ def apply_release_acceptance(report, product_version, platform):
                             and "failure_type" not in report)
     release_exception = {"4.0.2": "ADR-0021-eula-4.0.2",
                          "4.1.0": "ADR-0025-overview-4.1.0"}.get(product_version)
+    if product_version == "4.2.0" and platform == "darwin" and complete and "failure_type" not in report:
+        # Only pointer navigation timings have a release exception. The native
+        # harness verifies focus, both exports and clean teardown independently.
+        other_cohorts = [row for row in cohorts if row["kind"] != "navigation"]
+        if (report.get("verified_exports") == ["redacted snapshot", "capabilities"]
+                and report.get("refresh_elapsed_gate") is True
+                and timing_verdict(other_cohorts, product_version, platform)["timing_passed"]):
+            release_exception = "ADR-0027-mac-navigation-4.2.0"
     waived = (release_exception is not None and platform in ("win32", "linux", "darwin")
               and complete and report.get("timing_passed") is False
               and report.get("clean_shutdown") is True and "failure_type" not in report)
