@@ -1,3 +1,6 @@
+#[cfg(target_os = "macos")]
+mod macos_nvme;
+
 use super::DiagnosticWarning;
 use crate::observation::{Observation, ObservationStatus};
 use serde::Serialize;
@@ -578,31 +581,52 @@ fn collect_linux() -> (DiskHealthData, Vec<DiagnosticWarning>) {
 #[cfg(target_os = "macos")]
 fn collect_macos() -> (DiskHealthData, Vec<DiagnosticWarning>) {
     let mut data = DiskHealthData::default();
-    let list =
-        match super::macos::command_plist("/usr/sbin/diskutil", &["list", "-plist", "physical"]) {
+    if let Some(drives) = macos_nvme::inventory() {
+        data.drives = drives;
+    } else {
+        let list = match super::macos::command_plist(
+            "/usr/sbin/diskutil",
+            &["list", "-plist", "physical"],
+        ) {
             Ok(list) => list,
             Err(error) => {
                 data.health_status = Observation::error("diskutil", error);
                 return (data, Vec::new());
             }
         };
-    for id in super::macos::physical_disks(&list) {
-        if let Ok(info) =
-            super::macos::command_plist("/usr/sbin/diskutil", &["info", "-plist", &id])
-        {
-            if let Some(drive) = parse_diskutil_info(&id, &info) {
+        for id in super::macos::physical_disks(&list) {
+            let drive = macos_nvme::named(&id).or_else(|| {
+                let info =
+                    super::macos::command_plist("/usr/sbin/diskutil", &["info", "-plist", &id])
+                        .ok()?;
+                parse_diskutil_info(&id, &info)
+            });
+            if let Some(drive) = drive {
                 data.drives.push(drive);
             }
         }
     }
+    let native = data
+        .drives
+        .iter()
+        .any(|drive| drive.health_source == macos_nvme::SOURCE);
+    let legacy = data
+        .drives
+        .iter()
+        .any(|drive| drive.health_source == "diskutil SMARTStatus");
+    let source = match (native, legacy) {
+        (true, true) => "IOKit NVMe SMART health log and diskutil SMARTStatus",
+        (true, false) => macos_nvme::SOURCE,
+        _ => "diskutil SMARTStatus",
+    };
     data.health_status = if data
         .drives
         .iter()
         .any(|d| d.health_status != DiskHealthStatus::Unknown)
     {
-        Observation::available("diskutil SMARTStatus")
+        Observation::available(source)
     } else {
-        Observation::unavailable("diskutil SMARTStatus", "The storage driver exposes no SMART status; a supported smartctl helper may add detail")
+        Observation::unavailable(source, "The storage driver exposes no SMART status; a supported smartctl helper may add detail")
     };
     data.reliability_status = Observation::unavailable(
         "smartctl",

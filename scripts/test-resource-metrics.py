@@ -3,6 +3,7 @@ import runpy
 import ctypes as c
 import os
 import sys
+import subprocess
 import threading
 import time
 from pathlib import Path
@@ -81,6 +82,52 @@ class Metrics(unittest.TestCase):
         self.assertIsNone(thread_counters(SimpleNamespace(threads=lambda: [SimpleNamespace(id=1, user_time=float("nan"), system_time=0)])))
         counters = thread_counters(SimpleNamespace(threads=lambda: [SimpleNamespace(id=9, user_time=.25, system_time=.5)]))
         self.assertEqual(counters, {9: .75})
+
+    def test_mac_launch_and_running_cpu_are_both_retained(self):
+        record = runpy.run_path(str(Path(__file__).with_name("measure-gui-unix.py")))["record_cpu"]
+        report = dict(mode="foreground", startup_elapsed=15, launch_window_cpu_percent=4.0)
+        record(report, 2.4, 45, 1.5)
+        self.assertAlmostEqual(report["cpu_percent_one_core"], 2)
+        self.assertAlmostEqual(report["whole_run_cpu_percent"], 4)
+        self.assertFalse(report["launch_window_cpu_gate"])
+        self.assertTrue(report["cpu_gate"])
+        with self.assertRaises(RuntimeError):
+            record(report, 1, 45, 1.5)
+        with self.assertRaises(RuntimeError):
+            record(dict(mode="hidden", startup_elapsed=15), 2, 45, 1)
+        cold = dict(mode="hidden")
+        record(cold, 1, 45)
+        self.assertFalse(cold["cpu_gate"])
+        self.assertAlmostEqual(cold["cpu_percent_one_core"], 100 / 45)
+        self.assertNotIn("launch_window_cpu_gate", cold)
+
+    @unittest.skipUnless(sys.platform == "darwin", "Darwin process accounting")
+    def test_mac_clock_includes_waited_helper_in_native_time_units(self):
+        from resource_metrics import mac_family_cpu_seconds
+        # Block on stdin after the helper has exited so the count is stable.
+        helper = "sum(i*i for i in range(2000000))"
+        program = ("import subprocess, sys; "
+                   f"subprocess.check_call([sys.executable, '-c', {helper!r}]); "
+                   "print('ready', flush=True); input()")
+        with subprocess.Popen([sys.executable, "-c", program], stdin=subprocess.PIPE,
+                              stdout=subprocess.PIPE) as child:
+            try:
+                self.assertEqual(child.stdout.readline(), b"ready\n")
+                root = psutil.Process(child.pid)
+                direct = root.cpu_times()
+                start = mac_family_cpu_seconds(root)
+                self.assertGreater(start, direct.user + direct.system)
+                child.stdin.write(b"\n")
+                child.stdin.flush()
+                _, status, usage = os.wait4(child.pid, 0)
+                child.returncode = os.waitstatus_to_exitcode(status)
+                self.assertEqual(child.returncode, 0)
+                total = usage.ru_utime + usage.ru_stime
+                self.assertLessEqual(start, total)
+                self.assertGreater(start, total * 0.5)
+            finally:
+                if child.returncode is None:
+                    child.kill()
 
     def test_completed_window_metrics_survive_a_later_shutdown_failure(self):
         record = runpy.run_path(str(Path(__file__).with_name("measure-gui-unix.py")))["record_window"]

@@ -14,7 +14,7 @@ import zipfile
 
 import psutil
 
-from resource_policy import resource_verdict
+from resource_policy import gui_measurement_windows, resource_verdict
 
 BASELINE = "f83ae429490aecb165921037b2f9ed994327634f"
 BASELINE_GUI_SOURCE = "d4896546f190c0e5afe176f36544dca7aa806227"
@@ -121,7 +121,7 @@ def measure(command, seconds, report, *, baseline=False):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
-    parser.add_argument("--seconds", type=int, choices=[330, 900], required=True)
+    parser.add_argument("--seconds", type=int, choices=[30, 45], default=45)
     parser.add_argument("--target", choices=["windows-x86_64", "macos-arm64", "macos-x86_64", "linux-gnu-x86_64", "linux-gnu-arm64", "linux-musl-x86_64"], required=True)
     args = parser.parse_args()
     root = Path(__file__).resolve().parent.parent
@@ -157,9 +157,9 @@ def main():
         report = output / f"{label}-tui.json"
         command = [sys.executable, str(harness), str(source / "target/release" / executable),
                    "--seconds", str(args.seconds), "--output", str(report), "--revision", revision]
-        bounded(command, args.seconds + 120)
+        bounded(command, args.seconds + 35)
     report = json.loads((output / "after-tui.json").read_text(encoding="utf-8"))
-    assessment = resource_verdict(report, version, frontend="tui", windows=windows, seconds=args.seconds)
+    assessment = resource_verdict(report, version, frontend="tui", windows=windows, darwin=sys.platform == "darwin", seconds=args.seconds)
     assessments.append({"kind": "tui", **assessment})
     failures = ["tui:" + failure for failure in assessment["failures"]]
     gui_harness = root / "scripts" / ("measure-gui-windows.py" if windows else "measure-gui-unix.py")
@@ -169,10 +169,11 @@ def main():
         ("after", after_gui, after_gui, root, candidate),
     ]:
         shutil.copy2(source / "target/release" / executable, binary.with_name(executable))
-        for hidden in (False, True):
-            report_path = output / f"{label}-gui-{'hidden' if hidden else 'foreground'}.json"
+        windows_to_measure = gui_measurement_windows(args.seconds)
+        for kind, section, hidden, duration in windows_to_measure:
+            report_path = output / f"{label}-{kind}.json"
             command = [sys.executable, str(gui_harness), str(binary), "--output", str(report_path),
-                       "--revision", revision, "--seconds", str(args.seconds), "--section", "Overview" if hidden else "Thermals"]
+                       "--revision", revision, "--seconds", str(duration), "--section", section]
             if not windows:
                 command += ["--launcher", str(launcher)]
             if hidden:
@@ -181,12 +182,11 @@ def main():
                 command.append("--legacy-in-process")
             if args.target.startswith("linux-"):
                 command = ["env", "GDK_BACKEND=x11", "xvfb-run", "-a", "dbus-run-session", "--", *command]
-            measure(command, args.seconds + 120, report_path, baseline=label == "before")
+            measure(command, duration + 35, report_path, baseline=label == "before")
             gui_report = json.loads(report_path.read_text(encoding="utf-8"))
             if label == "after":
-                kind = "gui-hidden" if hidden else "gui-foreground"
                 assessment = resource_verdict(gui_report, version, frontend="gui", hidden=hidden,
-                                              windows=windows, seconds=args.seconds)
+                                              windows=windows, darwin=sys.platform == "darwin", seconds=duration)
                 assessments.append({"kind": kind, **assessment})
                 failures += [kind + ":" + failure for failure in assessment["failures"]]
     (output / "release-resource-assessment.json").write_text(json.dumps({

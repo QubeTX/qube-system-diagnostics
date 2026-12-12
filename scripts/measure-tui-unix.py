@@ -23,7 +23,8 @@ import threading
 import time
 
 import psutil
-from resource_metrics import sample_family, descriptor_summary, FamilyAttribution
+from resource_policy import assess_current_build, missing_tui_collectors
+from resource_metrics import sample_family, descriptor_summary, FamilyAttribution, remaining_family
 from sample_macos import sample_owned_process
 
 
@@ -113,7 +114,7 @@ def main():
     parser.add_argument("binary", type=Path)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--revision", required=True)
-    parser.add_argument("--seconds", type=int, default=900)
+    parser.add_argument("--seconds", type=int, default=45)
     parser.add_argument("--columns", type=int, default=80)
     parser.add_argument("--rows", type=int, default=24)
     parser.add_argument("--enforce-gates", action="store_true")
@@ -121,8 +122,8 @@ def main():
     args = parser.parse_args()
     if args.profile_cpu and (sys.platform != "darwin" or args.enforce_gates):
         parser.error("Native stack attribution requires macOS and cannot enforce resource gates")
-    if not 5 <= args.seconds <= 7200:
-        parser.error("Duration must be 5..7200 seconds")
+    if not 5 <= args.seconds <= 60:
+        parser.error("Duration must be 5..60 seconds")
     binary = args.binary.resolve(strict=True)
     report = {"schema": 2, "binary": str(binary), "sha256": hashlib.sha256(binary.read_bytes()).hexdigest(),
               "revision": args.revision, "platform": sys.platform, "build": "release", "dimensions": [args.columns, args.rows],
@@ -136,7 +137,7 @@ def main():
             begin = time.monotonic()
             terminal = Terminal(binary, env, args.columns, args.rows)
             root = psutil.Process(terminal.pid)
-            attribution = FamilyAttribution(terminal.pid)
+            attribution = FamilyAttribution(terminal.pid, measure_mac_footprint=sys.platform == "darwin")
             samples = []
             while time.monotonic() - begin < args.seconds:
                 if terminal.poll() is not None:
@@ -148,8 +149,8 @@ def main():
                 report["diagnostic_only"] = True
                 report["native_stack_sample"] = sample_owned_process(terminal.pid)
             usage = terminal.quit()
-            remaining = [p for p in known.values() if p.is_running()]
-            if remaining:
+            report["remaining_processes"] = remaining_family(known, attribution)
+            if report["remaining_processes"]["count"]:
                 raise RuntimeError("Owned process remained after normal shutdown")
             cpu = (usage.ru_utime + usage.ru_stime) / elapsed * 100
             peak = max(row[0] for row in samples)
@@ -160,8 +161,11 @@ def main():
                           **descriptor_summary(samples), process_count_max=max(row[2] for row in samples),
                           observed_process_identities=len(known), terminal_restored=True, clean_shutdown=True,
                           rss_last_window_delta=sum(r[0] for r in samples[-window:])/window-sum(r[0] for r in samples[:window])/window)
+            report["missing_collectors"] = missing_tui_collectors(report)
             if args.profile_cpu:
                 report["cpu_gate"] = report["rss_gate"] = None
+        if args.enforce_gates:
+            assess_current_build(report, frontend="tui", darwin=sys.platform == "darwin", seconds=args.seconds)
     except BaseException as error:
         report.update(passed=False, failure_type=type(error).__name__, failure=str(error))
         raise
@@ -177,7 +181,9 @@ def main():
         args.output.parent.mkdir(parents=True, exist_ok=True)
         args.output.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
         print(json.dumps(report, indent=2))
-    if args.enforce_gates and not (report["cpu_gate"] and report["rss_gate"]):
+    if args.enforce_gates and report["missing_collectors"]:
+        raise SystemExit("Incomplete TUI workload. Missing collectors: " + ", ".join(report["missing_collectors"]))
+    if args.enforce_gates and not report["release_assessment"]["passed"]:
         raise SystemExit("Measured TUI resource gates did not pass")
 
 

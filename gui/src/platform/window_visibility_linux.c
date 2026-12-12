@@ -10,7 +10,28 @@ void sd300_configure_renderer(void) {
     // (and software-GL driver allocations on machines without an active GPU).
     // Keep explicit overrides intact. This is private process setup against
     // the distribution-qualified GTK closure, before any GTK or worker init.
+    if (g_getenv("GSK_RENDERER") != NULL) return;
     g_setenv("GSK_RENDERER", "cairo", FALSE);
+    // GTK can probe the display's GL drivers even when Cairo draws the window.
+    // GDK moved these switches out of its debug variable in GTK 4.16.
+    if (g_getenv("GDK_DEBUG") != NULL || g_getenv("GDK_DISABLE") != NULL) return;
+    if (gtk_check_version(4, 16, 0) == NULL) {
+        g_setenv("GDK_DISABLE", "gl,vulkan", FALSE);
+    } else {
+        g_setenv("GDK_DEBUG", "gl-disable,vulkan-disable", FALSE);
+        // Older release builds of GDK can ignore the debug-only GL switch
+        // and probe Mesa at display open, even though Cairo owns every frame.
+        // On X11 that probe needs no client-side GL driver or shader compiler.
+        const char *backend = g_getenv("GDK_BACKEND");
+        gboolean x11 = g_strcmp0(backend, "x11") == 0 ||
+                       (backend == NULL && g_getenv("DISPLAY") != NULL &&
+                        g_getenv("WAYLAND_DISPLAY") == NULL);
+        if (x11 && g_getenv("LIBGL_ALWAYS_SOFTWARE") == NULL &&
+            g_getenv("MESA_LOADER_DRIVER_OVERRIDE") == NULL &&
+            g_getenv("__GLX_VENDOR_LIBRARY_NAME") == NULL &&
+            g_getenv("DRI_PRIME") == NULL)
+            g_setenv("LIBGL_ALWAYS_INDIRECT", "1", FALSE);
+    }
 }
 
 static void sd300_visibility_changed(GObject *object, GParamSpec *property, gpointer unused) {

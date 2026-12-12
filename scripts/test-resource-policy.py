@@ -1,12 +1,38 @@
 """The approved exception changes resource ceilings, never missing/failing evidence."""
 import copy
 import unittest
-from resource_policy import resource_verdict
+from resource_policy import gui_measurement_windows, resource_verdict
 
 
 class ResourcePolicyTests(unittest.TestCase):
+    def test_release_windows_are_short_on_every_platform(self):
+        for seconds in (30, 45):
+            self.assertEqual(gui_measurement_windows(seconds), [
+                ("gui-foreground", "Thermals", False, seconds),
+                ("gui-hidden", "Overview", True, seconds)])
+        for seconds in (0, 46, 330, 900):
+            with self.assertRaises(ValueError):
+                gui_measurement_windows(seconds)
+
+    def test_release_margins_and_original_results(self):
+        for version in ("4.2.0", "4.2.1", "5.0.0"):
+            for hidden in (True, False):
+                report = dict(self.report(), cpu_percent_one_core=2 if hidden else 3,
+                              rss_mib_max=152, private_mib_max=302, private_gate=False)
+                def assess(values):
+                    return resource_verdict(values, version, frontend="gui", hidden=hidden, windows=True)
+                result = assess(report)
+                self.assertTrue(result["passed"])
+                self.assertEqual(result["goals"]["cpu_percent_one_core"], 1 if hidden else 2)
+                self.assertFalse(result["original_gates"]["cpu_gate"])
+                for key in result["limits"]:
+                    self.assertFalse(assess({**report, key: report[key] + 0.001})["passed"])
+                self.assertFalse(assess({**report, "clean_shutdown": False})["passed"])
+        for version in ("4.2.0-rc.1", "4.1.9", "unknown"):
+            self.assertFalse(resource_verdict(report, version, frontend="gui")["passed"])
+
     def report(self):
-        return dict(build="release", measured_seconds=900, samples=3000,
+        return dict(build="release", measured_seconds=45, samples=3000,
                     cpu_percent_one_core=4, rss_mib_max=200, private_mib_max=300,
                     cpu_gate=False, foreground_cpu_gate=False, rss_gate=False,
                     private_gate=True, clean_shutdown=True, terminal_restored=True)
@@ -51,15 +77,38 @@ class ResourcePolicyTests(unittest.TestCase):
         for key, value in (("clean_shutdown", False), ("passed", False),
                            ("failure", "cancelled"), ("diagnostic_only", True),
                            ("build", "debug"), ("cpu_gate", None),
-                           ("measured_seconds", 899), ("samples", 0)):
+                           ("measured_seconds", 44), ("samples", 0)):
             self.assertFalse(self.assess({**self.report(), key: value})["passed"])
+
+    def test_low_cpu_with_missing_workers_fails_qualification(self):
+        for windows, prefix in [(True, "sd300:"), (False, "collector:")]:
+            report = {**self.report(), "cpu_percent_one_core": 0.85, "rss_mib_max": 12,
+                      "diagnostic_live_role_cost": {prefix + "slow": {}}}
+            failures = resource_verdict(report, "4.2.0", frontend="tui", windows=windows)["failures"]
+            self.assertEqual(failures, ["missing_collector_activity", "missing_collector_connections",
+                                        "missing_collector_diagnostics"])
 
     def test_tui_requires_restored_terminal(self):
         for windows in (True, False):
             report = self.report()
+            prefix = "sd300:" if windows else "collector:"
+            report["diagnostic_live_role_cost"] = {prefix + topic: {} for topic in
+                                                  ("activity", "slow", "connections", "diagnostics")}
             self.assertTrue(resource_verdict(report, "4.0.0", frontend="tui", windows=windows)["passed"])
             report["terminal_restored"] = False
             self.assertFalse(resource_verdict(report, "4.0.0", frontend="tui", windows=windows)["passed"])
+
+    def test_darwin_release_assessment_requires_complete_physical_footprint(self):
+        valid = {**self.report(), "cpu_percent_one_core": 1, "rss_mib_max": 140,
+                 "footprint_mib_max": 55, "footprint_unavailable_reads": 0, "footprint_gate": True}
+        def assess(value):
+            return resource_verdict(value, "4.2.0", frontend="gui", darwin=True)["passed"]
+        self.assertTrue(assess(valid))
+        self.assertTrue(assess(dict(valid, footprint_mib_max=302, footprint_gate=False)))
+        self.assertFalse(assess(dict(valid, footprint_mib_max=302.001, footprint_gate=False)))
+        for key, value in (("footprint_mib_max", 301), ("footprint_gate", None),
+                           ("footprint_unavailable_reads", 1)):
+            self.assertFalse(assess({**valid, key: value}))
 
     def test_invalid_modes_fail(self):
         with self.assertRaises(ValueError):

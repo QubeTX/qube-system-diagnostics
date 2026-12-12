@@ -92,7 +92,7 @@ index 248fb21..bf16c88 100644
          .menus = options.menus,
          .shortcuts = shortcuts,
 diff --git a/src/platform/linux/gtk_host.c b/src/platform/linux/gtk_host.c
-index 06fcb48..767ae24 100644
+index 06fcb48694316f2dde4ceda9df3252615b22d4ba..795ae88fcdb872429244d157bf7f1736ed3e3a97 100644
 --- a/src/platform/linux/gtk_host.c
 +++ b/src/platform/linux/gtk_host.c
 @@ -2412,11 +2412,13 @@ static gboolean native_sdk_frame_tick(gpointer data) {
@@ -124,7 +124,122 @@ index 06fcb48..767ae24 100644
  }
  
  static void on_resize(GtkWidget *widget, GParamSpec *pspec, gpointer data) {
-@@ -5515,6 +5523,7 @@ static char *native_sdk_bytes_to_string(const char *bytes, size_t len) {
+@@ -3657,25 +3665,78 @@ int native_sdk_gtk_request_gpu_surface_frame(native_sdk_gtk_host_t *host, uint64
+     return 1;
+ }
+ 
++/* Cairo consumes native-endian premultiplied ARGB words. Opaque pixels
++ * are common in a desktop window and need only a channel reorder. */
++#if defined(__aarch64__) && defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
++#include <arm_neon.h>
++static uint8x8_t native_sdk_premultiply8(uint8x8_t color, uint8x8_t alpha) {
++    // Exact rounded division by 255 for an unsigned byte product.
++    const uint16x8_t biased = vaddq_u16(vmull_u8(color, alpha), vdupq_n_u16(128));
++    return vshrn_n_u16(vaddq_u16(biased, vshrq_n_u16(biased, 8)), 8);
++}
++#endif
++
++static void native_sdk_cairo_copy_pixels(uint32_t *dst, const uint8_t *src, size_t count) {
++#if defined(__aarch64__) && defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
++    while (count >= 16) {
++        uint8x16x4_t p = vld4q_u8(src);
++        const uint8x16_t alpha = p.val[3];
++        if (vminvq_u8(alpha) != 255) {
++            for (size_t i = 0; i < 3; ++i) {
++                p.val[i] = vcombine_u8(
++                    native_sdk_premultiply8(vget_low_u8(p.val[i]), vget_low_u8(alpha)),
++                    native_sdk_premultiply8(vget_high_u8(p.val[i]), vget_high_u8(alpha)));
++            }
++        }
++        const uint8x16_t red = p.val[0];
++        p.val[0] = p.val[2];
++        p.val[2] = red;
++        vst4q_u8((uint8_t *)dst, p);
++        src += 64;
++        dst += 16;
++        count -= 16;
++    }
++#endif
++    for (size_t i = 0; i < count; i++, src += 4) {
++        uint32_t r = src[0], g = src[1], b = src[2], a = src[3];
++        if (a != 255) {
++            r = (r * a + 127) / 255;
++            g = (g * a + 127) / 255;
++            b = (b * a + 127) / 255;
++        }
++        dst[i] = (a << 24) | (r << 16) | (g << 8) | b;
++    }
++}
++
++typedef struct { size_t left, top, right, bottom; } native_sdk_pixel_bounds_t;
++
++static native_sdk_pixel_bounds_t native_sdk_cairo_copy_bounds(size_t width, size_t height,
++        int retained, int dirty, double scale, double x, double y, double w, double h) {
++    native_sdk_pixel_bounds_t full = {0, 0, width, height};
++    if (!retained || !dirty || !isfinite(scale) || scale <= 0 ||
++        !isfinite(x) || !isfinite(y) || !isfinite(w) || !isfinite(h) || w <= 0 || h <= 0) return full;
++    const double left = fmax(0, floor(x * scale)), top = fmax(0, floor(y * scale));
++    const double right = fmin((double)width, ceil((x + w) * scale));
++    const double bottom = fmin((double)height, ceil((y + h) * scale));
++    if (right <= left || bottom <= top) return full;
++    return (native_sdk_pixel_bounds_t){(size_t)left, (size_t)top, (size_t)right, (size_t)bottom};
++}
++
+ int native_sdk_gtk_present_gpu_surface_pixels(native_sdk_gtk_host_t *host, uint64_t window_id, const char *label, size_t label_len, size_t width, size_t height, double scale, int has_dirty_rect, double dirty_x, double dirty_y, double dirty_width, double dirty_height, const uint8_t *rgba8, size_t rgba8_len) {
+-    (void)scale;
+-    (void)has_dirty_rect;
+-    (void)dirty_x;
+-    (void)dirty_y;
+-    (void)dirty_width;
+-    (void)dirty_height;
+     native_sdk_gtk_window_t *win = native_sdk_find_window(host, window_id);
+     char *label_copy = label_len > 0 ? native_sdk_strndup(label, label_len) : NULL;
+     native_sdk_gtk_native_view_t *view = native_sdk_find_native_view(win, label_copy);
+     free(label_copy);
+     if (!view || view->kind != NATIVE_SDK_GTK_VIEW_GPU_SURFACE || !view->widget) return 0;
+     if (!rgba8 || width == 0 || height == 0) return 0;
+-    if (width > INT_MAX || height > INT_MAX) return 0;
++    if (width > INT_MAX || height > INT_MAX || width > SIZE_MAX / 4 / height) return 0;
+     if (rgba8_len != width * height * 4) return 0;
+ 
+     const int stride = cairo_format_stride_for_width(CAIRO_FORMAT_ARGB32, (int)width);
+-    if (stride <= 0) return 0;
+-    if (view->gpu_buf_width != (int)width || view->gpu_buf_height != (int)height || view->gpu_buf_stride != stride || !view->gpu_argb) {
++    if (stride <= 0 || (size_t)stride > SIZE_MAX / height) return 0;
++    const int retained = view->gpu_argb && view->gpu_buf_width == (int)width &&
++        view->gpu_buf_height == (int)height && view->gpu_buf_stride == stride;
++    if (!retained) {
+         unsigned char *buffer = malloc((size_t)stride * height);
+         if (!buffer) return 0;
+         free(view->gpu_argb);
+@@ -3685,20 +3746,12 @@ int native_sdk_gtk_present_gpu_surface_pixels(native_sdk_gtk_host_t *host, uint6
+         view->gpu_buf_stride = stride;
+     }
+ 
+-    /* Straight RGBA8 -> premultiplied native-endian ARGB32 for cairo. */
+-    for (size_t row = 0; row < height; row++) {
+-        const uint8_t *src = rgba8 + row * width * 4;
+-        uint32_t *dst = (uint32_t *)(view->gpu_argb + (size_t)row * (size_t)stride);
+-        for (size_t col = 0; col < width; col++) {
+-            const uint32_t r = src[col * 4 + 0];
+-            const uint32_t g = src[col * 4 + 1];
+-            const uint32_t b = src[col * 4 + 2];
+-            const uint32_t a = src[col * 4 + 3];
+-            const uint32_t pr = (r * a + 127) / 255;
+-            const uint32_t pg = (g * a + 127) / 255;
+-            const uint32_t pb = (b * a + 127) / 255;
+-            dst[col] = (a << 24) | (pr << 16) | (pg << 8) | pb;
+-        }
++    const native_sdk_pixel_bounds_t bounds = native_sdk_cairo_copy_bounds(width, height, retained,
++        has_dirty_rect, scale, dirty_x, dirty_y, dirty_width, dirty_height);
++    for (size_t row = bounds.top; row < bounds.bottom; row++) {
++        const uint8_t *src = rgba8 + (row * width + bounds.left) * 4;
++        uint32_t *dst = (uint32_t *)(view->gpu_argb + row * (size_t)stride) + bounds.left;
++        native_sdk_cairo_copy_pixels(dst, src, bounds.right - bounds.left);
+     }
+ 
+     const size_t sample_index = ((height / 2) * width + width / 2) * 4;
+@@ -5515,6 +5568,7 @@ static char *native_sdk_bytes_to_string(const char *bytes, size_t len) {
      return bytes && len > 0 ? native_sdk_strndup(bytes, len) : NULL;
  }
  
@@ -132,7 +247,7 @@ index 06fcb48..767ae24 100644
  static void native_sdk_open_dialog_done(GObject *source, GAsyncResult *result, gpointer data) {
      native_sdk_file_dialog_state_t *state = data;
      GError *error = NULL;
-@@ -5626,12 +5635,141 @@ size_t native_sdk_gtk_show_save_dialog(native_sdk_gtk_host_t *host, const native
+@@ -5626,12 +5680,141 @@ size_t native_sdk_gtk_show_save_dialog(native_sdk_gtk_host_t *host, const native
      g_object_unref(dialog);
      return written;
  }
@@ -274,7 +389,7 @@ index 06fcb48..767ae24 100644
  static void native_sdk_alert_done(GObject *source, GAsyncResult *result, gpointer data) {
      native_sdk_alert_state_t *state = data;
      GError *error = NULL;
-@@ -5674,3 +5812,52 @@ int native_sdk_gtk_show_message_dialog(native_sdk_gtk_host_t *host, const native
+@@ -5674,3 +5857,52 @@ int native_sdk_gtk_show_message_dialog(native_sdk_gtk_host_t *host, const native
      if (state.response == 1) return 1;
      return 2;
  }
@@ -985,7 +1100,7 @@ index 5ad2932..9e84877 100644
      if (!host || !host->tray_active) return 0;
      host->tray_items.clear();
 diff --git a/src/primitives/canvas/reference.zig b/src/primitives/canvas/reference.zig
-index bbf819b..ef33da3 100644
+index bbf819b..4f70c35 100644
 --- a/src/primitives/canvas/reference.zig
 +++ b/src/primitives/canvas/reference.zig
 @@ -84,6 +84,56 @@ const referenceDistanceToSegment = reference_paths.referenceDistanceToSegment;
@@ -1057,7 +1172,7 @@ index bbf819b..ef33da3 100644
      /// Build the memo key for a per-pixel command about to run.
      /// `params_hash` must cover every command parameter the pixel loop
      /// reads (see `referenceMemoParamsHash`); `apron_rows` is how far
-@@ -238,6 +293,127 @@ pub const ReferenceRenderSurface = struct {
+@@ -238,30 +293,143 @@ pub const ReferenceRenderSurface = struct {
          }
      }
  
@@ -1184,8 +1299,43 @@ index bbf819b..ef33da3 100644
 +
      pub fn clear(self: ReferenceRenderSurface, color: Color) void {
          const pixel = colorToRgba8(color);
-         var index: usize = 0;
-@@ -283,6 +459,204 @@ pub const ReferenceRenderSurface = struct {
+-        var index: usize = 0;
+-        while (index < self.pixels.len) : (index += 4) {
+-            self.pixels[index + 0] = pixel[0];
+-            self.pixels[index + 1] = pixel[1];
+-            self.pixels[index + 2] = pixel[2];
+-            self.pixels[index + 3] = pixel[3];
+-        }
++        @memset(std.mem.bytesAsSlice(u32, self.pixels), @as(u32, @bitCast(pixel)));
++    }
++
++    fn fillSpan(self: ReferenceRenderSurface, y: usize, left: usize, right: usize, rgba: [4]u8) void {
++        const start = (y * self.width + left) * 4;
++        const end = (y * self.width + right) * 4;
++        @memset(std.mem.bytesAsSlice(u32, self.pixels[start..end]), @as(u32, @bitCast(rgba)));
+     }
+ 
+     pub fn clearRect(self: ReferenceRenderSurface, rect: geometry.RectF, color: Color) void {
+-        const pixel_rect = referencePixelRect(rect, self.width, self.height) orelse return;
+-        const pixel = colorToRgba8(color);
+-        var y = pixel_rect.y;
+-        while (y < pixel_rect.y + pixel_rect.height) : (y += 1) {
+-            var x = pixel_rect.x;
+-            while (x < pixel_rect.x + pixel_rect.width) : (x += 1) {
+-                const index = (y * self.width + x) * 4;
+-                self.pixels[index + 0] = pixel[0];
+-                self.pixels[index + 1] = pixel[1];
+-                self.pixels[index + 2] = pixel[2];
+-                self.pixels[index + 3] = pixel[3];
+-            }
++        const area = referencePixelRect(rect, self.width, self.height) orelse return;
++        const rgba = colorToRgba8(color);
++        for (area.y..area.y + area.height) |y| {
++            self.fillSpan(y, area.x, area.x + area.width, rgba);
+         }
+     }
+ 
+@@ -283,6 +451,204 @@ pub const ReferenceRenderSurface = struct {
          for (pass.commands) |command| try self.renderCommand(referenceScaleCommand(command, scale), scissor);
      }
  
@@ -1390,10 +1540,45 @@ index bbf819b..ef33da3 100644
      pub fn pixelRgba8(self: ReferenceRenderSurface, x: usize, y: usize) [4]u8 {
          if (x >= self.width or y >= self.height) return .{ 0, 0, 0, 0 };
          const index = (y * self.width + x) * 4;
-@@ -313,6 +687,12 @@ pub const ReferenceRenderSurface = struct {
+@@ -311,13 +677,63 @@ pub const ReferenceRenderSurface = struct {
+         }
+     }
  
++    /// A fully transparent source leaves ordinary RGBA pixels unchanged. A
++    /// transparent destination carrying hidden color is the exception: normal
++    /// source-over canonicalizes it to transparent black. Check whole vectors
++    /// before skipping coverage, memo hashing and scalar blending for a shape.
++    fn transparentFillUnchanged(self: ReferenceRenderSurface, rect: ReferencePixelRect, fill: Fill, opacity: f32) bool {
++        const color = switch (fill) {
++            .color => |value| value,
++            else => return false,
++        };
++        // Test the very same effective alpha used by source-over, including
++        // clamping and non-finite behavior.
++        if (std.math.clamp(color.a * std.math.clamp(opacity, 0, 1), 0, 1) != 0) return false;
++        const alpha_mask: u32 = @bitCast([4]u8{ 0, 0, 0, 255 });
++        const Block = @Vector(4, u32);
++        const zero: Block = @splat(0);
++        const mask: Block = @splat(alpha_mask);
++        for (rect.y..rect.y + rect.height) |y| {
++            const start = (y * self.width + rect.x) * 4;
++            const row = std.mem.bytesAsSlice(u32, self.pixels[start..][0 .. rect.width * 4]);
++            var x: usize = 0;
++            while (x + 4 <= row.len) : (x += 4) {
++                const pixels: Block = row[x..][0..4].*;
++                const transparent = (pixels & mask) == zero;
++                if (@reduce(.Or, @select(u32, transparent, pixels, zero)) != 0) return false;
++            }
++            for (row[x..]) |pixel| {
++                if (pixel != 0 and (pixel & alpha_mask) == 0) return false;
++            }
++        }
++        return true;
++    }
++
      fn fillRect(self: ReferenceRenderSurface, command: RenderCommand, value: FillRect, draw_bounds: geometry.RectF) Error!void {
          const pixel_rect = referencePixelRect(draw_bounds, self.width, self.height) orelse return;
++        if (self.transparentFillUnchanged(pixel_rect, value.fill, command.opacity)) return;
 +        // Opaque flat fills overwrite their background. Drawing the bytes
 +        // directly is cheaper than hashing and retaining a second full panel.
 +        if (referenceOpaqueSolidColor(value.fill, command.opacity)) |color| {
@@ -1403,9 +1588,27 @@ index bbf819b..ef33da3 100644
          // Render memo: a large translucent fill (the modal scrim's wash
          // covers the whole viewport) blends every pixel; it reads only
          // the pixel it writes, so no apron rows join the key.
-@@ -333,15 +713,18 @@ pub const ReferenceRenderSurface = struct {
+         const probe = self.memoProbe(pixel_rect, 0, referenceMemoParamsHash(1, command, value));
+         if (self.memoReplay(probe, pixel_rect)) return;
++        if (value.fill == .linear_gradient) {
++            if (PreparedGradient.init(value.fill.linear_gradient, command.transform)) |gradient| {
++                for (pixel_rect.y..pixel_rect.y + pixel_rect.height) |y| {
++                    for (pixel_rect.x..pixel_rect.x + pixel_rect.width) |x| {
++                        self.blendPixel(x, y, gradient.sample(referencePixelCenter(x, y)), command.opacity);
++                    }
++                }
++                self.memoStore(probe, pixel_rect);
++                return;
++            }
++        }
+         var y = pixel_rect.y;
+         while (y < pixel_rect.y + pixel_rect.height) : (y += 1) {
+             var x = pixel_rect.x;
+@@ -332,16 +748,25 @@ pub const ReferenceRenderSurface = struct {
+     fn fillRoundedRect(self: ReferenceRenderSurface, command: RenderCommand, value: FillRoundedRect, draw_bounds: geometry.RectF) Error!void {
          const rect = command.transform.transformRect(value.rect).normalized();
          const pixel_rect = referencePixelRect(draw_bounds, self.width, self.height) orelse return;
++        if (self.transparentFillUnchanged(pixel_rect, value.fill, command.opacity)) return;
          const radius = referenceScaleRadius(value.radius, command.transform);
 -        // Render memo: a large rounded fill (a dialog surface) tests the
 -        // corner mask per pixel; it reads only the pixel it blends into,
@@ -1416,7 +1619,7 @@ index bbf819b..ef33da3 100644
 +        const binary = referenceRadiusIsZero(radius);
 +        if (!binary) {
 +            if (referenceOpaqueSolidColor(value.fill, command.opacity)) |color| {
-+                self.fillRoundedOpaqueSolid(pixel_rect, rect, radius, color);
++                self.fillRoundedSolid(pixel_rect, rect, radius, color, command.opacity);
 +                return;
 +            }
 +        }
@@ -1426,22 +1629,29 @@ index bbf819b..ef33da3 100644
 -        // test (bit-identical on integer bounds); rounded fills take
 -        // the anti-aliased signed-distance coverage.
 -        const binary = referenceRadiusIsZero(radius);
++        if (!binary and value.fill == .color) {
++            self.fillRoundedSolid(pixel_rect, rect, radius, value.fill.color, command.opacity);
++            self.memoStore(probe, pixel_rect);
++            return;
++        }
          var y = pixel_rect.y;
          while (y < pixel_rect.y + pixel_rect.height) : (y += 1) {
              var x = pixel_rect.x;
-@@ -358,6 +741,46 @@ pub const ReferenceRenderSurface = struct {
+@@ -358,6 +783,45 @@ pub const ReferenceRenderSurface = struct {
          self.memoStore(probe, pixel_rect);
      }
  
-+    /// Opaque rounded fills need coverage work only at their two row edges.
-+    /// Coverage-one pixels are exact replacement bytes, not blended output.
-+    fn fillRoundedOpaqueSolid(
++    /// A horizontal run of fully covered pixels shares one solid source color.
++    /// Compute coverage at the edges and composite the interior over its actual destination.
++    fn fillRoundedSolid(
 +        self: ReferenceRenderSurface,
 +        pixel_rect: ReferencePixelRect,
 +        rect: geometry.RectF,
 +        radius: Radius,
 +        color: Color,
++        opacity: f32,
 +    ) void {
++        const is_opaque = opacity >= 1 and color.a >= 1;
 +        const rgba = colorToRgba8(color);
 +        const x_end = pixel_rect.x + pixel_rect.width;
 +        var y = pixel_rect.y;
@@ -1450,7 +1660,7 @@ index bbf819b..ef33da3 100644
 +            while (left < x_end) : (left += 1) {
 +                const coverage = referenceRoundedRectCoverage(referencePixelCenter(left, y), rect, radius);
 +                if (coverage >= 1) break;
-+                if (coverage > 0) self.blendPixelCoverage(left, y, color, coverage, 1, .linear_light);
++                if (coverage > 0) self.blendPixelCoverage(left, y, color, coverage, opacity, .linear_light);
 +            }
 +
 +            var right = x_end;
@@ -1458,17 +1668,14 @@ index bbf819b..ef33da3 100644
 +                const x = right - 1;
 +                const coverage = referenceRoundedRectCoverage(referencePixelCenter(x, y), rect, radius);
 +                if (coverage >= 1) break;
-+                if (coverage > 0) self.blendPixelCoverage(x, y, color, coverage, 1, .linear_light);
++                if (coverage > 0) self.blendPixelCoverage(x, y, color, coverage, opacity, .linear_light);
 +                right -= 1;
 +            }
 +
-+            var x = left;
-+            while (x < right) : (x += 1) {
-+                const index = (y * self.width + x) * 4;
-+                self.pixels[index + 0] = rgba[0];
-+                self.pixels[index + 1] = rgba[1];
-+                self.pixels[index + 2] = rgba[2];
-+                self.pixels[index + 3] = rgba[3];
++            if (is_opaque) {
++                self.fillSpan(y, left, right, rgba);
++            } else {
++                for (left..right) |x| self.blendPixel(x, y, color, opacity);
 +            }
 +        }
 +    }
@@ -1476,7 +1683,7 @@ index bbf819b..ef33da3 100644
      fn strokeRect(self: ReferenceRenderSurface, command: RenderCommand, value: StrokeRect, draw_bounds: geometry.RectF) Error!void {
          const stroke_width = nonNegative(value.stroke.width) * referenceTransformScale(command.transform);
          if (stroke_width <= 0) return;
-@@ -368,12 +791,14 @@ pub const ReferenceRenderSurface = struct {
+@@ -368,12 +832,14 @@ pub const ReferenceRenderSurface = struct {
          const radius = referenceScaleRadius(value.radius, command.transform);
          const outer_radius = referenceOutsetRadius(radius, half_width);
          const inner_radius = referenceInsetRadius(radius, half_width);
@@ -1492,33 +1699,58 @@ index bbf819b..ef33da3 100644
          if (self.memoReplay(probe, pixel_rect)) return;
          // Square-cornered borders keep the legacy binary ring test
          // (bit-identical on integer bounds). Rounded borders derive
-@@ -388,6 +813,18 @@ pub const ReferenceRenderSurface = struct {
+@@ -388,6 +854,14 @@ pub const ReferenceRenderSurface = struct {
              var x = pixel_rect.x;
              while (x < pixel_rect.x + pixel_rect.width) : (x += 1) {
                  const point = referencePixelCenter(x, y);
 +                if (inner_core) |core| {
 +                    if (core.containsPoint(point)) {
-+                        if (direct) {
-+                            // This interior is provably untouched. Jump to the
-+                            // first pixel center outside it, preserving the
-+                            // same half-open containment rule at fractional x.
-+                            const end: usize = @intFromFloat(@min(@ceil(core.maxX() - 0.5), @as(f32, @floatFromInt(pixel_rect.x + pixel_rect.width))));
-+                            if (end > x) x = end - 1;
-+                        }
++                        // Coverage is zero here for every stroke fill, including translucent borders.
++                        const end: usize = @intFromFloat(@min(@ceil(core.maxX() - 0.5), @as(f32, @floatFromInt(pixel_rect.x + pixel_rect.width))));
++                        if (end > x) x = end - 1;
 +                        continue;
 +                    }
 +                }
                  if (binary) {
                      if (referencePointInRoundedRect(point, outer, outer_radius) and !referencePointInRoundedRect(point, inner, inner_radius)) {
                          self.blendPixel(@intCast(x), @intCast(y), referenceSampleFill(value.stroke.fill, command.transform, point), command.opacity);
-@@ -865,12 +1302,50 @@ pub const ReferenceRenderSurface = struct {
+@@ -783,11 +1257,23 @@ pub const ReferenceRenderSurface = struct {
+         // pushed the tail past the measured clip bounds.
+         const measure = if (value.text_layout) |options| options.measure else null;
+         const end = @min(value.text.len, line.text_start + line.paintedTextLen());
++        const line_bytes = value.text[line.text_start..end];
++        const advances = if (measure) |provider| batch: {
++            if (!provider.additive_prefix_widths or !std.unicode.utf8ValidateSlice(line_bytes)) break :batch null;
++            break :batch @import("text_measure_cache.zig").textRunAdvances(provider, value.font_id, value.size, line_bytes);
++        } else null;
++        var prefix_width: f32 = 0;
+         var text_offset: usize = line.text_start;
+         var x = line.bounds.x;
+         while (text_offset < end) {
+             const next_offset = nextTextOffset(value.text, text_offset);
+-            const advance = measureTextAdvance(measure, value.font_id, value.size, value.text, line.text_start, text_offset, next_offset);
++            const advance = if (advances) |widths| delta: {
++                // Keep the two rounded prefix widths used by measureTextAdvance.
++                // Adding the raw cluster width to a fractional pen can move ink.
++                const previous = prefix_width;
++                prefix_width += widths[text_offset - line.text_start];
++                break :delta prefix_width - previous;
++            } else measureTextAdvance(measure, value.font_id, value.size, value.text, line.text_start, text_offset, next_offset);
+             defer {
+                 text_offset = next_offset;
+                 x += advance;
+@@ -865,12 +1351,53 @@ pub const ReferenceRenderSurface = struct {
          // placement, then apply the command transform on top.
          const local = Affine{ .a = scale, .b = 0, .c = 0, .d = -scale, .tx = pen_x + cell_inset, .ty = baseline };
          const total = command.transform.multiply(local);
 +        const mask_key = self.glyphMaskKey(face, glyph, total);
 +        if (self.glyphMaskReplay(mask_key, total, draw_bounds, value.color, command.opacity)) return true;
  
-         var builder = vector.PathBuilder(reference_glyph_path_capacity){};
+-        var builder = vector.PathBuilder(reference_glyph_path_capacity){};
++        // Only the appended prefix contains path elements. Aggregate initialization
++        // can clear the whole 39 KiB array for every uncached glyph on x86-64.
++        var builder: vector.PathBuilder(reference_glyph_path_capacity) = undefined;
++        builder.reset();
          face.glyphOutline(glyph, total, &builder) catch return false;
          if (builder.slice().len == 0) return true; // Space: nothing to ink.
  
@@ -1563,7 +1795,7 @@ index bbf819b..ef33da3 100644
          // Glyph coverage blends in sRGB, not linear light (see
          // `CoverageBlend`): apparent text weight is set by how edge
          // pixels darken, and re-blending them in linear light thins
-@@ -881,6 +1356,7 @@ pub const ReferenceRenderSurface = struct {
+@@ -881,6 +1408,7 @@ pub const ReferenceRenderSurface = struct {
              .transform = command.transform,
              .opacity = command.opacity,
              .coverage_blend = .srgb,
@@ -1571,7 +1803,7 @@ index bbf819b..ef33da3 100644
          };
          // The outline is already in device space; TrueType interiorness
          // is the nonzero rule. The glyph raster budgets are derived from
-@@ -898,6 +1374,8 @@ pub const ReferenceRenderSurface = struct {
+@@ -898,6 +1426,8 @@ pub const ReferenceRenderSurface = struct {
              referenceVectorClip(pixel_rect),
              &sink,
          ) catch return false;
@@ -1580,10 +1812,16 @@ index bbf819b..ef33da3 100644
          return true;
      }
  
-@@ -915,6 +1393,14 @@ pub const ReferenceRenderSurface = struct {
+@@ -915,6 +1445,20 @@ pub const ReferenceRenderSurface = struct {
  
      fn blendPixel(self: ReferenceRenderSurface, x: usize, y: usize, color: Color, opacity: f32) void {
          const index = (y * self.width + x) * 4;
++        if (color.a == 0 or opacity == 0) {
++            // An empty destination is canonical transparent black even if it
++            // contained nonzero RGB. All other byte colors round-trip unchanged.
++            if (self.pixels[index + 3] == 0) @memset(self.pixels[index..][0..4], 0);
++            return;
++        }
 +        if (opacity >= 1 and color.a >= 1) {
 +            const out = colorToRgba8(color);
 +            self.pixels[index + 0] = out[0];
@@ -1595,7 +1833,7 @@ index bbf819b..ef33da3 100644
          const dst = [4]u8{
              self.pixels[index + 0],
              self.pixels[index + 1],
-@@ -934,6 +1420,14 @@ pub const ReferenceRenderSurface = struct {
+@@ -934,6 +1478,14 @@ pub const ReferenceRenderSurface = struct {
      /// `CoverageBlend`).
      fn blendPixelCoverage(self: ReferenceRenderSurface, x: usize, y: usize, color: Color, coverage: f32, opacity: f32, blend: CoverageBlend) void {
          const index = (y * self.width + x) * 4;
@@ -1610,7 +1848,7 @@ index bbf819b..ef33da3 100644
          const dst = [4]u8{
              self.pixels[index + 0],
              self.pixels[index + 1],
-@@ -988,8 +1482,10 @@ const ReferenceCoverageSink = struct {
+@@ -988,8 +1540,10 @@ const ReferenceCoverageSink = struct {
      transform: Affine,
      opacity: f32,
      coverage_blend: CoverageBlend,
@@ -1621,7 +1859,7 @@ index bbf819b..ef33da3 100644
          if (x < 0 or y < 0) return;
          const px: usize = @intCast(x);
          const py: usize = @intCast(y);
-@@ -1000,6 +1496,22 @@ const ReferenceCoverageSink = struct {
+@@ -1000,6 +1554,22 @@ const ReferenceCoverageSink = struct {
      }
  };
  
@@ -1644,7 +1882,7 @@ index bbf819b..ef33da3 100644
  fn referenceVectorClip(pixel_rect: ReferencePixelRect) vector.ClipRect {
      return .{
          .x0 = @intCast(pixel_rect.x),
-@@ -1047,6 +1559,88 @@ fn referenceMemoParamsHash(kind: u8, command: RenderCommand, value: anytype) u64
+@@ -1047,6 +1617,88 @@ fn referenceMemoParamsHash(kind: u8, command: RenderCommand, value: anytype) u64
      return hasher.final();
  }
  
@@ -1733,7 +1971,7 @@ index bbf819b..ef33da3 100644
  /// Recursively hash a plain value BIT-EXACTLY: floats hash their bit
  /// patterns (so -0.0 and 0.0, or two NaNs, are distinct keys — stricter
  /// than `==`, which can only cause a spurious miss, never a wrong hit).
-@@ -1124,6 +1718,93 @@ fn referenceScaleRect(rect: geometry.RectF, scale: f32) geometry.RectF {
+@@ -1124,6 +1776,93 @@ fn referenceScaleRect(rect: geometry.RectF, scale: f32) geometry.RectF {
      return geometry.RectF.init(rect.x * scale, rect.y * scale, rect.width * scale, rect.height * scale);
  }
  
@@ -1827,6 +2065,248 @@ index bbf819b..ef33da3 100644
  
  fn referencePixelCenter(x: usize, y: usize) geometry.PointF {
      return geometry.PointF.init(@as(f32, @floatFromInt(x)) + 0.5, @as(f32, @floatFromInt(y)) + 0.5);
+@@ -1193,6 +1932,172 @@ fn referenceSampleLinearGradient(gradient: LinearGradient, transform: Affine, po
+     return previous.color;
+ }
+ 
++// Decode the gradient stops once per rectangle. The projection, interpolation
++// and transfer functions below use the same operations as the scalar sampler.
++const PreparedGradient = struct {
++    const Segment = struct {
++        from: Color,
++        to: Color,
++        constant_rgb: ?Color,
++        gray: bool,
++    };
++    gradient: LinearGradient,
++    start: geometry.PointF,
++    dx: f32,
++    dy: f32,
++    length_sq: f32,
++    segments: [8]Segment,
++
++    fn decoded(c: Color) Color {
++        return .{ .r = referenceSrgbToLinear(c.r), .g = referenceSrgbToLinear(c.g), .b = referenceSrgbToLinear(c.b), .a = c.a };
++    }
++
++    fn init(gradient: LinearGradient, transform: Affine) ?PreparedGradient {
++        if (gradient.stops.len < 2 or gradient.stops.len > 9) return null;
++        const start = transform.transformPoint(gradient.start);
++        const end = transform.transformPoint(gradient.end);
++        const dx = end.x - start.x;
++        const dy = end.y - start.y;
++        var result = PreparedGradient{ .gradient = gradient, .start = start, .dx = dx, .dy = dy, .length_sq = dx * dx + dy * dy, .segments = undefined };
++        var previous = gradient.stops[0].color;
++        var from = decoded(previous);
++        for (gradient.stops[1..], 0..) |stop, index| {
++            const c = stop.color;
++            const to = decoded(c);
++            result.segments[index] = .{
++                .from = from,
++                .to = to,
++                .constant_rgb = if (previous.r == c.r and previous.g == c.g and previous.b == c.b) referenceMixColor(previous, c, 0) else null,
++                .gray = from.r == from.g and from.r == from.b and to.r == to.g and to.r == to.b,
++            };
++            from = to;
++            previous = c;
++        }
++        return result;
++    }
++
++    fn sample(self: *const PreparedGradient, point: geometry.PointF) Color {
++        const t = if (self.length_sq <= 0.000001) 0 else ((point.x - self.start.x) * self.dx + (point.y - self.start.y) * self.dy) / self.length_sq;
++        const stops = self.gradient.stops;
++        if (t <= stops[0].offset) return stops[0].color;
++        for (stops[1..], 0..) |stop, i| {
++            if (!(t <= stop.offset)) continue;
++            const segment = self.segments[i];
++            const width = stop.offset - stops[i].offset;
++            const f = if (@abs(width) <= 0.000001) 1 else std.math.clamp((t - stops[i].offset) / width, 0, 1);
++            const a = segment.from;
++            const b = segment.to;
++            const alpha = a.a + (b.a - a.a) * f;
++            if (segment.constant_rgb) |rgb| return .{ .r = rgb.r, .g = rgb.g, .b = rgb.b, .a = alpha };
++            const r = referenceLinearToSrgb(a.r + (b.r - a.r) * f);
++            if (segment.gray) return .{ .r = r, .g = r, .b = r, .a = alpha };
++            return .{ .r = r, .g = referenceLinearToSrgb(a.g + (b.g - a.g) * f), .b = referenceLinearToSrgb(a.b + (b.b - a.b) * f), .a = alpha };
++        }
++        return stops[stops.len - 1].color;
++    }
++};
++
++test "solid rounded spans match independent pixel coverage over mixed backgrounds" {
++    const w = 33;
++    const h = 25;
++    var expected: [w * h * 4]u8 = undefined;
++    var actual: [w * h * 4]u8 = undefined;
++    const baseline = try ReferenceRenderSurface.init(w, h, &expected);
++    const result = try ReferenceRenderSurface.init(w, h, &actual);
++    const rect = geometry.RectF.init(-1.25, 2.25, 30.75, 18.5);
++    const radii = [_]Radius{ Radius.all(0.25), Radius.all(6), .{ .top_left = 10, .top_right = 3, .bottom_left = 5, .bottom_right = 8 } };
++    const areas = [_]ReferencePixelRect{ .{ .x = 0, .y = 0, .width = w, .height = h }, .{ .x = 8, .y = 3, .width = 13, .height = 11 } };
++    for (radii) |radius| {
++        for (areas) |area| {
++            for ([_]u8{ 0, 1, 120, 254, 255 }) |alpha| {
++                for ([_]f32{ 0, 0.25, 0.8, 1 }) |opacity| {
++                    for (&expected, 0..) |*v, i| v.* = @truncate(i * 19 + i / 5);
++                    actual = expected;
++                    const color = Color.rgba8(237, 91, 32, alpha);
++                    for (area.y..area.y + area.height) |y| {
++                        for (area.x..area.x + area.width) |x| {
++                            const coverage = referenceRoundedRectCoverage(referencePixelCenter(x, y), rect, radius);
++                            if (coverage > 0) baseline.blendPixelCoverage(x, y, color, coverage, opacity, .linear_light);
++                        }
++                    }
++                    result.fillRoundedSolid(area, rect, radius, color, opacity);
++                    try std.testing.expectEqualSlices(u8, &expected, &actual);
++                }
++            }
++        }
++    }
++}
++
++test "opaque source-over destination matches straight-alpha composition" {
++    for (0..256) |destination| {
++        const channel: u8 = @intCast(destination);
++        const dst = [4]u8{ channel, 255 - channel, channel / 2, 255 };
++        for (0..256) |alpha| {
++            const source = Color.rgba8(255 - channel, channel, 53, @intCast(alpha));
++            for ([_]f32{ 0, 0.00031, 0.123, 0.5, 0.9997, 1 }) |opacity| {
++                const expected = blendOverStraightAlpha(dst, source, source.a * opacity);
++                try std.testing.expectEqual(expected, blendRgba8(dst, source, opacity));
++            }
++        }
++    }
++}
++
++test "transparent fill skip only accepts canonical clipped destinations" {
++    const width = 11;
++    var bytes = [_]u8{0} ** (width * 4 * 3);
++    const surface = try ReferenceRenderSurface.init(width, 3, &bytes);
++    const fill = Fill{ .color = Color.rgba8(30, 60, 90, 0) };
++    const bounds = ReferencePixelRect{ .x = 1, .y = 1, .width = 9, .height = 1 };
++    try std.testing.expect(surface.transparentFillUnchanged(bounds, fill, 1));
++    try std.testing.expect(!surface.transparentFillUnchanged(bounds, .{ .color = Color.rgb8(1, 2, 3) }, 1));
++    for (0..width * 3) |index| {
++        for (0..3) |channel| {
++            bytes[index * 4 + channel] = 127;
++            const inside = index >= width + 1 and index < width + 10;
++            try std.testing.expectEqual(!inside, surface.transparentFillUnchanged(bounds, fill, 1));
++            bytes[index * 4 + 3] = 1;
++            try std.testing.expect(surface.transparentFillUnchanged(bounds, fill, 1));
++            bytes[index * 4 + 3] = 0;
++            bytes[index * 4 + channel] = 0;
++        }
++    }
++}
++
++test "transparent fills preserve every destination channel and alpha" {
++    var pixels: [4]u8 = undefined;
++    const surface = try ReferenceRenderSurface.init(1, 1, &pixels);
++    for (0..256) |alpha| {
++        for (0..256) |channel| {
++            const c: u8 = @intCast(channel);
++            const dest = [4]u8{ c, 255 - c, c / 2, @intCast(alpha) };
++            for ([_]Color{ Color.rgba8(255, 94, 26, 0), Color.rgb8(11, 22, 33) }, [_]f32{ 1, 0 }) |color, opacity| {
++                pixels = dest;
++                surface.blendPixel(0, 0, color, opacity);
++                try std.testing.expectEqual(blendRgba8(dest, color, opacity), pixels);
++            }
++        }
++    }
++}
++
++test "prepared gradient preserves scalar samples across clipped and fractional spans" {
++    const stops = [_]drawing_model.GradientStop{
++        .{ .offset = 0, .color = Color.rgb8(9, 9, 9) },
++        .{ .offset = 0.31, .color = Color.rgb8(83, 83, 83) },
++        .{ .offset = 0.59, .color = Color.rgba8(71, 36, 104, 0) },
++        .{ .offset = 0.59, .color = Color.rgba8(71, 36, 104, 22) },
++        .{ .offset = 1, .color = Color.rgba8(71, 36, 104, 199) },
++    };
++    const g = LinearGradient{ .start = .init(4.25, 0.125), .end = .init(73.5, 49.75), .stops = &stops };
++    const transform = Affine.translate(-2.5, 3.25);
++    const fast = PreparedGradient.init(g, transform).?;
++    for (0..75) |y| {
++        for (0..90) |x| {
++            const point = referencePixelCenter(x, y);
++            try std.testing.expectEqual(referenceSampleLinearGradient(g, transform, point), fast.sample(point));
++        }
++    }
++}
++
+ fn referenceMixColor(a: Color, b: Color, t: f32) Color {
+     const value = std.math.clamp(t, 0, 1);
+     return .{
+@@ -1476,7 +2381,7 @@ fn ensureLinearToSrgbTable() void {
+ }
+ 
+ fn referenceLinearToSrgbLut(value: f32) f32 {
+-    const index: usize = @intFromFloat(@round(std.math.clamp(value, 0, 1) * (linear_to_srgb_table_len - 1)));
++    const index = quantizeUnit(usize, value, linear_to_srgb_table_len - 1);
+     return linear_to_srgb_table[index];
+ }
+ 
+@@ -1654,6 +2559,25 @@ fn rgba8ToColor(pixel: [4]u8) Color {
+ 
+ fn blendRgba8(dst: [4]u8, src: Color, opacity: f32) [4]u8 {
+     const src_a = std.math.clamp(src.a * std.math.clamp(opacity, 0, 1), 0, 1);
++    // Source-over onto an opaque pixel retains unit alpha. Match the scalar
++    // operation order for RGB, skipping the destination alpha conversion and
++    // three straight-alpha divisions on the common opaque window surface.
++    if (dst[3] == 255) {
++        const remaining = 1 - src_a;
++        const dst_r = @as(f32, @floatFromInt(dst[0])) / 255.0;
++        const dst_g = @as(f32, @floatFromInt(dst[1])) / 255.0;
++        const dst_b = @as(f32, @floatFromInt(dst[2])) / 255.0;
++        return .{
++            colorChannelToByte(std.math.clamp(src.r, 0, 1) * src_a + dst_r * remaining),
++            colorChannelToByte(std.math.clamp(src.g, 0, 1) * src_a + dst_g * remaining),
++            colorChannelToByte(std.math.clamp(src.b, 0, 1) * src_a + dst_b * remaining),
++            255,
++        };
++    }
++    return blendOverStraightAlpha(dst, src, src_a);
++}
++
++fn blendOverStraightAlpha(dst: [4]u8, src: Color, src_a: f32) [4]u8 {
+     const dst_a = @as(f32, @floatFromInt(dst[3])) / 255.0;
+     const out_a = src_a + dst_a * (1 - src_a);
+     if (out_a <= 0) return .{ 0, 0, 0, 0 };
+@@ -1717,7 +2641,32 @@ fn blendRgba8Coverage(dst: [4]u8, src: Color, coverage: f32, opacity: f32, blend
+ }
+ 
+ fn colorChannelToByte(value: f32) u8 {
+-    return @intFromFloat(@round(std.math.clamp(value, 0, 1) * 255.0));
++    return quantizeUnit(u8, value, 255);
++}
++
++// Baseline x86-64 lowers round(f32) to a runtime call per channel. Widen the
++// scaled f32 before adding half so its immediately lower neighbor stays below
++// the integer boundary. Both the byte range and the LUT fit exactly in f64.
++inline fn quantizeUnit(comptime Int: type, value: f32, comptime maximum: comptime_int) Int {
++    const scaled = std.math.clamp(value, 0, 1) * maximum;
++    if (@import("builtin").cpu.arch == .x86_64) {
++        return @intFromFloat(@as(f64, scaled) + 0.5);
++    }
++    return @intFromFloat(@round(scaled));
++}
++
++test "quantized channels and light lookup indexes match scalar rounding at every boundary" {
++    inline for (.{ 255, linear_to_srgb_table_len - 1 }) |maximum| {
++        try std.testing.expectEqual(@as(usize, 0), quantizeUnit(usize, -1, maximum));
++        try std.testing.expectEqual(@as(usize, maximum), quantizeUnit(usize, 2, maximum));
++        for (0..maximum) |i| {
++            const midpoint = (@as(f32, @floatFromInt(i)) + 0.5) / maximum;
++            for ([_]f32{ std.math.nextAfter(f32, midpoint, 0), midpoint, std.math.nextAfter(f32, midpoint, 1) }) |value| {
++                const expected: usize = @intFromFloat(@round(value * maximum));
++                try std.testing.expectEqual(expected, quantizeUnit(usize, value, maximum));
++            }
++        }
++    }
+ }
+ fn nonNegative(value: f32) f32 {
+     return @max(0, value);
 diff --git a/src/primitives/canvas/reference_memo.zig b/src/primitives/canvas/reference_memo.zig
 index cca05e7..f3070d6 100644
 --- a/src/primitives/canvas/reference_memo.zig
@@ -2245,9 +2725,10 @@ index cca05e7..f3070d6 100644
      //
      // Scale-once pool for `draw_image`: at integer device alignment a
 diff --git a/src/primitives/canvas/reference_tests.zig b/src/primitives/canvas/reference_tests.zig
+index 1e4fb9a..e7323ee 100644
 --- a/src/primitives/canvas/reference_tests.zig
 +++ b/src/primitives/canvas/reference_tests.zig
-@@ -489,6 +489,364 @@
+@@ -489,6 +489,364 @@ test "reference renderer clears dirty rect on retained load" {
      try expectPixelRgba8(.{ 0, 0, 255, 255 }, surface, 3, 3);
  }
  
@@ -2612,7 +3093,7 @@ diff --git a/src/primitives/canvas/reference_tests.zig b/src/primitives/canvas/r
  test "reference renderer captures Phase 2 primitive signature" {
      const stops = [_]GradientStop{
          .{ .offset = 0, .color = Color.rgb8(248, 250, 252) },
-@@ -1335,7 +1693,8 @@
+@@ -1335,7 +1693,8 @@ test "reference renderer render memo replays byte-identical pixels" {
      var memo = canvas.ReferenceRenderMemo.init(std.testing.allocator);
      defer memo.deinit();
      // The production threshold skips small rects; the test surface is
@@ -2622,7 +3103,7 @@ diff --git a/src/primitives/canvas/reference_tests.zig b/src/primitives/canvas/r
      memo.min_pixels = 0;
  
      var baseline: [8 * 8 * 4]u8 = undefined;
-@@ -1345,30 +1704,29 @@
+@@ -1345,30 +1704,29 @@ test "reference renderer render memo replays byte-identical pixels" {
      const red = Color.rgb8(255, 0, 0);
      try frame.render(red, &baseline, &scratch, null);
  
@@ -2662,12 +3143,10 @@ diff --git a/src/primitives/canvas/reference_tests.zig b/src/primitives/canvas/r
      try std.testing.expectEqualSlices(u8, &changed_baseline, &pixels);
  }
  
-@@ -1460,6 +1818,66 @@
-     try expectPixelRgba8(.{ 72, 0, 0, 255 }, surface, 3, 1);
-     try expectPixelRgba8(.{ 0, 0, 0, 255 }, surface, 4, 1);
+@@ -1462,6 +1820,114 @@ test "reference renderer draws proxy text runs" {
      try expectPixelRgba8(.{ 0, 0, 0, 255 }, surface, 1, 3);
-+}
-+
+ }
+ 
 +test "glyph coverage masks reuse raster across position color and background" {
 +    const width: usize = 128;
 +    const height: usize = 72;
@@ -2726,9 +3205,59 @@ diff --git a/src/primitives/canvas/reference_tests.zig b/src/primitives/canvas/r
 +    try std.testing.expectEqual(@as(u64, 2), memo.glyph_mask_misses);
 +    try blendSplitRenderPass(direct, fractional, changed_background, width, height);
 +    try std.testing.expectEqualSlices(u8, direct_pixels[0..], cached_pixels[0..]);
- }
- 
++}
++
++test "registered font batch paints exactly the prefix-measured pixels" {
++    const Provider = struct {
++        calls: usize = 0,
++        fn scalar(context: ?*anyopaque, font: FontId, size: f32, bytes: []const u8) f32 {
++            const self: *@This() = @ptrCast(@alignCast(context));
++            self.calls += 1;
++            return @import("text_metrics.zig").estimateTextWidthForFont(font, bytes, size);
++        }
++        fn batch(_: ?*anyopaque, font: FontId, size: f32, bytes: []const u8, widths: []f32) bool {
++            var index: usize = 0;
++            while (index < bytes.len) {
++                const next = @min(bytes.len, index + canvas.utf8SequenceLength(bytes[index]));
++                widths[index] = @import("text_metrics.zig").estimateTextAdvanceForBytes(font, bytes[index..next], size);
++                @memset(widths[index + 1 .. next], 0);
++                index = next;
++            }
++            return true;
++        }
++    };
++    var state = Provider{};
++    var provider = canvas.TextMeasureProvider{ .context = &state, .measure_fn = Provider.scalar, .measure_advances_fn = Provider.batch };
++    const width = 250;
++    const height = 88;
++    const bounds = geometry.RectF.init(0, 0, width, height);
++    var expected: [width * height * 4]u8 = undefined;
++    var actual: [width * height * 4]u8 = undefined;
++    for ([_]canvas.TextWrap{ .none, .word }) |wrap| {
++        const cmd = RenderCommand{
++            .local_bounds = bounds,
++            .bounds = bounds,
++            .command = .{ .draw_text = .{
++                .id = 1, .text = "USB controller · Graphics 100% – temperature 42.2 °C", .size = 13.35,
++                .origin = geometry.PointF.init(5.371, 21.625), .color = Color.rgb8(229, 225, 230),
++                .text_layout = .{ .max_width = 192.4, .wrap = wrap, .measure = &provider },
++            } },
++        };
++        provider.additive_prefix_widths = false;
++        state.calls = 0;
++        try blendSplitRenderPass(try ReferenceRenderSurface.init(width, height, &expected), cmd, Color.rgb8(17, 18, 20), width, height);
++        const old_calls = state.calls;
++        provider.additive_prefix_widths = true;
++        state.calls = 0;
++        try blendSplitRenderPass(try ReferenceRenderSurface.init(width, height, &actual), cmd, Color.rgb8(17, 18, 20), width, height);
++        try std.testing.expect(state.calls < old_calls);
++        try std.testing.expectEqualSlices(u8, &expected, &actual);
++    }
++}
++
  test "reference renderer advances proxy text by utf8 scalars" {
+     const commands = [_]CanvasCommand{.{ .draw_text = .{
+         .id = 1,
 diff --git a/src/runtime/bridge_permission_tests.zig b/src/runtime/bridge_permission_tests.zig
 index 76ba3e4..490866b 100644
 --- a/src/runtime/bridge_permission_tests.zig
@@ -3671,15 +4200,19 @@ diff --git a/src/runtime/gpu_surface_events.zig b/src/runtime/gpu_surface_events
              // hosts that throttle occluded/minimized frame completions
              // to a heartbeat must let this input's responding frame fire
 diff --git a/src/primitives/canvas/text_metrics.zig b/src/primitives/canvas/text_metrics.zig
+index f8b9e95..8e86e31 100644
 --- a/src/primitives/canvas/text_metrics.zig
 +++ b/src/primitives/canvas/text_metrics.zig
-@@ -29,9 +29,15 @@
+@@ -29,9 +29,18 @@ pub const TextMeasureProvider = struct {
      /// with line breaks then derived from cumulative advances exactly as
      /// the estimator path derives them.
      measure_advances_fn: ?*const fn (context: ?*anyopaque, font_id: FontId, size: f32, text: []const u8, advances: []f32) bool = null,
 +    /// Opt in only for providers whose changes invalidate the shared measured-
 +    /// text generation. Ad-hoc mutable providers keep their uncached semantics.
 +    cache_widths: bool = false,
++    /// The width of every valid UTF-8 prefix equals the ordered f32 sum of
++    /// its batch advances. Contextual shapers keep the default.
++    additive_prefix_widths: bool = false,
  
      pub fn measureWidth(self: TextMeasureProvider, font_id: FontId, size: f32, text: []const u8) f32 {
          if (text.len == 0) return 0;
@@ -3689,11 +4222,10 @@ diff --git a/src/primitives/canvas/text_metrics.zig b/src/primitives/canvas/text
          const width = self.measure_fn(self.context, font_id, size, text);
          if (!(width >= 0) or !isFiniteF32(width)) return estimateTextWidthForFont(font_id, text, size);
          return width;
-@@ -49,6 +55,57 @@
-         return advances_fn(self.context, font_id, size, text, advances[0..text.len]);
+@@ -50,6 +59,57 @@ pub const TextMeasureProvider = struct {
      }
  };
-+
+ 
 +// Intrinsic layout revisits the same short labels many times in one tree walk.
 +// Cache before crossing the native FFI (including the host's own cache-key
 +// allocation). Fixed direct-mapped storage has bounded time and memory. Exact
@@ -3744,17 +4276,20 @@ diff --git a/src/primitives/canvas/text_metrics.zig b/src/primitives/canvas/text
 +    @memcpy(entry.text[0..text.len], text);
 +    return width;
 +}
- 
++
  /// Width of a text run: the provider when installed, the deterministic
  /// estimator otherwise. This is the single measurement seam every layout
+ /// consumer (intrinsic widget sizing, line breaking, caret and selection
 diff --git a/src/runtime/canvas_fonts.zig b/src/runtime/canvas_fonts.zig
+index 59994c6..df5ed0f 100644
 --- a/src/runtime/canvas_fonts.zig
 +++ b/src/runtime/canvas_fonts.zig
-@@ -222,6 +222,7 @@
+@@ -222,6 +222,8 @@ pub fn RuntimeCanvasFonts(comptime Runtime: type) type {
                      .context = self,
                      .measure_fn = canvasFontMeasure,
                      .measure_advances_fn = canvasFontMeasureAdvances,
 +                    .cache_widths = true,
++                    .additive_prefix_widths = true,
                  };
              }
              noteCanvasFontsChanged(self);

@@ -15,7 +15,7 @@ $requiredVersion = "0.5.4"
 $requiredTarball = "https://registry.npmjs.org/@native-sdk/cli/-/cli-0.5.4.tgz"
 $requiredIntegrity = "sha512-8ixE8TjN2zQ+9rnnpjOnmHDeloyvKBc9CKXVUdYxge63fSKn6AH3rodRcdE6EYQiAIDYzQiJSr8AKT1qdFcABA=="
 $requiredZigHash = "native_sdk-0.1.0-hzDzQo8l5gCK6W8hPyRC4voBqyQU8bhy6ktUDXKIqWlb"
-$requiredPatchHash = "26a6ddc8be5bfb75490a6a0358e4814195abc828324b851d9a2ee791dc069c41"
+$requiredPatchHash = "1cc8b829580292e05216dff36a2fd6db5bef6921f21c284e1f278ac3644046c5"
 
 if (-not (Test-Path -LiteralPath $sdkRoot -PathType Container)) {
     throw "The project-local Native SDK is missing. Run npm ci in '$gui' first."
@@ -97,7 +97,7 @@ $files = [ordered]@{
     }
     "src/platform/linux/gtk_host.c" = @{
         Pristine = "da73fa340df0f577cc09873ae0c6d5e6d94bc7ca8024a68ad51d2df94cd93af7"
-        Patched = "772f4e3d01366e5b31ad138cab1e6977bfc6e081c6a962cbb27336fc7bd2e14f"
+        Patched = "3031fa613514d534c385dff9243189a77de55281b505ec9ea9d869a00b05cac6"
     }
     "src/platform/macos/appkit_host.h" = @{
         Pristine = "56e44b321b7011ef6bd2b85d97b2e9f6d1b502ceb3421032dfe15b53eb1b6d32"
@@ -133,11 +133,11 @@ $files = [ordered]@{
     }
     "src/primitives/canvas/reference.zig" = @{
         Pristine = "56ef9cec4f76ee6cbff8a56dc5f579d3b9ee2daa79ad4cdb1f40073c3a053ecb"
-        Patched = "0d913c9a0bfb1d2ead4ce07db2e93dd9089faf06443b7e1a2223f6c6551d8abd"
+        Patched = "21a34010d7153f25227207d19056091689f479bad53f2b48b3db134165a020b8"
     }
     "src/primitives/canvas/reference_tests.zig" = @{
         Pristine = "3accd42966c9465b28859cd73a33684619926d18082a32f7c6faac8b0f3b326a"
-        Patched = "12de22d15dd7466e55d3f5bb8d242db91b411240ad25a59db92845ef07269e1a"
+        Patched = "592f3f1f2132da41718722df56f44302726df56b35835602cf351dab82cc9d1e"
     }
     "src/runtime/bridge_permission_tests.zig" = @{
         Pristine = "d048b23298d75c225476e2708c695c4bb4feca26c09131648d13112067cce9c1"
@@ -173,11 +173,11 @@ $files = [ordered]@{
     }
     "src/primitives/canvas/text_metrics.zig" = @{
         Pristine = "be496292b19ddaa8b53f286873b8f0cc708030c974921d38841e0854446b120e"
-        Patched = "2e8890f187d529652ffdcca76fc9b8f4a4dffc1e8fb79b3e4bf239b2a91bb09a"
+        Patched = "847906a770131ebf44db2fb862e5170b04101b4537e64d73e54ad49d4466e1bb"
     }
     "src/runtime/canvas_fonts.zig" = @{
         Pristine = "1e7ae44e142d49d64c1d87f50d04488a8661af122e114eb3009adec32eef261c"
-        Patched = "748e7212c0415a04d41632ee6959dd2d17de3fce455f6e4c53a37d202d258b86"
+        Patched = "8140c8b3736b6f05746d813d31dcf7341f175ca3ee79b813ad59921f0b45a932"
     }
 }
 

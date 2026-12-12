@@ -38,6 +38,7 @@ pub enum Target {
     Module(usize),
     Partition(usize),
     Drive(usize),
+    DriveTemperature(usize),
     Activity(usize),
     Gpu(usize),
     Interface(usize),
@@ -45,6 +46,7 @@ pub enum Target {
     Connection(usize),
     Sensor(usize),
     Fan(usize),
+    ThermalPressure,
     Battery,
     Device(usize),
     Service(usize),
@@ -170,6 +172,15 @@ impl Presentation {
                     ),
                     s.cpu.cpu_model.clone(),
                 ];
+                for group in &s.system.cpu_groups {
+                    add(
+                        format!("cpu-group:{}", group.name),
+                        format!("{} cores", group.name),
+                        format!("{} logical processors", group.logical_cpus),
+                        "macOS hw.perflevel".into(),
+                        Target::System,
+                    );
+                }
                 for (i, usage) in s.cpu.per_core_usage.iter().enumerate() {
                     add(
                         format!("cpu:{i}"),
@@ -490,6 +501,15 @@ impl Presentation {
                         observation(&s.thermals.fan_status)
                     ),
                 ];
+                if let Some(pressure) = &s.thermals.thermal_pressure {
+                    add(
+                        "thermal-pressure".into(),
+                        "Thermal pressure".into(),
+                        pressure.clone(),
+                        "macOS ProcessInfo".into(),
+                        Target::ThermalPressure,
+                    );
+                }
                 for (i, t) in s.thermals.sensors.iter().enumerate() {
                     add(
                         t.device_id
@@ -501,13 +521,29 @@ impl Presentation {
                         Target::Sensor(i),
                     );
                 }
+                #[cfg(target_os = "macos")]
+                if fresh(app, "health") {
+                    for (i, drive) in s.disk_health.drives.iter().enumerate() {
+                        if let Some(temp) = drive.temperature_celsius {
+                            add(
+                                format!("drive-temp:{}", drive.device_id),
+                                drive.model.clone(),
+                                format_temp(temp, app.temp_unit),
+                                drive.health_source.clone(),
+                                Target::DriveTemperature(i),
+                            );
+                        }
+                    }
+                }
                 for (i, f) in s.thermals.fans.iter().enumerate() {
                     add(
                         f.device_id
                             .clone()
                             .unwrap_or_else(|| format!("unidentified-fan:{i}")),
                         f.label.clone(),
-                        format!("{} RPM", f.rpm),
+                        f.speed_percent
+                            .map(|v| format!("{v:.0}%"))
+                            .unwrap_or_else(|| format!("{} RPM", f.rpm)),
                         f.source.clone(),
                         Target::Fan(i),
                     );
@@ -628,7 +664,9 @@ impl Presentation {
                     }
                     Target::Module(i) => json!(s.memory.modules[i]),
                     Target::Partition(i) => json!(s.disk.partitions[i]),
-                    Target::Drive(i) => json!(s.disk_health.drives[i]),
+                    Target::Drive(i) | Target::DriveTemperature(i) => {
+                        json!(s.disk_health.drives[i])
+                    }
                     Target::Activity(i) => json!(s.disk_activity.devices[i]),
                     Target::Gpu(i) => json!(s.gpu.adapters[i]),
                     Target::Interface(i) => {
@@ -649,6 +687,9 @@ impl Presentation {
                     }
                     Target::Connection(i) => json!(s.network_diag.active_connections[i]),
                     Target::Sensor(i) => json!(s.thermals.sensors[i]),
+                    Target::ThermalPressure => {
+                        json!({"thermal_pressure":s.thermals.thermal_pressure,"source":"NSProcessInfo.thermalState"})
+                    }
                     Target::Fan(i) => json!(s.thermals.fans[i]),
                     Target::Battery => json!(s.thermals.battery),
                     Target::Device(i) => json!(s.drivers.devices().nth(i)),
@@ -669,6 +710,7 @@ impl Presentation {
                     Target::Drive(_)=>"Health comes from the drive or operating-system provider. Inspect reported warnings and verify backups before further testing.",
                     Target::Diagnostics=>"These lightweight checks provide limited connectivity evidence. ICMP can be filtered even when internet access works. DNS duration is separate from network round-trip time.",
                     Target::NetworkTotal=>"The scope above explains which interface rates contribute to the total. Inspect individual interfaces for virtual or tunnel traffic; this is not a bandwidth test.",
+                    Target::ThermalPressure=>"Overall thermal pressure reported by macOS.",
                     Target::Sensor(_)|Target::Fan(_)=>"This reading belongs to a specific provider channel. Temperature and fan speed availability depend on the hardware and its driver.",
                     Target::Device(_)=>"Detection establishes that the operating system lists a device. Unknown health is not a fault; inspect the discovery details below.",
                     Target::Service(_)=>"Optional services can be absent or run only when needed. An unreadable service state is not a measured stopped service.",
@@ -704,6 +746,14 @@ impl Presentation {
                 .into(),
             );
         }
+        let lane = if matches!(
+            v.rows.get(v.selected).map(|r| &r.target),
+            Some(Target::DriveTemperature(_))
+        ) {
+            "health"
+        } else {
+            lane
+        };
         v.status = s
             .samples
             .get(lane)
@@ -804,6 +854,43 @@ fn flatten(lines: &mut Vec<String>, prefix: &str, value: &Value, depth: usize) {
 #[cfg(test)]
 mod clock_tests {
     use super::*;
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn drive_temperature_follows_the_health_capture() {
+        let mut app = App::new(Some(DiagnosticMode::Technician));
+        app.current_section = Section::Thermals;
+        app.presentation_time_ms = 100_000;
+        app.snapshot.disk_health.drives.push(serde_json::from_value(json!({
+            "device_id": "/dev/disk2", "model": "Test SSD", "media_type": "nvme",
+            "health_status": "healthy", "temperature_celsius": 32.85, "health_source": "IOKit NVMe SMART health log"
+        })).unwrap());
+        assert!(!Presentation::prepare(&app)
+            .rows
+            .iter()
+            .any(|r| r.id == "drive-temp:/dev/disk2"));
+        app.snapshot.samples.insert(
+            "health".into(),
+            crate::collectors::sampling::SampleMeta {
+                sequence: 1,
+                captured_unix_ms: 99_000,
+                expected_interval_ms: 60_000,
+                observation: Observation::available("NVMe"),
+                ..Default::default()
+            },
+        );
+        app.view.selected_id = Some("drive-temp:/dev/disk2".into());
+        let view = Presentation::prepare(&app);
+        let row = view
+            .rows
+            .iter()
+            .find(|r| r.id == "drive-temp:/dev/disk2")
+            .unwrap();
+        assert_eq!(row.name, "Test SSD");
+        assert_eq!(row.state, "IOKit NVMe SMART health log");
+        assert!(matches!(row.target, Target::DriveTemperature(0)));
+        assert!(view.status.contains("1000 ms old"), "{}", view.status);
+    }
 
     #[test]
     fn future_captures_are_not_presented_as_current_or_zero_age() {

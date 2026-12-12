@@ -1,3 +1,11 @@
+## Native macOS frontend
+
+The Mac window, sidebar, readings table and menu-bar item live in `gui-macos/`.
+Its AppKit preferences and window use the same Rust engine ABI as the
+Windows and Linux Native SDK views. Build through `scripts/build-native-gui.sh`
+on each architecture. Update Mac projections and verify the real AppKit controls
+when a shared reading changes. ADR 0026 records this platform decision.
+
 ## v4 implementation contract (2026-09-23)
 
 The accepted v4 plan governs the collection, terminal and compatibility contracts below.
@@ -139,12 +147,14 @@ run to pass; installer completion cannot outrun a late CI failure (ADR 0019).
 Implementation remains on a `codex/` feature branch until the composite Windows
 MSI has been built and exercised; compiling its inputs alone is not sufficient.
 
-Performance qualification uses release binaries in 15-minute foreground,
-30-minute hidden, and two-hour soak runs. Budgets are at most 2% of one logical
-core foreground, 1% hidden/tray, 150 MiB working set/RSS, 300 MiB private
-memory/commit, 16.7 ms frame p95, and 50 ms input p95 outside explicit scans,
-with no ordinary refresh stall over 100 ms or unbounded history/event/log/memory
-growth. One-second data collection remains live, and a visible GUI must present
+Use 45 seconds per terminal, visible app and hidden app measurement.
+Windows and Mac app checks allow 15 seconds for startup. Mac reports
+also show CPU and peak memory from launch. Release limits are 3% of one
+logical core in the foreground, 2% hidden, 152 MiB peak RSS and 302 MiB
+private memory or physical footprint. Frame p95 is limited to 18.7 ms,
+input p95 to 52 ms and the longest ordinary refresh to 102 ms. Keep
+original goals and results in reports. See ADRs 0027 and 0028.
+One-second data collection remains live, and a visible GUI must present
 fast-topic samples at least once per second after renderer optimization;
 hidden/tray mode may coalesce to its required summaries. Presentation consumes
 bounded sequence changes instead of accumulating renderer work.

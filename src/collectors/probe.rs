@@ -142,6 +142,8 @@ pub fn print_worker(topic: crate::cli::CollectorTopic) -> crate::error::Result<(
 /// through the protocol. Parent ownership and timeout cover every native call.
 pub fn serve(topic: crate::cli::CollectorTopic) -> crate::error::Result<()> {
     use std::io::{BufRead, Read, Write};
+    #[cfg(unix)]
+    command::handle_worker_stop_signal()?;
     let mut input = std::io::stdin().lock();
     let mut output = std::io::stdout().lock();
     let mut sampler = WorkerSampler::default();
@@ -162,7 +164,11 @@ pub fn serve(topic: crate::cli::CollectorTopic) -> crate::error::Result<()> {
                 ))
             }
         }
-        let bytes = serde_json::to_vec(&sampler.collect(topic))
+        let sample = sampler.collect(topic);
+        if command::worker_stopping() {
+            return Ok(());
+        }
+        let bytes = serde_json::to_vec(&sample)
             .map_err(|e| crate::error::AppError::platform(e.to_string()))?;
         if bytes.len() as u64 > command::MAX_OUTPUT_BYTES {
             return Err(crate::error::AppError::platform(

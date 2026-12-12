@@ -120,6 +120,7 @@ struct Shared {
     sort: AtomicU8,
     retry: [AtomicBool; 8],
     slots: [Mutex<Option<Update>>; 8],
+    updates: Option<Arc<tokio::sync::Notify>>,
     wakers: [Mutex<Option<thread::Thread>>; 8],
     inventory: InventoryGate,
 }
@@ -171,11 +172,19 @@ pub struct Monitor {
 
 impl Monitor {
     pub fn start(profile: Profile) -> Self {
+        Self::start_notifying(profile, None)
+    }
+
+    pub(crate) fn start_notifying(
+        profile: Profile,
+        updates: Option<Arc<tokio::sync::Notify>>,
+    ) -> Self {
         let shared = Arc::new(Shared {
             stop: AtomicBool::new(false),
             profile: AtomicU8::new(profile as u8),
             sort: AtomicU8::new(0),
             retry: std::array::from_fn(|_| AtomicBool::new(false)),
+            updates,
             slots: std::array::from_fn(|_| Mutex::new(None)),
             wakers: std::array::from_fn(|_| Mutex::new(None)),
             inventory: InventoryGate::default(),
@@ -401,7 +410,10 @@ fn run_lane(shared: Arc<Shared>, lane: Lane) {
                     cpu: snapshot.cpu.clone(),
                     memory: snapshot.memory.clone(),
                     network: (full || overview || summary).then(|| snapshot.network.clone()),
-                    processes: (full || overview || processes).then(|| snapshot.processes.clone()),
+                    // Every subscribed process profile replaces the complete inventory.
+                    // CPU counter baselines live in the sampler, so transfer these rows once.
+                    processes: (full || overview || processes)
+                        .then(|| std::mem::take(&mut snapshot.processes)),
                 })),
                 collectors::sampling::unix_ms(),
                 interval,
@@ -461,6 +473,9 @@ fn run_lane(shared: Arc<Shared>, lane: Lane) {
             expected,
             sequence,
         });
+        if let Some(updates) = &shared.updates {
+            updates.notify_one();
+        }
         let delay = if failures == 0 {
             expected
         } else {
@@ -482,6 +497,7 @@ mod tests {
                 profile: AtomicU8::new(0),
                 sort: AtomicU8::new(0),
                 retry: std::array::from_fn(|_| AtomicBool::new(false)),
+                updates: None,
                 slots: std::array::from_fn(|_| Mutex::new(None)),
                 wakers: std::array::from_fn(|_| Mutex::new(None)),
                 inventory: InventoryGate::default(),

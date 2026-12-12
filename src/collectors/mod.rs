@@ -1,5 +1,7 @@
 #[cfg(target_os = "macos")]
 pub mod apple_inventory;
+#[cfg(target_os = "macos")]
+mod apple_smc;
 pub mod command;
 pub mod cpu;
 pub mod disk;
@@ -17,6 +19,8 @@ mod linux_connections;
 #[cfg(any(target_os = "linux", test))]
 pub mod linux_inventory;
 pub mod macos;
+#[cfg(target_os = "macos")]
+mod macos_sockets;
 pub mod memory;
 pub mod network;
 pub mod network_diag;

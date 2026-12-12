@@ -378,7 +378,59 @@ fn collect_connections() -> (Vec<ConnectionInfo>, Observation) {
     }
     #[cfg(target_os = "macos")]
     {
-        command_connections("netstat", &["-an"], parse_macos_connections)
+        // A successful netstat can omit the Internet table under the current
+        // process's visibility restrictions. Remember only that absence while
+        // libproc confirms live sockets, never the sockets themselves.
+        use std::{
+            cell::Cell,
+            time::{Duration, Instant},
+        };
+        thread_local! {
+            static OMITTED: Cell<Option<(u64, Instant)>> = const { Cell::new(None) };
+        }
+        let generation = super::provider_cache::generation();
+        let probe_due = !OMITTED.get().is_some_and(|(previous, seen)| {
+            previous == generation && seen.elapsed() < Duration::from_secs(15)
+        });
+        let netstat =
+            || command_connections("/usr/sbin/netstat", &["-an"], parse_macos_connections);
+        let primary = probe_due.then(netstat);
+        let omitted = match primary {
+            Some(result) if !result.0.is_empty() => {
+                OMITTED.set(None);
+                return result;
+            }
+            Some((_, observation)) => observation.is_available(),
+            None => false,
+        };
+        if let Some(rows) = super::macos_sockets::collect().filter(|rows| !rows.is_empty()) {
+            if omitted {
+                OMITTED.set(Some((generation, Instant::now())));
+            }
+            return (
+                rows,
+                Observation::available("libproc (sockets visible for current-user processes)"),
+            );
+        }
+        // A disappearing fallback may mean that visibility has changed. Try
+        // the system-wide provider immediately even inside the discovery window.
+        OMITTED.set(None);
+        if !probe_due {
+            let result = netstat();
+            if !result.0.is_empty() {
+                return result;
+            }
+        }
+        // Use the established command provider if direct inspection yields no rows.
+        let (rows, mut status) = command_connections(
+            "/usr/sbin/lsof",
+            &["-nP", "-i", "-FpfPnT"],
+            parse_lsof_connections,
+        );
+        if status.is_available() {
+            status.source = "lsof (sockets visible to the current user)".into();
+        }
+        (rows, status)
     }
     #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
     {
@@ -489,22 +541,22 @@ fn parse_macos_connections(stdout: &str) -> Vec<ConnectionInfo> {
     stdout
         .lines()
         .filter_map(|line| {
-            let parts: Vec<_> = line.split_whitespace().collect();
-            if parts.len() < 5 {
-                return None;
-            }
-            let protocol = match parts[0] {
+            let mut fields = line.split_whitespace();
+            let protocol = match fields.next()? {
                 "tcp4" | "tcp6" | "tcp46" => Protocol::Tcp,
                 "udp4" | "udp6" | "udp46" => Protocol::Udp,
                 _ => return None,
             };
+            // Only Internet rows have endpoints. Skip the receive/send queue columns.
+            let local = fields.nth(2)?;
+            let remote = fields.next()?;
             let state = if protocol == Protocol::Tcp {
-                parse_state(parts.get(5)?)
+                parse_state(fields.next()?)
             } else {
                 ConnectionState::Unknown("connectionless".into())
             };
-            let (local_addr, local_port) = parse_addr_port_unix(parts[3]);
-            let (remote_addr, remote_port) = parse_addr_port_unix(parts[4]);
+            let (local_addr, local_port) = parse_addr_port_unix(local);
+            let (remote_addr, remote_port) = parse_addr_port_unix(remote);
             Some(ConnectionInfo {
                 protocol,
                 local_addr,
@@ -517,6 +569,58 @@ fn parse_macos_connections(stdout: &str) -> Vec<ConnectionInfo> {
             })
         })
         .collect()
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn parse_lsof_connections(text: &str) -> Vec<ConnectionInfo> {
+    let mut rows = Vec::new();
+    let mut pid = None;
+    let mut protocol = None;
+    let mut current: Option<ConnectionInfo> = None;
+    for field in text.lines() {
+        if field.starts_with(['p', 'f']) {
+            if let Some(row) = current.take() {
+                rows.push(row);
+            }
+            protocol = None;
+        }
+        if let Some(id) = field.strip_prefix('p') {
+            pid = id.parse().ok();
+        } else if let Some(name) = field.strip_prefix('P') {
+            protocol = match name {
+                "TCP" => Some(Protocol::Tcp),
+                "UDP" => Some(Protocol::Udp),
+                _ => None,
+            };
+        } else if let (Some(name), Some(protocol)) = (field.strip_prefix('n'), protocol.as_ref()) {
+            let (local, remote) = name.split_once("->").unwrap_or((name, "*:0"));
+            let (local_addr, local_port) = parse_addr_port(local);
+            let (remote_addr, remote_port) = parse_addr_port(remote);
+            current = Some(ConnectionInfo {
+                protocol: protocol.clone(),
+                local_addr,
+                local_port,
+                remote_addr,
+                remote_port,
+                state: ConnectionState::Unknown(
+                    if *protocol == Protocol::Udp {
+                        "connectionless"
+                    } else {
+                        "unreported"
+                    }
+                    .into(),
+                ),
+                pid,
+                process_name: None,
+            });
+        } else if let (Some(state), Some(row)) = (field.strip_prefix("TST="), current.as_mut()) {
+            if row.protocol == Protocol::Tcp {
+                row.state = parse_state(state);
+            }
+        }
+    }
+    rows.extend(current);
+    rows
 }
 
 // --- Address parsing helpers ---
@@ -589,6 +693,19 @@ mod tests {
         assert_eq!(rows[2].protocol, Protocol::Udp);
         assert_eq!(rows[2].local_port, 5353);
     }
+    #[test]
+    fn macos_fallback_keeps_socket_ownership_and_state() {
+        let rows = parse_lsof_connections("p42\nf4\nPTCP\nn[::1]:4317\nTST=LISTEN\nf6\nPUDP\nn127.0.0.1:9000\np84\nf3\nPTCP\nn127.0.0.1:3000->127.0.0.1:9000\nTST=ESTABLISHED");
+        assert_eq!(rows.len(), 3);
+        assert_eq!(
+            (&*rows[0].local_addr, rows[0].local_port, rows[0].pid),
+            ("::1", 4317, Some(42))
+        );
+        assert_eq!(rows[0].state, ConnectionState::Listening);
+        assert_eq!(rows[1].protocol, Protocol::Udp);
+        assert_eq!((rows[2].remote_port, rows[2].pid), (9000, Some(84)));
+    }
+
     #[test]
     fn macos_inventory_includes_udp_ipv6_and_wildcard_endpoints() {
         let rows = parse_macos_connections("Active Internet connections\nProto Recv-Q Send-Q Local Address Foreign Address (state)\ntcp4 0 0 127.0.0.1.51000 127.0.0.1.443 ESTABLISHED\nudp6 0 0 fe80::1%en0.5353 *.*\ntcp46 0 0 *.8080 *.* LISTEN\n/var/run/unix-socket ignored\n");

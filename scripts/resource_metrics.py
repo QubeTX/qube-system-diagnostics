@@ -1,4 +1,6 @@
 """Shared live-family sampling; optional descriptor access never fabricates zero."""
+import ctypes
+import errno
 import os
 import re
 import psutil
@@ -46,8 +48,76 @@ def linux_mapping_report(pid):
         return {"available": False, "reason": "mapping inventory unavailable"}
 
 
+class MacFootprint:
+    """Kernel memory charge, including compressed pages, for the same sampled family."""
+    class Usage(ctypes.Structure):
+        _fields_ = [("uuid", ctypes.c_uint8 * 16)] + [
+            (key, ctypes.c_uint64) for key in
+            ("user", "system", "pkg_wakeups", "interrupt_wakeups", "pageins", "wired",
+             "resident", "physical_footprint", "start", "exit")]
+
+    def __init__(self):
+        self.query = ctypes.CDLL("/usr/lib/libproc.dylib", use_errno=True).proc_pid_rusage
+        self.query.argtypes = [ctypes.c_int, ctypes.c_int, ctypes.POINTER(self.Usage)]
+        self.query.restype = ctypes.c_int
+        self.peak = 0
+        self.missing = 0
+
+    def read(self, pid):
+        usage = self.Usage()
+        if self.query(pid, 0, ctypes.byref(usage)) == 0:
+            return usage.physical_footprint
+        if ctypes.get_errno() == errno.ESRCH:
+            raise psutil.NoSuchProcess(pid)
+        self.missing += 1
+        return 0
+
+    def report(self):
+        return {"footprint_mib_max": self.peak / 2**20, "footprint_unavailable_reads": self.missing,
+                "footprint_method": "Summed Darwin ri_phys_footprint sampled with RSS",
+                "footprint_gate": self.missing == 0 and 0 < self.peak <= 300 * 2**20}
+
+
+class MacFamilyUsage(MacFootprint.Usage):
+    _fields_ = [(key, ctypes.c_uint64) for key in
+                ("child_user", "child_system", "child_pkg", "child_int", "child_page", "child_elapsed")]
+
+
+def mac_family_cpu_seconds(root):
+    """Return CPU seconds for the app, live helpers and reaped children (Darwin RUSAGE_INFO_V1)."""
+    # Query the parent first. An exit during traversal can leave some startup
+    # work charged to the later interval, but cannot deduct that work twice.
+    # proc_pid_rusage returns Mach ticks on Intel and Apple Silicon.
+    base = (ctypes.c_uint32 * 2)()
+    if ctypes.CDLL(None).mach_timebase_info(ctypes.byref(base)) or not all(base):
+        raise RuntimeError("Darwin timebase unavailable")
+    kernel = MacFootprint()
+    visited = set()
+
+    def ticks(process):
+        if process.pid in visited or len(visited) >= 4096:
+            raise RuntimeError("Unexpected collector hierarchy")
+        visited.add(process.pid)
+        usage = MacFamilyUsage()
+        if kernel.query(process.pid, 1, ctypes.byref(usage)) != 0:
+            if process != root and ctypes.get_errno() == errno.ESRCH:
+                return 0
+            raise OSError(ctypes.get_errno(), "Cannot measure process CPU")
+        clock = usage.user + usage.system + usage.child_user + usage.child_system
+        try:
+            children = process.children()
+        except psutil.NoSuchProcess:
+            if process == root:
+                raise
+            children = []
+        return clock + sum(ticks(p) for p in children)
+
+    return ticks(root) * base[0] / base[1] / 1e9
+
+
+
 def sample_family(root, known, attribution=None):
-    rss = fds = count = 0
+    rss = fds = count = footprint = 0
     descriptors_available = True
     roles = {}
     for child in [root, *root.children(recursive=True)]:
@@ -55,12 +125,14 @@ def sample_family(root, known, attribution=None):
             known[(child.pid, child.create_time())] = child
             memory = child.memory_info().rss  # Denied memory invalidates RSS qualification.
             rss += memory
+            count += 1
+            if attribution is not None and attribution.footprint is not None:
+                footprint += attribution.footprint.read(child.pid)
             if attribution is not None:
                 role = attribution.observe(child, memory)
                 row = roles.setdefault(role, {"rss_mib": 0, "processes": 0})
                 row["rss_mib"] += memory / 2**20
                 row["processes"] += 1
-            count += 1
             try:
                 fds += child.num_fds()
             except psutil.AccessDenied:
@@ -69,6 +141,8 @@ def sample_family(root, known, attribution=None):
             pass
     if len(known) > 4096:
         raise RuntimeError("Observed process identities exceed the bounded qualification inventory")
+    if attribution is not None and attribution.footprint is not None:
+        attribution.footprint.peak = max(attribution.footprint.peak, footprint)
     if attribution is not None and rss > attribution.peak:
         attribution.peak, attribution.peak_roles = rss, roles
     return rss / 2**20, fds if descriptors_available else None, count
@@ -102,7 +176,8 @@ def remaining_family(known, attribution):
 
 class FamilyAttribution:
     """Bounded role evidence; total wait4 CPU remains the qualification oracle."""
-    def __init__(self, root_pid):
+    def __init__(self, root_pid, measure_mac_footprint=False):
+        self.footprint = MacFootprint() if measure_mac_footprint else None
         self.root_pid = root_pid
         self.identities = {}
         self.peak = 0
@@ -140,5 +215,6 @@ class FamilyAttribution:
             role["observed_cpu_seconds"] += row["cpu"] or 0
             role["cpu_unavailable_identities"] += row["cpu"] is None
             role["rss_mib_peak_per_process"] = max(role["rss_mib_peak_per_process"], row["rss"] / 2**20)
-        return {"rss_peak_roles": self.peak_roles, "diagnostic_live_role_cost": roles,
+        return {**(self.footprint.report() if self.footprint is not None else {}),
+                "rss_peak_roles": self.peak_roles, "diagnostic_live_role_cost": roles,
                 "diagnostic_note": "Role CPU omits work after the final live poll and children that exit between polls; the total wait4 CPU includes waited descendants"}

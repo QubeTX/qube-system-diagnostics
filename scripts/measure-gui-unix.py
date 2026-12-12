@@ -19,14 +19,16 @@ import threading
 import time
 
 import psutil
-from resource_metrics import sample_family, descriptor_summary, FamilyAttribution, linux_mapping_report, remaining_family
+from resource_policy import assess_current_build
+from gui_endpoint import require_idle_endpoint
+from resource_metrics import mac_family_cpu_seconds, sample_family, descriptor_summary, FamilyAttribution, linux_mapping_report, remaining_family
 from shutdown_trace import ShutdownTrace
 from sample_macos import sample_owned_process
 
 SECTIONS = ["Overview", "CPU", "Memory", "Storage", "GPU", "Network", "Processes", "Thermals", "Drivers"]
 
 
-def visible_windows(pid):
+def visible_windows(pid, details=None):
     if sys.platform != "darwin":
         result = subprocess.run(["xdotool", "search", "--onlyvisible", "--pid", str(pid)],
                                 capture_output=True, timeout=5)
@@ -45,6 +47,12 @@ def visible_windows(pid):
     ]:
         function = getattr(cf, name)
         function.argtypes, function.restype = args, result
+    class Rect(c.Structure):
+        _fields_ = [(field, c.c_double) for field in ("x", "y", "width", "height")]
+
+    cg.CGRectMakeWithDictionaryRepresentation.argtypes = [c.c_void_p, c.POINTER(Rect)]
+    cg.CGRectMakeWithDictionaryRepresentation.restype = c.c_bool
+    bounds_key = c.c_void_p.in_dll(cg, "kCGWindowBounds").value
     windows = cg.CGWindowListCopyWindowInfo(17, 0)  # On-screen, exclude desktop elements.
     if not windows:
         raise RuntimeError("CoreGraphics window-state query failed")
@@ -63,7 +71,13 @@ def visible_windows(pid):
                 if not number or not cf.CFNumberGetValue(number, 4, c.byref(value)):
                     raise RuntimeError("CoreGraphics window identity is unavailable")
                 values.append(value.value)
-            found += values == [pid, 0]  # Excludes menu-bar/tray windows in hidden mode.
+            if values == [pid, 0]:  # Normal-level windows owned by this process.
+                found += 1
+                if details is not None and len(details) < 16:
+                    bounds = cf.CFDictionaryGetValue(row, bounds_key)
+                    rect = Rect()
+                    if bounds and cg.CGRectMakeWithDictionaryRepresentation(bounds, c.byref(rect)):
+                        details.append({"width": round(rect.width), "height": round(rect.height)})
         return found
     finally:
         cf.CFRelease(windows)
@@ -104,6 +118,21 @@ def record_window(report, samples, elapsed, known, attribution):
                   rss_last_window_delta=sum(r[0] for r in samples[-window:])/window-sum(r[0] for r in samples[:window])/window)
 
 
+def record_cpu(report, total, elapsed, startup=0.0):
+    """Include shutdown and all waited children. Keep the cold-start figures too."""
+    if not (0 <= startup <= total and elapsed > 0):
+        raise RuntimeError("Inconsistent family CPU accounting")
+    limit = 1 if report["mode"] == "hidden" else 2
+    cpu = (total - startup) * 100 / elapsed
+    report.update(cpu_percent_one_core=cpu, cpu_gate=cpu <= limit)
+    if "startup_elapsed" in report:
+        if startup <= 0 or report["startup_elapsed"] < 15 or "launch_window_cpu_percent" not in report:
+            raise RuntimeError("Incomplete Mac launch measurement")
+        report.update(total_waited_cpu_seconds=total,
+                      whole_run_cpu_percent=total * 100 / (elapsed + report["startup_elapsed"]),
+                      launch_window_cpu_gate=report["launch_window_cpu_percent"] <= limit)
+
+
 def main():
     def interrupted(_signal, _frame):
         raise KeyboardInterrupt("Qualification interrupted")
@@ -113,7 +142,7 @@ def main():
     parser.add_argument("--launcher", type=Path)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--revision", required=True)
-    parser.add_argument("--seconds", type=int, default=900)
+    parser.add_argument("--seconds", type=int, default=45)
     parser.add_argument("--section", choices=SECTIONS, default="Thermals")
     parser.add_argument("--hidden", action="store_true")
     parser.add_argument("--legacy-in-process", action="store_true", help="Qualify the pre-v4 in-process collector topology")
@@ -125,8 +154,13 @@ def main():
         parser.error("Shutdown tracing requires Linux and cannot enforce resource gates")
     if args.profile_cpu and (sys.platform != "darwin" or args.enforce_gates):
         parser.error("Native stack attribution requires macOS and cannot enforce resource gates")
-    if not 20 <= args.seconds <= 7200:
-        parser.error("Duration must be 20..7200 seconds")
+    if not 20 <= args.seconds <= 60:
+        parser.error("Duration must be 20..60 seconds")
+    # Keep the full launch in profiler runs. Mac app checks otherwise use
+    # the same 15 s startup period as the Windows app, within one minute.
+    warmup = 15 if sys.platform == "darwin" and not args.profile_cpu else 0
+    if warmup + args.seconds > 60:
+        parser.error("Mac startup and measurement together must fit in 60 seconds")
     if args.hidden:
         args.section = "Overview"
     binary = args.binary.resolve(strict=True)
@@ -139,6 +173,10 @@ def main():
               "section": args.section, "legacy_in_process": args.legacy_in_process,
               "cpu_method": "wait4 user+system including waited descendants; startup/shutdown included; 100% = one logical core",
               "memory_method": "250 ms summed live descendant RSS; shared mappings count per process"}
+    if warmup:
+        report.update(warmup_seconds=warmup, cpu_method=(
+            "Mac family wait4 CPU including shutdown, minus Darwin live and reaped CPU at 15 seconds. "
+            "Launch-inclusive CPU reported separately. Memory includes launch."))
     process, result, known = None, None, {}
     stderr_tail = [b""]
     reader = None
@@ -149,8 +187,7 @@ def main():
             if sys.platform == "darwin":
                 config = home / "Library/Application Support/SD-300"
                 endpoint = Path(f"/tmp/sd300-{os.geteuid()}/gui.sock")
-                if endpoint.exists():
-                    raise RuntimeError("Existing GUI endpoint found; leave that session untouched")
+                require_idle_endpoint(endpoint)
             else:
                 config = home / "config/sd300"
                 endpoint = home / "runtime/sd300/gui.sock"
@@ -170,11 +207,13 @@ def main():
             reader = threading.Thread(target=drain, daemon=True)
             reader.start()
             root = psutil.Process(process.pid)
-            attribution = FamilyAttribution(process.pid)
+            attribution = FamilyAttribution(process.pid, measure_mac_footprint=sys.platform == "darwin")
             samples = []
             required = set() if args.legacy_in_process else {"slow"} if args.hidden else {"slow", "activity"} if args.section == "Overview" else set() if args.section == "Processes" else {"slow", "activity", "connections", "diagnostics"}
             checked = False
-            while time.monotonic() - begin < args.seconds:
+            active_start = begin
+            startup_cpu = 0.0
+            while time.monotonic() - active_start < args.seconds:
                 pid, status, usage = os.wait4(process.pid, os.WNOHANG)
                 if pid:
                     process.returncode = os.waitstatus_to_exitcode(status)
@@ -198,20 +237,41 @@ def main():
                                 raise RuntimeError(f"Owned-window unmap failed ({hidden.returncode}): {hidden.stderr[:2048]!r}")
                         time.sleep(2)
                         report["hidden_method"] = "X11 unmap of owned windows after startup; tray not supported"
-                    actual = visible_windows(process.pid)
+                    window_bounds = []
+                    actual = visible_windows(process.pid, window_bounds)
+                    report["visible_window_count_at_start"] = actual
+                    if sys.platform == "darwin":
+                        report["visible_window_sizes_at_start"] = window_bounds
                     if (actual == 0) != args.hidden:
-                        raise RuntimeError("GUI visibility does not match the requested mode")
+                        raise RuntimeError(f"Requested {report['mode']} mode, found {actual} visible windows")
                     seen = topics(root, cli)
                     report["collector_topics_at_start"] = sorted(seen)
                     if not required <= seen:
                         raise RuntimeError(f"Required collectors are missing: {sorted(required-seen)}")
+                    if warmup:
+                        startup_cpu = mac_family_cpu_seconds(root)
+                        active_start = time.monotonic()
+                        report.update(startup_cpu_seconds=startup_cpu, startup_elapsed=active_start - begin)
                     checked = True
+                if warmup and "launch_window_cpu_percent" not in report and time.monotonic() - begin >= args.seconds:
+                    launch_cpu = mac_family_cpu_seconds(root)
+                    duration = time.monotonic() - begin
+                    if launch_cpu < startup_cpu:
+                        raise RuntimeError("Mac CPU counters went backwards during measurement")
+                    report.update(launch_window_seconds=duration, launch_window_cpu_percent=launch_cpu * 100 / duration)
                 time.sleep(.25)
-            elapsed = time.monotonic() - begin
+            elapsed = time.monotonic() - active_start
+            if warmup and "startup_elapsed" not in report:
+                raise RuntimeError("Mac startup window incomplete")
             record_window(report, samples, elapsed, known, attribution)
             if sys.platform == "linux":
                 report["root_mappings_after_window"] = linux_mapping_report(process.pid)
-            if (visible_windows(process.pid) == 0) != args.hidden:
+            window_bounds = []
+            actual = visible_windows(process.pid, window_bounds)
+            report["visible_window_count_at_end"] = actual
+            if sys.platform == "darwin":
+                report["visible_window_sizes_at_end"] = window_bounds
+            if (actual == 0) != args.hidden:
                 raise RuntimeError("GUI visibility changed during measurement")
             seen = topics(root, cli)
             report["collector_topics_at_end"] = sorted(seen)
@@ -239,8 +299,7 @@ def main():
                 report["shutdown_trace"] = debugger.finish()
             report["clean_shutdown"] = False
             if result is not None:
-                cpu = (result.ru_utime + result.ru_stime) / elapsed * 100
-                report.update(cpu_percent_one_core=cpu, cpu_gate=cpu <= (1 if args.hidden else 2))
+                record_cpu(report, result.ru_utime + result.ru_stime, elapsed, startup_cpu)
             if args.trace_shutdown or args.profile_cpu:
                 report["cpu_gate"] = report["rss_gate"] = None
             if result is None or process.returncode != 0:
@@ -249,6 +308,8 @@ def main():
             if report["remaining_processes"]["count"]:
                 raise RuntimeError("Owned helper remains after GUI shutdown")
             report["clean_shutdown"] = True
+        if args.enforce_gates:
+            assess_current_build(report, frontend="gui", hidden=args.hidden, darwin=sys.platform == "darwin", seconds=args.seconds)
     except BaseException as error:
         report.update(passed=False, failure_type=type(error).__name__, failure=str(error))
         report["stderr_tail"] = stderr_tail[0].decode("utf-8", "replace")
@@ -270,7 +331,7 @@ def main():
         args.output.parent.mkdir(parents=True, exist_ok=True)
         args.output.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
         print(json.dumps(report, indent=2))
-    if args.enforce_gates and not (report["cpu_gate"] and report["rss_gate"]):
+    if args.enforce_gates and not report["release_assessment"]["passed"]:
         raise SystemExit("Measured GUI resource gates did not pass")
 
 

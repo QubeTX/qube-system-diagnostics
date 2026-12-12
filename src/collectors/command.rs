@@ -5,6 +5,33 @@ use std::process::{Child, Command, Output, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
+// Only the dedicated Unix collector server installs this handler. It lets
+// command owners reap their separate helper groups before the server exits.
+#[cfg(unix)]
+static WORKER_STOP: AtomicBool = AtomicBool::new(false);
+#[cfg(unix)]
+const WORKER_STOP_SIGNAL: libc::c_int = libc::SIGUSR1;
+
+#[cfg(unix)]
+pub(super) fn handle_worker_stop_signal() -> std::io::Result<()> {
+    extern "C" fn stop(_: libc::c_int) {
+        WORKER_STOP.store(true, Ordering::Relaxed);
+    }
+    if unsafe { libc::signal(WORKER_STOP_SIGNAL, stop as *const () as libc::sighandler_t) }
+        == libc::SIG_ERR
+    {
+        return Err(std::io::Error::last_os_error());
+    }
+    Ok(())
+}
+
+pub(super) fn worker_stopping() -> bool {
+    #[cfg(unix)]
+    return WORKER_STOP.load(Ordering::Relaxed);
+    #[cfg(not(unix))]
+    false
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CommandTimeout {
     Quick,
@@ -103,7 +130,7 @@ where
     S: AsRef<OsStr>,
 {
     let deadline = Instant::now() + timeout.duration();
-    if cancelled.load(Ordering::Relaxed) {
+    if cancelled.load(Ordering::Relaxed) || worker_stopping() {
         return Err(CommandError::Cancelled);
     }
     let mut stdout = tempfile::tempfile()?;
@@ -136,7 +163,7 @@ where
         }
     };
     let result = (|| loop {
-        if cancelled.load(Ordering::Relaxed) {
+        if cancelled.load(Ordering::Relaxed) || worker_stopping() {
             return Err(CommandError::Cancelled);
         }
         if Instant::now() >= deadline {
@@ -258,7 +285,7 @@ pub fn run_memory_command(
     timeout: CommandTimeout,
     cancelled: &AtomicBool,
 ) -> Result<MemoryCapture, CommandError> {
-    if cancelled.load(Ordering::Acquire) {
+    if cancelled.load(Ordering::Acquire) || worker_stopping() {
         return Err(CommandError::Cancelled);
     }
     command
@@ -323,7 +350,7 @@ pub fn run_memory_command(
                     capture.stderr.extend_from_slice(&buffer[..n]);
                 }
             }
-            if cancelled.load(Ordering::Acquire) {
+            if cancelled.load(Ordering::Acquire) || worker_stopping() {
                 return Err(CommandError::Cancelled);
             }
             if Instant::now() >= deadline {
@@ -427,11 +454,26 @@ impl WorkerProcess {
     ) -> Result<Vec<u8>, CommandError> {
         let result = self.read_response(reset, timeout, cancelled);
         if result.is_err() {
-            self.owned.terminate();
-            let _ = self.child.wait();
+            self.terminate();
         }
         result
     }
+
+    fn terminate(&mut self) {
+        #[cfg(unix)]
+        if self.child.stdin.take().is_some() && matches!(self.child.try_wait(), Ok(None)) {
+            // A worker may be waiting on a helper in a different process
+            // group. Let it cancel and reap that group before the hard stop.
+            unsafe { libc::kill(self.child.id() as libc::pid_t, WORKER_STOP_SIGNAL) };
+            let deadline = Instant::now() + Duration::from_millis(750);
+            while matches!(self.child.try_wait(), Ok(None)) && Instant::now() < deadline {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        }
+        self.owned.terminate();
+        let _ = self.child.wait();
+    }
+
     fn read_response(
         &mut self,
         reset: bool,
@@ -506,8 +548,7 @@ impl WorkerProcess {
 }
 impl Drop for WorkerProcess {
     fn drop(&mut self) {
-        self.owned.terminate();
-        let _ = self.child.wait();
+        self.terminate();
     }
 }
 
@@ -999,7 +1040,9 @@ mod tests {
             if program == "pwsh.exe" && matches!(result, Err(CommandError::NotFound)) {
                 continue;
             }
-            let output = result.unwrap();
+            let output = result.unwrap_or_else(|error| {
+                panic!("{program} with file-backed stdout and stderr failed: {error}")
+            });
             assert_eq!(output.status.code(), Some(17), "{program}: {output:?}");
             let payload: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
             assert_eq!(payload["executed"], true, "{program}");
@@ -1011,7 +1054,9 @@ mod tests {
                 CommandTimeout::Custom(Duration::from_secs(20)),
                 &AtomicBool::new(false),
             )
-            .unwrap();
+            .unwrap_or_else(|error| {
+                panic!("{program} with piped stdout and stderr failed: {error}")
+            });
             assert!(output.failure.is_none(), "{program}: {output:?}");
             assert_eq!(output.status.and_then(|s| s.code()), Some(17));
             let payload: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();

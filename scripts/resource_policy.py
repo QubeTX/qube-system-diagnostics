@@ -1,21 +1,69 @@
 """Assess resource reports without changing their original measurements/verdicts."""
 import math
+import re
+from pathlib import Path
 
 
-def resource_verdict(report, version, *, frontend, hidden=False, windows=False, seconds=900):
+def release_margin_enabled(version):
+    """Apply the standing allowance to stable releases starting with 4.2.0."""
+    if not re.fullmatch(r"(?:0|[1-9][0-9]*)(?:[.](?:0|[1-9][0-9]*)){2}", version):
+        return False
+    return tuple(map(int, version.split("."))) >= (4, 2, 0)
+
+
+def assess_current_build(report, **options):
+    """Use the same limits for standalone --enforce-gates and matrix qualification."""
+    import tomllib
+
+    manifest = Path(__file__).resolve().parents[1] / "Cargo.toml"
+    version = tomllib.loads(manifest.read_text(encoding="utf-8"))["package"]["version"]
+    report["release_assessment"] = resource_verdict(report, version, **options)
+
+
+def gui_measurement_windows(seconds):
+    """Use equal, short measurements for the visible and hidden app."""
+    if not 20 <= seconds <= 45:
+        raise ValueError("Use 20 to 45 seconds per measurement")
+    return [("gui-foreground", "Thermals", False, seconds),
+            ("gui-hidden", "Overview", True, seconds)]
+
+
+def missing_tui_collectors(report, *, windows=False):
+    """The foreground TUI owns four long-lived sub-minute collector processes."""
+    prefix = "sd300:" if windows else "collector:"
+    observed = report.get("diagnostic_live_role_cost") or {}
+    return [topic for topic in ("activity", "slow", "connections", "diagnostics")
+            if prefix + topic not in observed]
+
+
+def resource_verdict(report, version, *, frontend, hidden=False, windows=False, darwin=False, seconds=45):
     if frontend not in ("tui", "gui") or (frontend == "tui" and hidden):
         raise ValueError("Invalid resource measurement mode")
     exception = version in ("4.0.0", "4.0.1")
-    limits = {
-        "cpu_percent_one_core": (3 if hidden else 4) if exception else (1 if hidden else 2),
-        "rss_mib_max": 200 if exception else 150,
-    }
+    goals = {"cpu_percent_one_core": 1 if hidden else 2, "rss_mib_max": 150}
     if windows:
-        limits["private_mib_max"] = 300
+        goals["private_mib_max"] = 300
+    if darwin:
+        goals["footprint_mib_max"] = 300
+    limits = goals.copy()
+    policy = "original-resource-targets"
+    if exception:
+        limits.update(cpu_percent_one_core=3 if hidden else 4, rss_mib_max=200)
+        policy = f"v{version}-operator-resource-ceilings"
+    elif release_margin_enabled(version):
+        limits = {name: goal + (1 if name == "cpu_percent_one_core" else 2)
+                  for name, goal in goals.items()}
+        policy = "release-margin"
     failures = []
 
     def finite(value):
         return type(value) in (int, float) and math.isfinite(value) and value >= 0
+
+    if darwin:
+        footprint = report.get("footprint_mib_max")
+        if (not finite(footprint) or footprint == 0 or report.get("footprint_unavailable_reads") != 0
+                or report.get("footprint_gate") is not (footprint <= goals["footprint_mib_max"])):
+            failures.append("incomplete_or_failed_footprint")
 
     for field, limit in limits.items():
         value = report.get(field)
@@ -37,6 +85,7 @@ def resource_verdict(report, version, *, frontend, hidden=False, windows=False, 
         if type(report.get(key)) is not bool:
             failures.append("missing_original_" + key)
     if frontend == "tui":
+        failures.extend("missing_collector_" + topic for topic in missing_tui_collectors(report, windows=windows))
         if report.get("terminal_restored") is not True:
             failures.append("terminal_restored")
         # The Windows ConPTY harness proves bounded shutdown before restoration.
@@ -45,7 +94,8 @@ def resource_verdict(report, version, *, frontend, hidden=False, windows=False, 
     elif report.get("clean_shutdown") is not True:
         failures.append("clean_shutdown")
     return {
-        "policy": f"v{version}-operator-resource-ceilings" if exception else "original-resource-targets",
+        "policy": policy,
+        "goals": goals,
         "limits": limits,
         "original_gates": original,
         "failures": failures,

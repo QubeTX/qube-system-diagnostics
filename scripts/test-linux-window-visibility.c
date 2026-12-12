@@ -30,12 +30,36 @@ static int expect(int wanted) {
 }
 
 int main(void) {
+    const char *option = gtk_check_version(4, 16, 0) == NULL ? "GDK_DISABLE" : "GDK_DEBUG";
+    const char *disabled = gtk_check_version(4, 16, 0) == NULL ? "gl,vulkan" : "gl-disable,vulkan-disable";
+    g_setenv("GDK_BACKEND", "x11", TRUE);
+    g_unsetenv("LIBGL_ALWAYS_INDIRECT");
+    g_unsetenv("GDK_DEBUG");
+    g_unsetenv("GDK_DISABLE");
     g_setenv("GSK_RENDERER", "gl", TRUE);
     sd300_configure_renderer();
-    if (strcmp(g_getenv("GSK_RENDERER"), "gl") != 0) return 9;
+    if (strcmp(g_getenv("GSK_RENDERER"), "gl") != 0 ||
+        g_getenv("LIBGL_ALWAYS_INDIRECT") != NULL) return 9;
+    if (g_getenv(option) != NULL) return 12;
+    g_unsetenv("GSK_RENDERER");
+    g_setenv("GDK_DEBUG", "events", TRUE);
+    sd300_configure_renderer();
+    if (g_strcmp0(g_getenv("GDK_DEBUG"), "events") != 0 ||
+        g_getenv("GDK_DISABLE") != NULL || g_getenv("LIBGL_ALWAYS_INDIRECT") != NULL) return 13;
+    g_unsetenv("GDK_DEBUG");
+    g_unsetenv("GSK_RENDERER");
+    g_setenv("LIBGL_ALWAYS_INDIRECT", "0", TRUE);
+    sd300_configure_renderer();
+    if (g_strcmp0(g_getenv("LIBGL_ALWAYS_INDIRECT"), "0") != 0) return 15;
+    g_unsetenv("LIBGL_ALWAYS_INDIRECT");
+    g_unsetenv("GDK_DISABLE");
+    g_unsetenv("GDK_DEBUG");
     g_unsetenv("GSK_RENDERER");
     sd300_configure_renderer();
     if (strcmp(g_getenv("GSK_RENDERER"), "cairo") != 0) return 10;
+    if (g_strcmp0(g_getenv(option), disabled) != 0) return 14;
+    const char *indirect = gtk_check_version(4, 16, 0) == NULL ? NULL : "1";
+    if (g_strcmp0(g_getenv("LIBGL_ALWAYS_INDIRECT"), indirect) != 0) return 16;
     gtk_init();
     if (!expect(1)) return 1; // No surface yet: keep foreground sampling.
     GtkWidget *window = gtk_window_new();

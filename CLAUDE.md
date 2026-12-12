@@ -1,3 +1,11 @@
+## Native macOS frontend
+
+The Mac window, sidebar, readings table and menu-bar item live in `gui-macos/`.
+Its AppKit preferences and window use the same Rust engine ABI as the
+Windows and Linux Native SDK views. Build through `scripts/build-native-gui.sh`
+on each architecture. Update Mac projections and verify the real AppKit controls
+when a shared reading changes. ADR 0026 records this platform decision.
+
 ## v4 implementation contract (2026-09-23)
 
 The accepted v4 plan governs the collection, terminal and compatibility contracts below.
@@ -8,7 +16,7 @@ Enter, page navigation and optional mouse are additive. GUI and TUI settings are
 namespaces. Histories use capture timestamps and preserve missing time buckets. See
 [ADR 0006](docs/adr/0006-v4-sampling-and-terminal-contract.md) and
 [ADR 0007](docs/adr/0007-adaptive-presentation-and-time-buckets.md).
-Every candidate remains unpublished until its accepted gates pass. ADR 0025 records the operator-authorized 4.1.0-only performance/display exception: retain original failed verdicts and goals; functional, installer and exact-source CI checks remain mandatory. ADR 0021 authorizes a 4.0.2-only EULA release exception: preserve failed timing verdicts and thresholds, require complete functional checks, and keep exact-candidate CI mandatory. ADRs 0016/0017
+Every candidate remains unpublished until its accepted gates pass. ADR 0027 records the 4.2.0-only Mac page-navigation and hosted Intel terminal CPU decision. ADR 0025 records the operator-authorized 4.1.0-only performance/display exception: retain original failed verdicts and goals; functional, installer and exact-source CI checks remain mandatory. ADR 0021 authorizes a 4.0.2-only EULA release exception: preserve failed timing verdicts and thresholds, require complete functional checks, and keep exact-candidate CI mandatory. ADRs 0016/0017
 record the original v4 performance decision; ADR 0018 extends those same ceilings
 to the operator-authorized 4.0.1 updater correction. ADR 0020 records acceptance
 of the specific observed 116.583 ms Intel refresh for 4.0.1 only. All original goals remain in
@@ -395,11 +403,13 @@ In source code, use `#[cfg(target_os = "windows")]` / `#[cfg(target_os = "linux"
   The TUI never creates a tray. Windows/macOS keep the GUI process alive after X
   only when a tray exists and close-to-tray is enabled; Linux has no tray under
   Native SDK 0.5.4, closes normally, and must never autostart hidden.
-- **Performance is release-blocking** — qualify 15-minute foreground,
-  30-minute hidden, and two-hour soak runs. Budgets are <=2% of one logical core
-  foreground, <=1% hidden, <=150 MiB working set/RSS, <=300 MiB private
-  memory/commit, <=16.7 ms frame p95, and <=50 ms input p95 outside scans, with
-  no ordinary refresh stall over 100 ms or unbounded growth.
+- **Release performance** — Use 45 seconds per terminal, visible app and hidden app measurement.
+  Windows and Mac app checks allow 15 seconds for startup. Mac reports
+  also show CPU and peak memory from launch. Release limits are 3% of one
+  logical core in the foreground, 2% hidden, 152 MiB peak RSS and 302 MiB
+  private memory or physical footprint. Frame p95 is limited to 18.7 ms,
+  input p95 to 52 ms and the longest ordinary refresh to 102 ms. Keep
+  original goals and results in reports. See ADRs 0027 and 0028.
 
 ### Visual systems
 

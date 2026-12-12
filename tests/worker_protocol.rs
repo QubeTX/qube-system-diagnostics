@@ -172,3 +172,55 @@ fn native_endpoint_inventory_matches_owned_tcp_and_udp_sockets() {
                 && row["pid"].is_null()));
     }
 }
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[test]
+fn cancelling_an_active_collector_reaps_its_helper() {
+    use std::fs;
+    use std::os::unix::fs::symlink;
+    use std::sync::atomic::Ordering;
+
+    let dir = tempfile::tempdir().unwrap();
+    symlink(env!("CARGO_BIN_EXE_sd300"), dir.path().join("sd300")).unwrap();
+    // A concurrent fork can inherit the writer of a newly created script and
+    // briefly prevent exec on Linux. Link the read-only fixture under each name.
+    let fixture =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/collector-helper.sh");
+    for name in ["worker", "route", "ip", "ping"] {
+        symlink(&fixture, dir.path().join(name)).unwrap();
+    }
+    let launcher = dir.path().join("worker");
+    let mut worker = WorkerProcess::spawn(launcher.as_os_str(), "diagnostics").unwrap();
+    let cancelled = AtomicBool::new(false);
+    std::thread::scope(|scope| {
+        let request = scope.spawn(|| worker.request(false, Duration::from_secs(20), &cancelled));
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let pid: libc::pid_t = loop {
+            if let Some(pid) = fs::read_to_string(dir.path().join("helper-pid"))
+                .ok()
+                .and_then(|s| s.trim().parse().ok())
+            {
+                break pid;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "worker never started its ping helper"
+            );
+            std::thread::sleep(Duration::from_millis(5));
+        };
+        cancelled.store(true, Ordering::Release);
+        assert!(matches!(
+            request.join().unwrap(),
+            Err(CommandError::Cancelled)
+        ));
+        assert_eq!(
+            unsafe { libc::kill(pid, 0) },
+            -1,
+            "helper survived cancellation"
+        );
+        assert_eq!(
+            std::io::Error::last_os_error().raw_os_error(),
+            Some(libc::ESRCH)
+        );
+    });
+}

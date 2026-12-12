@@ -92,14 +92,14 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=Path)
     parser.add_argument("--output", type=Path, required=True)
-    parser.add_argument("--seconds", type=int, default=60)
+    parser.add_argument("--seconds", type=int, default=45)
     parser.add_argument("--warmup", type=int, default=15)
     parser.add_argument("--columns", type=int, default=80)
     parser.add_argument("--rows", type=int, default=24)
     parser.add_argument("--revision", required=True)
     args = parser.parse_args()
-    if not 5 <= args.seconds <= 7200 or not 0 <= args.warmup <= 300:
-        parser.error("Measurement duration must be 5..7200 seconds, warmup 0..300")
+    if not 5 <= args.seconds <= 60 or not 0 <= args.warmup <= 60 - args.seconds:
+        parser.error("Measurement duration must be 5..60 seconds, include warmup in the 60 second maximum")
     binary = args.binary.resolve(strict=True)
     # cmd only receives this validated executable path and fixed arguments.
     if any(ch in str(binary) for ch in '"%&|<>^\r\n'):

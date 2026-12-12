@@ -13,6 +13,8 @@ pub struct ThermalData {
     pub fans: Vec<FanInfo>,
     pub battery: Option<BatteryInfo>,
     pub power_source: PowerSource,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thermal_pressure: Option<String>,
     pub temperature_status: Observation,
     pub cpu_temperature_status: Observation,
     pub gpu_temperature_status: Observation,
@@ -37,6 +39,10 @@ pub struct FanInfo {
     pub device_id: Option<String>,
     pub label: String,
     pub rpm: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_rpm: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub speed_percent: Option<f64>,
     pub source: String,
 }
 
@@ -69,30 +75,38 @@ pub enum PowerSource {
     Battery,
 }
 
-pub fn collect(
-    components: &mut Components,
-    gpu: &GpuData,
-) -> (ThermalData, Vec<DiagnosticWarning>) {
-    #[cfg(not(target_os = "linux"))]
+// Firmware can publish sentinel values for an unpowered or unreadable Mac sensor.
+#[cfg(target_os = "macos")]
+pub(super) fn mac_temperature(value: f64) -> Option<f64> {
+    (-40.0..=150.0).contains(&value).then_some(value)
+}
+
+#[cfg(not(target_os = "linux"))]
+fn component_sensors(components: &mut Components) -> (Vec<SensorInfo>, &'static str) {
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    if super::apple_inventory::is_mac18_1() {
+        if let Some(sensors) = super::apple_inventory::hid_temperatures() {
+            return (sensors, super::apple_inventory::HID_TEMPERATURE_SOURCE);
+        }
+    }
     components.refresh(true);
-    #[cfg(target_os = "linux")]
-    let _ = components;
-    let mut warnings = Vec::new();
-
-    #[cfg(not(target_os = "linux"))]
     let mut sensors = Vec::new();
-
-    #[cfg(not(target_os = "linux"))]
     for component in components.iter() {
         let label = component.label().to_string();
         let Some(temp) = component.temperature().map(|value| value as f64) else {
             continue;
         };
+        #[cfg(target_os = "macos")]
+        let Some(temp) = mac_temperature(temp) else {
+            continue;
+        };
         let critical = component.critical().map(|t| t as f64);
+        #[cfg(target_os = "macos")]
+        let critical = critical.and_then(mac_temperature);
 
         sensors.push(SensorInfo {
-            device_id: None, // sysinfo does not expose a stable sensor identifier
-            kind: classify_sensor(&label, ""),
+            device_id: None,
+            kind: platform_component_kind(&label),
             label,
             temperature: temp,
             critical,
@@ -100,11 +114,24 @@ pub fn collect(
         });
     }
 
+    (sensors, "sysinfo components")
+}
+
+pub fn collect(
+    components: &mut Components,
+    gpu: &GpuData,
+) -> (ThermalData, Vec<DiagnosticWarning>) {
+    #[cfg(target_os = "linux")]
+    let _ = components;
+    let mut warnings = Vec::new();
+
+    #[cfg(not(target_os = "linux"))]
+    let (mut sensors, source) = component_sensors(components);
     #[cfg(not(target_os = "linux"))]
     let mut temperature_status = if sensors.is_empty() {
-        Observation::unavailable("sysinfo components", "No temperature values were returned")
+        Observation::unavailable(source, "No temperature values were returned")
     } else {
-        Observation::available("sysinfo components")
+        Observation::available(source)
     };
 
     #[cfg(windows)]
@@ -136,7 +163,9 @@ pub fn collect(
     let (mut sensors, fans, mut temperature_status, fan_status) =
         super::linux_inventory::thermals(std::path::Path::new("/sys/class/hwmon"));
 
-    #[cfg(not(any(windows, target_os = "linux")))]
+    #[cfg(target_os = "macos")]
+    let (fans, fan_status) = super::apple_smc::collect(&mut sensors);
+    #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
     let (fans, fan_status) = (
         Vec::new(),
         Observation::unsupported(
@@ -198,6 +227,10 @@ pub fn collect(
         fans,
         battery,
         power_source,
+        #[cfg(target_os = "macos")]
+        thermal_pressure: super::apple_inventory::thermal_pressure(),
+        #[cfg(not(target_os = "macos"))]
+        thermal_pressure: None,
         temperature_status,
         cpu_temperature_status,
         gpu_temperature_status,
@@ -206,6 +239,16 @@ pub fn collect(
     };
 
     (data, warnings)
+}
+
+#[cfg(not(target_os = "linux"))]
+pub(super) fn platform_component_kind(label: &str) -> SensorKind {
+    // Apple PMU die channels have no published CPU/GPU component mapping.
+    #[cfg(target_os = "macos")]
+    if label.to_ascii_lowercase().starts_with("pmu") {
+        return SensorKind::Other;
+    }
+    classify_sensor(label, "")
 }
 
 #[cfg(any(not(target_os = "linux"), test))]
@@ -480,7 +523,7 @@ fn collect_wmi_thermals_uncached() -> (
                                 });
                                 sensors.push(SensorInfo {
                                     device_id,
-                                    kind: classify_sensor(&label, ""),
+                                    kind: platform_component_kind(&label),
                                     label,
                                     temperature: celsius,
                                     critical,
@@ -679,6 +722,8 @@ fn collect_hardware_monitor_bridge_uncached() -> Option<WindowsThermalReadings> 
                     });
                 }
                 "fan" if (0.0..=100_000.0).contains(&value) => fans.push(FanInfo {
+                    max_rpm: None,
+                    speed_percent: None,
                     device_id: row.identifier.clone(),
                     label: name,
                     rpm: value.round() as u64,
@@ -818,6 +863,8 @@ fn collect_awcc_thermals_uncached() -> Option<WindowsThermalReadings> {
         };
         if raw <= 100_000 {
             fans.push(FanInfo {
+                max_rpm: None,
+                speed_percent: None,
                 device_id: Some(format!("{}:fan:{id:02x}", instance.path)),
                 label: format!("Dell fan 0x{id:02X}"),
                 rpm: u64::from(raw),
@@ -1065,6 +1112,39 @@ fn wmi_error_observation(source: &str, error: &str) -> Observation {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    #[test]
+    #[ignore = "requires the physical Mac18,1 with same-name temperature channels"]
+    fn m6_keeps_same_name_channels_distinct_in_both_terminal_modes() {
+        use crate::collectors::apple_inventory::{is_mac18_1, HID_TEMPERATURE_SOURCE};
+        use crate::types::{DiagnosticMode, Section};
+        use std::collections::HashSet;
+
+        assert!(is_mac18_1());
+        let (readings, source) = component_sensors(&mut Components::new());
+        assert_eq!(source, HID_TEMPERATURE_SOURCE);
+        let ids: HashSet<_> = readings
+            .iter()
+            .map(|r| r.device_id.clone().unwrap())
+            .collect();
+        let names: HashSet<_> = readings.iter().map(|r| &r.label).collect();
+        assert_eq!(ids.len(), readings.len());
+        assert!(names.len() < readings.len());
+        let mut app = crate::app::App::new(None);
+        app.current_section = Section::Thermals;
+        app.snapshot.thermals.sensors = readings;
+        let sample = app.snapshot.samples.entry("slow".into()).or_default();
+        sample.captured_unix_ms = app.presentation_time_ms;
+        sample.expected_interval_ms = 5000;
+        sample.observation = Observation::available(source);
+        for mode in [DiagnosticMode::User, DiagnosticMode::Technician] {
+            app.mode = Some(mode);
+            app.prepare_view();
+            let visible: HashSet<_> = app.view.rows.iter().map(|row| &row.id).collect();
+            assert!(ids.iter().all(|id| visible.contains(id)));
+        }
+    }
 
     fn sensor(label: &str, kind: SensorKind, source: &str) -> SensorInfo {
         SensorInfo {

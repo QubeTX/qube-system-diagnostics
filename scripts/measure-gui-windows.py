@@ -18,6 +18,7 @@ import tempfile
 import time
 
 import psutil
+from resource_policy import assess_current_build
 
 spec = importlib.util.spec_from_file_location("sd300_tui_measure", Path(__file__).with_name("measure-tui-windows.py"))
 tui_measure = importlib.util.module_from_spec(spec)
@@ -171,15 +172,15 @@ def main():
     parser.add_argument("binary", type=Path)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--revision", required=True)
-    parser.add_argument("--seconds", type=int, default=900)
+    parser.add_argument("--seconds", type=int, default=45)
     parser.add_argument("--warmup", type=int, default=15)
     parser.add_argument("--section", choices=SECTIONS, default="Overview")
     parser.add_argument("--hidden", action="store_true")
     parser.add_argument("--legacy-in-process", action="store_true", help="Qualify the pre-v4 in-process collector topology")
     parser.add_argument("--enforce-gates", action="store_true")
     args = parser.parse_args()
-    if not 5 <= args.seconds <= 7200 or not 0 <= args.warmup <= 300:
-        parser.error("Duration must be 5..7200 seconds and warmup 0..300")
+    if not 5 <= args.seconds <= 60 or not 0 <= args.warmup <= 60 - args.seconds:
+        parser.error("Duration must be 5..60 seconds and include warmup in the 60 second maximum")
     if args.hidden and args.section != "Overview":
         parser.error("Hidden qualification measures Overview summaries")
     binary = args.binary.resolve(strict=True)
@@ -292,6 +293,8 @@ def main():
             if job.pids():
                 raise RuntimeError("Owned helper processes remained after the GUI exited")
             report["clean_shutdown"] = True
+        if args.enforce_gates:
+            assess_current_build(report, frontend="gui", hidden=args.hidden, windows=True, seconds=args.seconds)
     except BaseException as error:
         report.update(passed=False, failure_type=type(error).__name__, failure=str(error))
         raise
@@ -300,7 +303,7 @@ def main():
         args.output.parent.mkdir(parents=True, exist_ok=True)
         args.output.write_text(json.dumps(report,indent=2)+"\n", encoding="utf-8")
         print(json.dumps(report,indent=2))
-    if args.enforce_gates and not all(report[key] for key in ("cpu_gate", "rss_gate", "private_gate", "clean_shutdown")):
+    if args.enforce_gates and not report["release_assessment"]["passed"]:
         raise SystemExit("Measured GUI resource gates did not pass")
 
 

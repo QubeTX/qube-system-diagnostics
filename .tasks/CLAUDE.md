@@ -6,7 +6,7 @@
 | Item | Detail |
 |---|---|
 | Operator | Emmett Shaughnessy |
-| Environment | Alienware Windows workstation; temporary Mac access is no longer available |
+| Environment | Alienware Windows workstation and operator-owned Apple M6 Mac |
 
 ## People
 

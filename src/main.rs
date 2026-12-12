@@ -1,4 +1,4 @@
-use clap::Parser;
+use clap::{Parser, ValueEnum};
 use sd_300::{
     app::App,
     cli::{Cli, Command},
@@ -6,7 +6,23 @@ use sd_300::{
     types::DiagnosticMode,
 };
 
+fn worker_topic(
+    mut args: impl Iterator<Item = std::ffi::OsString>,
+) -> Option<sd_300::cli::CollectorTopic> {
+    if args.next()? != "collect-server" {
+        return None;
+    }
+    let value = args.next()?;
+    let topic = sd_300::cli::CollectorTopic::from_str(value.to_str()?, false).ok()?;
+    args.next().is_none().then_some(topic)
+}
+
 fn main() -> Result<()> {
+    // The normal sampler invocation can start without allocating the complete CLI command tree.
+    // Other forms, including help and invalid values, go through the standard parser.
+    if let Some(topic) = worker_topic(std::env::args_os().skip(1)) {
+        return sd_300::collectors::probe::serve(topic);
+    }
     let cli = Cli::parse();
     if let Some(Command::StorageProbePrepare { device }) = &cli.command {
         let result = sd_300::storage_probe::prepare_worker(device);

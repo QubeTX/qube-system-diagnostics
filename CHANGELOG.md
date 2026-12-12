@@ -2,6 +2,109 @@
 
 All notable changes to SD-300 will be documented in this file.
 
+## 4.2.0
+
+- Prepare both Overview projections in the optional Windows/Linux renderer benchmark using timestamps one second apart. Report the damaged region counts on failure and keep the original two-region minimum and pixel equality checks.
+
+- Expand Mac Overview to show startup volume free space, active processes and threads, download and upload rates, chip temperatures, fan speed and thermal pressure when available. Reuse the existing snapshots and CPU and memory histories. Verify card navigation and distinguish idle traffic and stopped fans from unavailable readings.
+
+- Let AppKit composite each readings row in one layer. Keep the native cells and verify both columns' visibility, tooltips and accessibility values against the live Processes page after refreshes in both modes and window sizes.
+- Remap local Rust dependency and checkout paths when building Mac CLI release archives. Check the executable inside each Apple Silicon and Intel archive before upload.
+
+- Time live Mac Processes updates from the collector tick through AppKit layout, display and Core Animation submission. The interaction test now waits for an actual changed page instead of polling the main queue every millisecond. Keep the six-second timeout, raw elapsed time and main-loop work.
+
+- Measure the Mac app for 45 seconds after 15 seconds of startup, matching Windows. Record CPU for the first 45 seconds from launch separately. Include memory from launch and CPU for active and completed helper processes. Retain cold-start results and their original verdicts.
+
+- Replace the long release measurements with 45-second checks. Retain the original performance goals alongside release limits of 3% foreground and 2% hidden CPU, 152 MiB RSS, 302 MiB private memory, 18.7 ms frame p95, 52 ms input p95 and 102 ms maximum refresh. Measure twenty live updates per mode on separate compact and wide Mac runners. The standalone two-window check retains ten per mode and size. Match the app, engine and CLI digests before accepting both reports. A retry reuses the same build.
+- Link a read-only shell fixture for the Unix collector cancellation test. Concurrent Linux test processes could inherit a newly written script and block its launch with ETXTBSY.
+
+- Record the 4.2.0 Mac release decision in ADR 0027. Report the original Mac page-drawing and hosted Intel terminal CPU misses separately from release acceptance. Enforce the native keyboard response and ordinary refresh limits.
+
+- Convert native alignment rectangles into full AppKit control frames in Mac dashboard strips. Check both header controls at the compact window size on every section.
+
+- Wake the terminal on completed collector samples. Coalesce deliveries within the existing 50 ms window, refresh reading ages each second and continue polling pending exports and explicit actions. Keyboard input wakes independently.
+
+- Lay out the Mac Thermals chart title and its available CPU and GPU series names in one full-width AppKit label. Check the rendered label's available width during native interaction qualification.
+
+- On Mac18,1, read valid HID temperature events by IOKit service identity. Distinct battery and PMU channels can share a product label. Preserve the provider identity in both frontends and retain the existing fallback when HID cannot return readings.
+
+- On Unix, notify an active collector to cancel and reap its helper process group before forcing the collector to exit. Cover cancellation with a real collector running a controlled ping command. Install the Linux shell-discovery test dependency from Ubuntu when it is missing.
+
+- Give the terminal input stream its own wake notification. Collector ticks no longer contend for the keyboard reader mutex. Unix terminal qualification now records the role and state of any surviving owned process when shutdown fails.
+
+- Report the PowerShell executable and output capture method when the Windows command-runner qualification fixture fails.
+
+- On older GTK X11 desktops using the default Cairo renderer, select indirect GLX to avoid loading a client-side OpenGL driver merely to open the display. Honor explicit renderer and graphics-driver settings.
+
+- On x86-64, quantize software-rendered color channels and light-table indexes using a widened half-step and integer conversion. Boundary tests cover every byte and lookup index.
+
+- On macOS, read the NVMe SMART health log from whole physical drives using the read-only IOKit interface. The collector reports the composite temperature and its source in the terminal, native app and diagnostic export. Unknown storage stacks, unsupported devices and denied reads use the existing diskutil inventory and health provider.
+
+- Initialize the glyph path builder by resetting its cursor and length. The previous optimized x86-64 binary cleared 39,456 bytes for an uncached outline. The renderer reads only the elements appended for the current glyph.
+
+- Paint registered-font text from its per-character measurements on Windows and Linux. Preserve the exact rounded positions of wrapped and clipped text, and keep contextual font providers on their own measurement path. Mac interaction reports now distinguish main-thread CPU from elapsed time inside Core Animation commits.
+
+- Retain native AppKit rows as an inventory grows or shrinks. Keep accessible text and identity-based selection current, including when filtering, sorting or scrolling. Record the preceding section and the timing around page delivery in Mac navigation reports.
+- Reject terminal resource qualification when any of the four persistent collector processes was absent from the measurement.
+- On macOS, retry a successfully empty system socket table after 15 seconds when libproc sees live endpoints. Resample libproc every collection and retry the system query immediately on explicit retry or if the fallback becomes empty.
+- Draw metric text with native AppKit cells inside each accessible button. Preserve focus, activation and native level indicators across section changes.
+- Pair the default Linux Cairo presentation with the GTK version’s software-display options. Honor explicit renderer and GDK options. On little-endian ARM64, convert sixteen RGBA pixels at a time for Cairo and preserve exact premultiplied alpha.
+
+- Use AppKit intrinsic sizes for the Mac page header, chart legend, inventory filters and paging. Keep search flexible on resize and update only the metric fields that changed.
+- Read only storage statistics and whole-media identity from the Mac I/O Registry. Parse Internet rows from netstat without allocating columns for other socket families.
+
+- Add native Mac summaries for storage, graphics and networking. Keep volume, adapter, interface and connection rows behind named disclosures. Opening a disclosure populates the current inventory. Show network rates only when their own observation is available.
+
+- On macOS, query capacity for local, browsable volumes after discovery. Transfer each completed process inventory to its consumer. Reuse unchanged AppKit chart titles, legends, accessibility values and plots, and report navigation costs by control group.
+- Blend the solid interior of translucent rounded rectangles in spans on Windows and Linux, retaining the scalar edge coverage and pixel values.
+
+- Reuse attached native Mac summary controls across section changes and align card edges to whole points. Find immediately populates the current section’s detail table. Check foreground input in an isolated app bundle and report a missing active window with an explicit error.
+
+- Read the three Mac hardware identity properties from the platform root without serializing its descendants. Keep all memory and module readings accessible in Memory details and use the reported module locator.
+- On Linux, convert only the updated area of a retained GTK surface. Convert the full frame on resize or invalid bounds and preserve Cairo premultiplication for every alpha value.
+
+- Enumerate Mac audio device names through CoreAudio and single Bluetooth controllers through IOKit. Fall back to structured System Profiler output when a native query cannot provide a complete inventory. Preserve unknown device health for presence-only observations.
+- Show one total utilization card on the Mac CPU page. Validate each thermal source independently before presenting its values so a failed or stale provider does not replace a current reading.
+
+- Load CoreGraphics, Metal and Foundation when their Mac probe first needs them. A physical M6 snapshot still reports displays, GPU, thermal pressure, fan speed and 86 valid temperature channels.
+- Skip fully transparent solid rectangles and rounded rectangles on canonical RGBA destinations in the Windows/Linux software renderer. Preserve hidden RGB handling on zero-alpha destinations.
+
+- Show total CPU utilization and detected processor groups in the Mac CPU summary. Prepare the shared inventory controls when the window opens and keep logical-processor frequencies and readings searchable. Disable the unused system user-directory dependency in both Rust builds. Detect abandoned Unix qualification sockets while preserving active sessions.
+
+- Optimize software compositing over opaque destinations on Windows and Linux. Compare RGB and alpha output against straight-alpha reference arithmetic across 393,216 channel, alpha and opacity combinations.
+
+- Include every measured fan and SMART drive temperature in the Mac thermal summary. Test fan readings with missing firmware maxima and valid zero speeds. Build section-specific filters on demand and honor the system and app Reduce Motion preferences during navigation.
+- Record section-level AppKit timing and owned window bounds in qualification reports. Run extended resource measurements after a successful production build even if interaction timing fails, retaining both verdicts.
+
+- Lay out Mac dashboard panels at their measured heights and draw reusable native table cells with accessible values. Verify thermal card bounds and opening the CPU sensor group from the collapsed state.
+
+- Avoid redundant blending of transparent pixels in the Windows and Linux renderer. Verify exact output for every destination channel and alpha byte, including transparent destinations with nonzero color data.
+- Include the 30-minute hidden measurement and Windows two-hour Processes soak in the full native resource dispatch.
+
+- Build the Mac reading table on demand, reuse sidebar cells, allocate fan level indicators when a ratio is available, and coalesce section preference writes off the navigation path.
+- Exercise compact navigation, temperature units, search, inspection and both redacted exports through AppKit controls. Check Darwin physical footprint in extended qualification and keep successful RSS reads for short-lived helpers. Update both Rust lockfiles to pin-project-lite 0.2.19.
+
+- Build the live HID provider and parity check on macOS while testing its portable parsing fixtures on all targets.
+
+- Plot live CPU and GPU temperatures against capture time on macOS, retain gaps, and support Fahrenheit and Celsius. Update visible process cells in place and reuse metric controls during keyboard and pointer navigation.
+- Start hidden Mac monitoring with its saved collection profile and create the dashboard on first open. Query the four displayed HID properties through IOKit, with the registry tool as a fallback. Start canonical collector workers without building the public CLI parser.
+- Reuse gradient stop conversions and fill contiguous opaque spans in the Windows and Linux software renderer. Test exact gradient output against the scalar sampler.
+- Report the window size, audience, measurement and limit on interaction failures. Require all twelve cohorts, retain elapsed Mac refresh latency, and measure summed Darwin physical footprint alongside RSS.
+
+- Use Darwin libproc to read current-user TCP and UDP sockets when the kernel-wide netstat table is empty. Retain lsof as a fallback. Confirm owned IPv4 and IPv6 endpoints and PID attribution.
+
+- Build a native AppKit Mac monitor for Intel and Apple Silicon. Use compact keyboard and pointer navigation, live overview and thermal summaries, fan percentage and expandable sensor groups over the existing Rust engine. Keep the Native SDK interfaces on Windows and Linux.
+
+- Reject out-of-range Mac component temperatures before aggregation, presentation and export. This covers firmware sentinel readings observed below −9200 °C on PMU channels.
+
+- Update both Rust lockfiles to serde_json 1.0.157 following the candidate dependency audit.
+
+- Read thermal pressure and 48 validated CPU/GPU zone temperatures on Mac18,1. Report actual fan speed as a percentage of its own firmware maximum when available, with RPM retained in the inspection and snapshot.
+
+- Fall back to current-user socket inventory when macOS suppresses the Internet socket table from netstat.
+
+- Read macOS performance-level names and core counts, AppleSMC actual fan speed, and per-Metal-device utilization. Keep model-specific PMU die temperatures individually labeled.
+
 ## [4.1.0] - 2026-09-29
 
 - Publish 4.1.0 from 1d66a46 after exact-source CI, all native installer producers and public-byte lifecycle checks pass. Verify the live crate, 59 assets, checksums/attestations and stable routes; update the local managed CLI/GUI with settings preserved and verify the installed overview. Original performance/display limitations remain under ADR 0025.

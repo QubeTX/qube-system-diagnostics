@@ -1,20 +1,20 @@
 # Tasks
 
 ## Backlog
-- [ ] **Restore original CPU and memory budgets after v4** - all original goals are preserved in docs/next-version-targets.md; the 4/3 percent CPU and 200 MiB RSS ceilings expire after the corrective 4.0.1 patch under ADRs 0017/0018 (owner codex) #r17
 - [ ] **Explore formal verification in a future version** - consider a small model of collector cancellation, shutdown and latest-value delivery; operator explicitly deferred this exploration beyond v4 on 2026-09-23 #frm
 - [ ] **Run the released-bytes two-hour soak and capture frame/input percentiles** - TASK FOR CODEX; unattended, machine-quarantined two-hour Processes soak plus formal frame-p95/input-p95 evidence on the public v3 bytes, with exit-attribution awareness; replaces the pre-release soak gate the operator waived on 2026-07-22 (needs #qv3) (ms #v3n) #sok
 - [ ] **Run the extensive post-release testing and performance sweep** - TASK FOR CODEX; everything waived from the v3.0.0 release under the operator's functional-bar directive: exhaustive GUI automation across all sections/modes/keyboard/scaling/exports/unavailable states, published-v2 PTY replay on hosted targets, physical interaction regression sweep (scroll granularity, tray and minimize lifecycle), formal foreground/hidden budget re-proof, and varied-load performance regression checks; feeds patch releases (needs #qv3) (ms #v3n) #ext
 - [ ] **Run the post-release hardening sweep** - TASK FOR CODEX; deferred robustness items from the release reviews: uninstall-fix trio, engine staleness/threading/panic containment, GUI and installer polish, documented quirks (needs #qv3) (ms #v3n) #hrd
 - [ ] **Resolve Makira embedding-license evidence** - obtain vendor documentation for the purchased face or replace with an open font in a patch release; operator-led #mkl
-- [ ] **Run physical macOS acceptance on real hardware** - installed PKG lifecycle, GUI/status-item behavior, and notarization experience when Mac access returns #mac
 - [ ] **Improve GUI screen-reader accessibility beyond the named canvas** - track Native SDK accessibility-tree support; TUI remains the documented fallback #acc
 - [ ] **Harden the release chain against branch-head drift** - make the `workflow_run`-triggered producers and the qualify gate check out the triggering Release's commit (`github.event.workflow_run.head_sha`) rather than the branch head, and add a `concurrency` group to `Release` so a second push queues instead of racing. Root cause of the v3.1.1 release scare (see the post-mortem addendum): a mid-release `main` push desynchronized the chain from the release commit. Do this as its own reviewed change with a full local + hosted dry-run; do not rush it onto a live release. Until then, the operational discipline in AGENTS.md (never push during a release) is the safeguard #rlx
 
 ## To-Do
 
 ## Active
-- [ ] **Restore original frame and input targets after v4** - renderer optimizations and native attribution implemented; remaining timing failures retained under the 4.1.0-only ADR 0025 release exception; owner Codex #r16
+- [ ] **Restore original CPU and memory budgets after v4** - All four M6 measurements passed including the expanded Overview. Preserve launch readings and monitor Intel startup. (owner codex) #r17
+- [ ] **Qualify Apple Silicon and ship the native macOS interface** - Overview and compact Processes passed on the M6. Require cross-platform checks, then verify public downloads and the active Mac install. (owner codex) #mac
+- [ ] **Restore original frame and input targets after v4** - Windows and both GNU Linux interfaces passed navigation on the Overview build. Verify the final test correction in CI. (owner codex) #r16
 - [ ] **Replace SD-300 app/tray identity and fix Windows icon delivery** - PUBLIC in v3.1.3 with selected artwork, embedded Win32 identity, cross-platform packages, and update/uninstall proof; only the operator-visible Windows taskbar/Alt+Tab/tray appearance check remains (ms #v3n) (owner codex) #n7k
   - [x] Reconstruct the current artwork and Windows icon-delivery failure
     > Confirmed the managed updater installed icon.png; the executable resource and IMAGE_ICON runtime paths are the failures.

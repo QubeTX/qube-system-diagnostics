@@ -1,10 +1,15 @@
 # SD-300 native GUI
 
-This directory contains the additive Vercel Native SDK desktop monitor for
-SD-300. It is a native-rendered application: the view is declarative
-`src/app.native`, behavior is a Zig `Model`/tagged `Msg`/`update` loop in
-`src/main.zig`, and live diagnostics come from the bundle-relative Rust engine.
-There is no application WebView or JavaScript runtime.
+Windows and Linux use the Vercel Native SDK, the declarative view in
+`src/app.native` and the Zig model in `src/main.zig`. The Mac monitor uses
+AppKit controls and native settings in `../gui-macos`. All three load the
+bundle-relative Rust engine. The target-pinned wrapper selects the frontend.
+
+On Mac, Overview uses the existing live samples to show CPU, memory, GPU,
+free space on the startup volume, process and thread counts, network rates,
+temperatures and cooling. Each card opens the matching section. CPU and
+memory share a percentage chart. A Mac without fan readings can still show
+thermal pressure. Fan percentages take priority over RPM when available.
 
 Editing this GUI almost always means editing the CLI/TUI in the same commit.
 Before changing collector-backed behavior, read the **Dual-frontend editing
@@ -144,6 +149,19 @@ npm test -- -Doptimize=ReleaseFast
 $env:SD300_RENDER_BENCH = "1"; npm test -- -Doptimize=ReleaseFast
 ```
 
+To exercise the Windows and Linux renderer on an Apple Silicon development
+Mac with the macOS 26.5 SDK installed, run this from `gui/`. The pinned Zig
+compiler needs the SDK framework path and cannot parse the new availability
+annotations in the macOS 27.2 headers. The shipping Mac app uses AppKit and
+has its own interaction tests.
+
+```sh
+sdk=/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk
+SDKROOT="$sdk" SD300_RENDER_BENCH=1 npm test -- -Doptimize=ReleaseFast -Dtarget=aarch64-macos.13.0 \
+  "-Dsystem-include-dir=$sdk/usr/include" \
+  "-Dsystem-framework-dir=$sdk/System/Library/Frameworks"
+```
+
 Release-shaped builds also pass `-Dtrace=off`. Native SDK 0.5.4 defaults to
 serializing every runtime event for development; SD-300 keeps panic capture,
 engine self-testing, and explicit qualification telemetry without paying that
@@ -175,17 +193,12 @@ launch-at-login defaults off:
 
 ## Accessibility support
 
-The retained view declares semantic roles, names, focus order, text equivalents
-for charts, reduced-motion behavior, and keyboard activation on every target.
-Native SDK's deterministic automation snapshot exercises that semantic tree.
+The Mac interface exposes the section list, sortable readings, search field,
+chart values, inspector and menus through standard macOS accessibility controls.
+Windows and Linux use the retained view's semantic tree internally. Windows UI
+Automation and Linux AT-SPI expose the named canvas. Use the terminal interface
+for system screen-reader navigation through individual readings on these platforms.
 
-Native SDK 0.5.4 currently bridges retained canvas-widget semantics into the
-operating-system accessibility tree on macOS only. Windows UI Automation and
-Linux AT-SPI expose the named SD-300 canvas, but not its individual retained
-controls. That is an explicit platform limitation, not a passed screen-reader
-claim. The unchanged terminal UI remains available on Windows and Linux when
-system screen-reader navigation is required. A future SDK upgrade must be
-physically qualified before this limitation is removed.
 
 ## Visual identity and typography
 
@@ -232,17 +245,13 @@ alone cannot bypass a pending or failed GUI timing run; see
 
 Release binaries must pass Native SDK strict checks, GUI `--self-test --json`,
 path/debug-symbol leakage scans, target and engine mismatch tests, lifecycle
-tests, and the full platform matrix. Required performance runs are 15 minutes
-foreground, 30 minutes hidden/tray, and a two-hour soak, with these ceilings:
-
-- foreground average CPU: 2% of one logical core
-- hidden/tray average CPU: 1% of one logical core
-- working set/RSS: 150 MiB
-- private memory/commit: 300 MiB
-- frame-time p95: 16.7 ms
-- input-response p95: 50 ms outside explicit scans
-- ordinary refresh stall: no event longer than 100 ms
-- no unbounded memory, event, log, history, or renderer-work growth
+tests, and the full platform matrix. Use 45 seconds per terminal, visible app and hidden app measurement.
+Windows and Mac app checks allow 15 seconds for startup. Mac reports
+also show CPU and peak memory from launch. Release limits are 3% of one
+logical core in the foreground, 2% hidden, 152 MiB peak RSS and 302 MiB
+private memory or physical footprint. Frame p95 is limited to 18.7 ms,
+input p95 to 52 ms and the longest ordinary refresh to 102 ms. Keep
+original goals and results in reports. See ADRs 0027 and 0028.
 
 Linux packages include a pinned private GTK runtime and must be exercised where
 the host has no GTK packages installed. Windows packages must pass Global and

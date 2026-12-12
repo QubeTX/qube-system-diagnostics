@@ -4,6 +4,111 @@ A plain-English companion to [CHANGELOG.md](./CHANGELOG.md). It explains what ch
 
 The newest section describes the monitoring update and the evidence behind it.
 
+## A native Mac monitor
+
+- On a Mac, Overview now shows how much storage is free, how busy the network is, how many processes are running and how the computer is cooling itself. Click a reading to see more. A shared chart lets you compare processor and memory use over time.
+
+### Behind the scenes
+
+- A drawing test now refreshes the processor and memory cards before comparing two screens. It can spot missing updates without mistaking an unchanged test screen for an app failure.
+
+- The Mac draws each process name and its readings together. This reduces the work of updating a busy list while keeping both columns available to screen readers.
+- Mac downloads now leave out personal folder names from the computer used to build them.
+
+- Compact and wide Mac windows now run their checks at the same time. This gives us more readings and lets us repeat a failed test without rebuilding the app.
+- The Mac test checks each fresh Processes screen as it appears. This reduces extra work from the test itself.
+
+- Mac app checks show how much work it takes to open the app and how much it uses while monitoring. This makes the results easier to compare with Windows.
+- Shorter performance checks give faster results. A small slowdown or slight increase in memory use can pass while the report still shows how close it came to the goal.
+- The Linux check that verifies helper programs close properly can now start reliably alongside other tests.
+
+### In the app
+
+- Some Macs take longer to draw a section when you open it from the sidebar or with a keyboard shortcut. In testing, the terminal also used slightly more processor time than planned on an Intel Mac.
+
+- The Actions and Inspector buttons show their full names on older Macs, including in compact windows.
+
+- The terminal uses less CPU between readings. Live data, keyboard controls and export progress stay responsive.
+
+- The Mac temperature chart shows the full names beside the colors for CPU and GPU when their readings are available.
+
+- The Mac monitor now shows each readable battery and power-management temperature even when several sensors have the same name.
+
+- Closing the terminal or app during a diagnostic check now stops its helper on Mac and Linux. Behind the scenes, the Linux installer tests can set up their shell without relying on unrelated download servers.
+
+- The terminal uses less CPU while waiting for a keypress. Behind the scenes, a failed shutdown test now identifies which part of the monitor kept running.
+
+- Behind the scenes, the Windows tests now identify which shell had trouble returning diagnostic output.
+
+- The Linux app uses less memory on older desktops that load a second graphics driver when opening the window.
+
+- Behind the scenes, the Windows and Linux apps on Intel and AMD computers do less arithmetic when blending text and edges. The displayed colors stay the same.
+
+- On supported Macs, the terminal and app show the internal drive’s temperature alongside the other sensors. The reading works without an administrator password.
+
+- Windows and Linux spend less time preparing letters when you switch between lists.
+
+- Windows and Linux reuse letter spacing when drawing lists. Behind the scenes, Mac performance checks can show how much time the app spends working while the display updates.
+
+- Switching between Processes and Drivers reuses the rows already on screen. Selections and spoken labels follow the right reading when the list changes.
+- Behind the scenes, a performance test now fails if monitoring workers are missing, even when CPU use looks low.
+- On Macs that show only your own network connections, the monitor spends less time checking for data the system omitted. New and closed connections still appear as they change.
+- Mac summary cards take less work to display as you switch sections. You can still select each card with the keyboard or VoiceOver.
+- Behind the scenes, the Linux window can open without loading unused graphics drivers. Custom graphics settings still work. Linux on Arm can also display the same colors with less work per frame.
+
+- The Mac window sizes its search and navigation controls to fit, and refreshes only the parts of a summary card that changed.
+- Behind the scenes, checking disk activity and network connections on the Mac does less work on each reading.
+
+- Disk shows free space on the startup volume. GPU shows the graphics hardware and readings the Mac provides. Network shows measured traffic and connection counts. Open the details on each page for individual readings.
+
+- The Mac now skips storage lookups for hidden volumes and avoids redrawing charts when their readings are unchanged. Behind the scenes, the monitor passes process readings directly to the display.
+- Windows and Linux use fewer calculations to draw rounded controls. The controls keep the same colors and appearance.
+
+- The Mac reuses its summary cards as you move between screens. Find opens the current readings immediately, and cards fit within the window at intermediate widths. Behind the scenes, keyboard checks now verify that the monitor has focus.
+
+- Memory on the Mac shows the amount used and available, and swap use when configured. Open Memory details for individual readings. The hardware scan uses less memory.
+- The Linux window can update just the area that changed while preserving its colors and controls.
+
+- The Mac reads its sound devices and Bluetooth controller directly when possible. This lowers the memory used during a device scan.
+- The CPU page shows its overall reading once. Thermals keeps displaying the sensors it can still read when another source loses contact.
+
+- Behind the scenes, each Mac collector loads the system components it uses.
+- Windows and Linux can skip drawing invisible parts of a control while keeping its visible appearance.
+
+- The CPU screen shows total use and the processor groups the Mac reports. Open Processor readings to inspect individual cores. Behind the scenes, the monitor loads fewer system components, and a previously interrupted test can restart without closing an open app.
+
+- Behind the scenes, Windows and Linux use fewer calculations to draw translucent elements over the window background. The colors and controls are preserved.
+
+- Thermals shows each fan the Mac can read and includes drive temperatures in Storage. Fans show a percentage when the hardware supplies a maximum, or their measured speed when it supplies only revolutions per minute.
+- The Mac opens each section’s filters on demand and respects Reduce Motion. Behind the scenes, the checks identify which section was slow and which windows were visible. A slow interaction can now be investigated alongside the app’s memory and processor use.
+
+- The dashboard fits the temperature summaries and history to the window. Selecting the processor temperature opens its individual sensors. The readings table exposes each displayed value to assistive software.
+
+- Behind the scenes, Windows and Linux skip unnecessary work when drawing transparent parts of the window. The full performance run now also checks sustained background monitoring and a long Windows process-monitoring session.
+
+- The Mac window opens with the summaries you use first and loads the full list when you open it. Moving between sections takes less work.
+- Behind the scenes, the Mac checks now exercise the smallest window, switching temperature units, searching readings, inspecting a row and opening both export actions. They also check memory used by short-lived helpers. A shared dependency was refreshed.
+
+- Behind the scenes, Windows and Linux can test sample Mac device records while the real device scan runs on Mac.
+
+- See processor and graphics temperatures over time. Gaps show when a reading was missing. Switching sections and refreshing the process list reuses controls that are already on screen.
+- Opening in the menu bar waits until you open the window to build the dashboard. The Mac reads input device details directly while scanning.
+- Behind the scenes, Windows and Linux draw the same panels and gradients with fewer repeated calculations. Performance checks now show which interaction ran slowly, and Mac tests track memory used by the monitor and its helpers.
+
+- Reduce the processing cost of monitoring network connections on Mac while keeping connection details available.
+
+- Open the Mac monitor to see live summaries. In Thermals, select a component to see its individual sensors, or expand the full list. Use the sidebar or keyboard to move between sections in a smaller window.
+
+- Hide impossible temperatures returned by an unreadable Mac sensor while continuing to show its valid neighbors.
+
+- Behind the scenes, update the component that reads diagnostic files to pick up security fixes.
+
+- See how warm the processor and graphics zones are on the tested Mac and how fast each fan is running. Fan speed appears as a percentage when the Mac reports its maximum speed.
+
+- The Mac network view can now find open connections when macOS withholds its usual list.
+
+- The Mac monitor shows how its processor cores are grouped, fan speed, and graphics activity when the hardware reports them. Temperature readings keep their sensor names so you can see what was measured.
+
 ## A clearer system overview
 
 - Release the clearer overview and verify the public downloads, installation and update paths. Confirm the updated Windows app shows live cards, opens detail pages, and keeps existing preferences. Remaining performance and enlarged-display checks stay on the follow-up list.

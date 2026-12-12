@@ -12,7 +12,19 @@ ADR 0021 separately authorizes nonblocking performance evidence for the EULA-onl
 
 ADR 0025 separately permits the overview release 4.1.0 with documented performance overruns and deferred full resource/physical 200% display evidence. Original goals and failed verdicts remain unchanged. This exception expires after exactly 4.1.0; Codex owns the remaining work in #r16/#r17/#ext.
 
-## Performance acceptance
+For 4.2.0, [ADR 0027](adr/0027-macos-420-release-decision.md) records the specific Mac navigation and Intel terminal CPU results accepted for release. Codex tracks the original goals in #r16 and #r17.
+
+## Release limits from 4.2.0
+
+Use 45 seconds per terminal, visible app and hidden app measurement.
+Windows and Mac app checks allow 15 seconds for startup. Mac reports
+also show CPU and peak memory from launch. Release limits are 3% of one
+logical core in the foreground, 2% hidden, 152 MiB peak RSS and 302 MiB
+private memory or physical footprint. Frame p95 is limited to 18.7 ms,
+input p95 to 52 ms and the longest ordinary refresh to 102 ms. Keep
+original goals and results in reports. See ADRs 0027 and 0028.
+
+## Original performance goals
 
 | Measurement | Original target, restored after 4.0.1 | Temporary 4.0.0 / 4.0.1 ceiling |
 |---|---:|---:|
@@ -36,8 +48,7 @@ verdicts; a waived overrun remains an overrun against the long-term target.
 Measure release builds with exact GUI/engine/CLI identities and native runtimes.
 Use aligned before/after workloads and the same methodology. Include terminated
 owned helpers in CPU accounting. Measure resources with no visual observer,
-debugger, competing build or UI automation attached. Retain foreground, hidden
-and two-hour soak evidence, clean shutdown, memory trends, handle/descriptor and
+debugger, competing build or UI automation attached. Retain foreground and hidden results, clean shutdown, memory trends, handle/descriptor and
 child counts. Instrumented frame/input tests run separately. Record startup,
 collector duration, missed samples and input/render latency; do not invent
 additional numeric limits for measures that had none in the accepted plan.

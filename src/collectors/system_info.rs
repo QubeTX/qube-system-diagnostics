@@ -3,6 +3,12 @@ use sysinfo::System;
 
 use crate::observation::Observation;
 
+#[derive(Debug, Clone, Serialize, serde::Deserialize)]
+pub struct CpuGroup {
+    pub name: String,
+    pub logical_cpus: u32,
+}
+
 #[derive(Debug, Clone, Default, Serialize, serde::Deserialize)]
 pub struct SystemInfoData {
     pub os_name: String,
@@ -11,6 +17,8 @@ pub struct SystemInfoData {
     pub cpu_model: String,
     pub cpu_cores: usize,
     pub cpu_threads: usize,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub cpu_groups: Vec<CpuGroup>,
     pub total_memory_bytes: u64,
     pub architecture: String,
     pub uptime_seconds: u64,
@@ -40,6 +48,7 @@ pub fn collect(sys: &System) -> SystemInfoData {
         cpu_model,
         cpu_cores,
         cpu_threads,
+        cpu_groups: Vec::new(),
         total_memory_bytes: sys.total_memory(),
         architecture: std::env::consts::ARCH.to_string(),
         uptime_seconds: System::uptime(),
