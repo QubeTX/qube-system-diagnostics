@@ -162,9 +162,7 @@ final class MonitorModel {
     private(set) var navigationSampleRequestedAt = 0.0
     private(set) var navigationAppliedAt = 0.0
     private(set) var lastNavigationPhases: [String: Double] = [:]
-    private(set) var qualificationRefreshCount = 0
-    private(set) var qualificationRefreshStart = 0.0
-    private(set) var qualificationWorkStart = 0.0
+    var processFrameReady: ((Double, Double, Double) -> Void)?
   #endif
   private var running = false
 
@@ -251,6 +249,9 @@ final class MonitorModel {
         if self.generation == token {
           switch result {
           case .success(let (page, tooltip, message)):
+            #if QUALIFICATION
+              var processAppliedAt: Double?
+            #endif
             if let page = page, page != self.page || section != self.section {
               let navigated = section != self.section
               self.section = section
@@ -270,10 +271,8 @@ final class MonitorModel {
                     "apply": (self.navigationAppliedAt - applying) * 1_000_000,
                   ]
                 }
-                if section == .processes && !refresh {
-                  self.qualificationRefreshStart = tickStarted
-                  self.qualificationWorkStart = workStart
-                  self.qualificationRefreshCount += 1
+                if section == .processes && !refresh && !navigated {
+                  processAppliedAt = ProcessInfo.processInfo.systemUptime
                 }
               #endif
             }
@@ -282,6 +281,11 @@ final class MonitorModel {
               self.tooltipDidChange?(tooltip)
             }
             if let message = message { self.notice = message }
+            #if QUALIFICATION
+              if let applied = processAppliedAt {
+                self.processFrameReady?(tickStarted, workStart, applied)
+              }
+            #endif
           case .failure(let error): self.notice = error.localizedDescription
           }
         }

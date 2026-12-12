@@ -4,6 +4,8 @@ All notable changes to SD-300 will be documented in this file.
 
 ## 4.2.0
 
+- Time live Mac Processes updates from the collector tick through AppKit layout, display and Core Animation submission. The interaction test now waits for an actual changed page instead of polling the main queue every millisecond. Keep the six-second timeout, raw elapsed time and main-loop work.
+
 - Measure the Mac app for 45 seconds after 15 seconds of startup, matching Windows. Record CPU for the first 45 seconds from launch separately. Include memory from launch and CPU for active and completed helper processes. Retain cold-start results and their original verdicts.
 
 - Replace the long release measurements with 45-second checks. Retain the original performance goals alongside release limits of 3% foreground and 2% hidden CPU, 152 MiB RSS, 302 MiB private memory, 18.7 ms frame p95, 52 ms input p95 and 102 ms maximum refresh. Sample ten live refreshes per mode and window size.

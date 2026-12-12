@@ -8,6 +8,8 @@ The newest section describes the monitoring update and the evidence behind it.
 
 ### Behind the scenes
 
+- The Mac test checks each fresh Processes screen as it appears. This reduces extra work from the test itself.
+
 - Mac app checks show how much work it takes to open the app and how much it uses while monitoring. This makes the results easier to compare with Windows.
 - Shorter performance checks give faster results. A small slowdown or slight increase in memory use can pass while the report still shows how close it came to the goal.
 - The Linux check that verifies helper programs close properly can now start reliably alongside other tests.

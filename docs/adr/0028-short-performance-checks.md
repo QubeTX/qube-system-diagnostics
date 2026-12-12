@@ -23,3 +23,9 @@ With the shorter checks, opening the Mac app accounted for most of the CPU measu
 Use the Windows app's 15-second startup period for the Mac app CPU check. This is a measurement change. The Intel launch cost remains open in #r17. The Mac report keeps the separate launch-inclusive window, its original CPU verdict, the peak memory from launch, and the total CPU used through shutdown. Earlier results including the 10.00% Intel cold run remain recorded. The terminal and Linux checks keep their existing start times.
 
 At the 15-second boundary, read CPU time for the live process tree including reaped children from Darwin, converting Mach ticks to seconds. Read parents before descendants to avoid double counting exits. Subtract that time from the kernel total through shutdown, which includes completed helpers. A helper that exits between polls can leave extra work charged to the running app. A missing or inconsistent startup measurement fails the test.
+
+## Timing live Processes updates
+
+The old test repeatedly woke the Mac's main loop while waiting for a new Processes page. After two missed checks, [a trace](https://github.com/QubeTX/qube-system-diagnostics/actions/runs/48923437793) measured 20.057 ms between applying the rows and the test checking the display on Apple Silicon. An experiment that reused the row view directly still missed the limit and was reverted.
+
+In the test build only, finish the measurement on the main thread when the changed page, tooltip and notices have been applied. Run layout, display and Core Animation submission before recording elapsed time and active work. Keep the original sampling start, per-frame timeout, ten distinct updates for each size and mode, and the same release limits. This measures submission to macOS. It cannot measure when a physical display lights the pixels.

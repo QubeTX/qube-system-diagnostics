@@ -206,6 +206,32 @@
       return sample
     }
 
+    // Use the same start and presentation boundaries as page navigation.
+    // Waking a polling task every millisecond perturbs the main loop and
+    // can include an unrelated event after AppKit has submitted the frame.
+    private func nextProcessFrame() async throws -> Timing {
+      try await withCheckedThrowingContinuation { continuation in
+        let timeout = Timer.scheduledTimer(withTimeInterval: 6, repeats: false) { [weak self] _ in
+          MainActor.assumeIsolated {
+            guard let self = self, self.model.processFrameReady != nil else { return }
+            self.model.processFrameReady = nil
+            continuation.resume(throwing: MonitorError("A distinct process refresh was not presented."))
+          }
+        }
+        model.processFrameReady = { [self] start, workStart, applied in
+          model.processFrameReady = nil
+          timeout.invalidate()
+          phases = [:]
+          settle()
+          var sample = Timing(since: start, workStart: workStart)
+          sample.section = .processes
+          sample.phases = phases
+          sample.phases["applyToSettle"] = (lastSettleStarted - applied) * 1_000_000
+          continuation.resume(returning: sample)
+        }
+      }
+    }
+
     private func record(_ values: [Timing], _ kind: String, _ width: Int, _ mode: String) throws {
       guard values.count >= (kind == "refresh" ? 10 : 18), values.allSatisfy({ $0.work > 0 && $0.work <= $0.elapsed + 25 })
       else { throw MonitorError("Invalid " + kind + " timing cohort.") }
@@ -482,14 +508,7 @@
             try record(keyboard, "keyboard", width, mode)
             _ = try await select(.processes, keyboard: true)
             for _ in 0..<10 {
-              let previous = model.qualificationRefreshCount
-              try await until("A distinct process refresh was not presented.", timeout: 6) {
-                self.model.qualificationRefreshCount > previous
-              }
-              var sample = Timing(
-                since: model.qualificationRefreshStart, workStart: model.qualificationWorkStart)
-              sample.phases = phases
-              refresh.append(sample)
+              refresh.append(try await nextProcessFrame())
             }
             try record(refresh, "refresh", width, mode)
           }
