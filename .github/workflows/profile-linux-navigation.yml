@@ -1,4 +1,4 @@
-name: Verify Mac CPU and memory reports on release executables
+name: Measure Mac process table refresh on both architectures
 on:
   push:
     branches: [codex/sd300-420-linux-navigation-profile]
@@ -6,98 +6,73 @@ permissions:
   contents: read
   actions: read
 jobs:
-  desktop:
+  compare:
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 16
     strategy:
       fail-fast: false
       matrix:
         include:
-          - {os: macos-15, target: macos-arm64}
-          - {os: macos-15-intel, target: macos-x86_64}
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 14
-    env:
-      RUSTFLAGS: "-D warnings"
-      TARGET: ${{ matrix.target }}
-      CANDIDATE: 149a865ff0aefda3a0a344349e8293f9c442b8ca
-    defaults:
-      run: {shell: bash}
+          - {runner: macos-15-intel, target: macos-x86_64, arch: x86_64}
+          - {runner: macos-15, target: macos-arm64, arch: arm64}
     steps:
       - uses: actions/checkout@v6
-        with: {ref: 149a865ff0aefda3a0a344349e8293f9c442b8ca, persist-credentials: false}
+        with:
+          persist-credentials: false
+          path: trial
       - uses: actions/checkout@v6
-        with: {path: trial, persist-credentials: false}
+        with:
+          persist-credentials: false
+          path: product
+          ref: 149a865ff0aefda3a0a344349e8293f9c442b8ca
       - uses: actions/setup-python@v6
-        with: {python-version: '3.12'}
+        with:
+          python-version: '3.12'
       - uses: actions/download-artifact@v6
         with:
           run-id: 48919992533
           github-token: ${{ github.token }}
           name: sd300-native-gui-${{ matrix.target }}
-          path: payload
-      - name: Verify the native release app and collectors
+          path: old
+      - name: Build an interaction binary with numeric refresh phase tracing
+        working-directory: product
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = "$CANDIDATE"
-          python -m pip install --disable-pip-version-check 'psutil==7.2.2' "pywinpty==3.0.5; sys_platform == 'win32'"
-          bin="payload/target/native-gui-stage/$TARGET/app/zig-out/bin"
-          if [[ "$RUNNER_OS" == Linux ]]; then
-            opt=(-o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-)
-            sudo apt-get "${opt[@]}" update -qq
-            if [[ "$TARGET" == linux-musl-x86_64 ]]; then
-              sudo apt-get "${opt[@]}" install -y musl-tools
-              rustup toolchain install 1.95 --profile minimal --target x86_64-unknown-linux-musl
-              cargo +1.95 build --locked --release --target x86_64-unknown-linux-musl --bin sd300
-              (cd payload && sha256sum -c sd300-gui-linux-musl-x86_64.tar.xz.sha256 && tar xf sd300-gui-linux-musl-x86_64.tar.xz)
-              bin=payload/sd300/libexec
-              cp target/x86_64-unknown-linux-musl/release/sd300 "$bin/"
-            else
-              sudo apt-get "${opt[@]}" install -y libgtk-4-dev xvfb xauth xdotool dbus-x11
-            fi
-          elif [[ "$RUNNER_OS" == Windows && ! -e "$bin/sd300.exe" ]]; then
-            rustup toolchain install 1.95 --profile minimal
-            cargo +1.95 build --locked --release --bin sd300
-            cp target/release/sd300.exe "$bin/"
-          fi
-          chmod +x "$bin"/sd300*
-          if [[ "$RUNNER_OS" != Windows ]]; then test -x "$bin/sd300"; test -x "$bin/sd300-gui"; fi
-          echo "BUNDLE=$bin" >> "$GITHUB_ENV"
-          git apply trial/.github/diagnostics/launch-cpu.patch
-          python scripts/test-resource-metrics.py
-          python scripts/test-resource-policy.py
-          mkdir reports
-          cat > measure.sh <<'SH'
+          python -m pip install --disable-pip-version-check 'psutil==7.2.2'
+          git apply ../trial/.github/diagnostics/hosted-refresh-phases.patch
+          git apply ../trial/.github/diagnostics/reading-cell.patch
+          for build in diagnostic; do
+            mkdir "$build"
+            src="../old/target/native-gui-stage/${{ matrix.target }}/app/zig-out/bin"
+            cp "$src/sd300" "$src/libsd300_engine.dylib" "$build/"
+            chmod +x "$build/sd300"
+            xcrun tapi stubify -o "$build/engine.tbd" "$build/libsd300_engine.dylib"
+            xcrun clang -mmacosx-version-min=11.0 -O2 -c gui/src/platform/lifecycle_unix.c -o "$build/lifecycle.o"
+            echo 'let buildVersion = "4.2.0"' > "$build/BuildVersion.swift"
+            xcrun swiftc -swift-version 5 -D QUALIFICATION -target ${{ matrix.arch }}-apple-macosx11.0 -O -whole-module-optimization -import-objc-header gui-macos/Engine.h gui-macos/*.swift "$build/BuildVersion.swift" "$build/lifecycle.o" "$build/engine.tbd" -Xlinker -rpath -Xlinker @executable_path -o "$build/sd300-gui"
+          done
+      - name: Exercise the complete interaction suite with refresh tracing
+        working-directory: product
+        run: |
           set -euo pipefail
-          flags=(--seconds 45 --revision "$CANDIDATE" --output "reports/$1.json" --enforce-gates)
-          if [[ "$1" == hidden ]]; then flags+=(--hidden); else flags+=(--section Thermals); fi
-          if [[ "$RUNNER_OS" == Windows ]]; then
-            python scripts/measure-gui-windows.py "$BUNDLE/sd300-gui.exe" "${flags[@]}"
-          elif [[ "$RUNNER_OS" == macOS ]]; then
-            python scripts/measure-gui-unix.py "$BUNDLE/sd300-gui" "${flags[@]}"
-          else
-            if [[ "$TARGET" == linux-musl-x86_64 ]]; then flags+=(--launcher payload/sd300/bin/sd300-gui); fi
-            GDK_BACKEND=x11 xvfb-run -a dbus-run-session -- python scripts/measure-gui-unix.py "$BUNDLE/sd300-gui" "${flags[@]}"
-          fi
-          SH
-          cat > run.sh <<'SH'
-          set -euo pipefail
-          if [[ "$TARGET" == linux-musl-x86_64 ]]; then
-            docker run --rm -e TARGET -e BUNDLE -e CANDIDATE -e RUNNER_OS -v "$PWD:/work" -w /work alpine:3.20 sh -ceu '
-              apk add --no-cache bash dbus xauth xvfb xvfb-run xdotool python3 py3-psutil
-              exec bash measure.sh "$1"
-            ' sh "$1"
-          else
-            bash measure.sh "$1"
-          fi
-          SH
-      - name: Measure visible Thermals for 45 seconds
-        run: bash run.sh foreground
-      - name: Measure hidden Overview for 45 seconds
-        if: ${{ !cancelled() && env.BUNDLE != '' }}
-        run: bash run.sh hidden
+          mkdir results
+          status=0
+          python scripts/qualify-gui-interaction.py diagnostic/sd300-gui --revision "$GITHUB_SHA" --output results/interaction.json || status=$?
+          echo "Original interaction exit $status"
+          python - <<'PYTHON'
+          import json
+          d=json.load(open('results/interaction.json'))
+          assert d.get('clean_shutdown') and len(d.get('verified_exports',[]))==2, d.get('failure')
+          assert len(d['cohorts']) == 12
+          for r in d['cohorts']:
+              if r['kind'] == 'navigation': continue
+              slow=sorted(r['phase_samples'],key=lambda s:s['frame_work_us'])[-2:]
+              print(r['kind'],r['width'],r['mode'],r['frame_work_p95_us'],slow)
+          PYTHON
+          exit "$status"
       - uses: actions/upload-artifact@v6
         if: always()
         with:
-          name: desktop-${{ matrix.target }}
-          path: reports/*.json
-          if-no-files-found: error
+          name: hosted-refresh-phases-${{ matrix.arch }}
+          path: product/results/*.json
 

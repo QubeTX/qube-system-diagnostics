@@ -1,0 +1,38 @@
+diff --git a/gui-macos/ReadingTable.swift b/gui-macos/ReadingTable.swift
+index 8e8e94d..5d40155 100644
+--- a/gui-macos/ReadingTable.swift
++++ b/gui-macos/ReadingTable.swift
+@@ -74,7 +74,8 @@ final class ReadingTable: NSObject, NSTableViewDataSource, NSTableViewDelegate {
+     let selection =
+       displayed.indices.contains(table.selectedRow) ? displayed[table.selectedRow].id : nil
+     let sort = table.sortDescriptors.first
+-    let oldCount = displayed.count
++    let previous = displayed
++    let oldCount = previous.count
+     displayed = rows
+     if let sort = sort {
+       displayed.sort {
+@@ -98,13 +99,18 @@ final class ReadingTable: NSObject, NSTableViewDataSource, NSTableViewDelegate {
+     } else if displayed.count < oldCount {
+       table.removeRows(at: IndexSet(integersIn: displayed.count..<oldCount), withAnimation: [])
+     }
+-    table.enumerateAvailableRowViews { _, row in
++    let columns = table.tableColumns
++    table.enumerateAvailableRowViews { view, row in
+       guard self.displayed.indices.contains(row) else { return }
+       let item = self.displayed[row]
+-      for (index, column) in table.tableColumns.enumerated() {
+-        if let cell = table.view(atColumn: index, row: row, makeIfNecessary: false) as? ReadingCell {
+-          cell.display(column.identifier.rawValue == "name" ? item.title : item.value)
+-        }
++      let old = previous.indices.contains(row) ? previous[row] : nil
++      // Inventory values change independently. Avoid another table layout
++      // lookup and touch only cells whose displayed text changed.
++      for (index, column) in columns.enumerated() {
++        let name = column.identifier.rawValue == "name"
++        let value = name ? item.title : item.value
++        guard value != (name ? old?.title : old?.value) else { continue }
++        (view.view(atColumn: index) as? ReadingCell)?.display(value)
+       }
+     }
+     let index = selection.flatMap { id in displayed.firstIndex(where: { $0.id == id }) }
