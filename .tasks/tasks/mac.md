@@ -14,6 +14,8 @@ The documented physical checklist passes on at least one real Mac.
 
 ## Verification
 
+- 2026-12-12 — Published e271148 from #19 after exact CI 48945807366 passed all 17 jobs. Windows 48946535003, macOS 48946535041 and Linux 48946534953 passed. Run 48950622675 published the crate and GitHub release and passed the public upgrade path. Verified 59 asset hashes, 26 signed subjects, the signed PKG and all 17 download links after site deployment 483df8b. Updated the M6 managed installation from 4.1.0. The CLI, app and engine matched the published files. Gatekeeper accepted the app and the engine self-test reported aarch64. Both GUI opens used one process. The installed terminal passed 36 section, mode and size checks in each of the standard and ASCII runs. Both restored the terminal. The live scan found 95 temperatures and a stopped fan at 0%. Native PKG lifecycle tests ran on both hosted Mac architectures.
+
 - 2026-12-12 — PR #18 merged as b3a32bb after all 17 jobs in 48938450926 passed. The isolated M6 installation passed update from 4.1.0, checksum rejection, repair, 36 terminal checks, sensor collection and uninstall. GitHub cancelled job 150527653731 before checkout in Release 48941414513 because macOS 14 ARM64 is unsupported. Verified the updated plan changes only that runner and rejects the old configuration.
 
 - 2026-12-11 — On 12df5c2 with the new Mac Overview, the M6 passed all 12 groups, including 72 pointer changes, 80 shortcuts and 40 live updates. Compact Processes took at most 14.131 ms, keyboard drawing reached 4.426 ms and refresh reached 9.964 ms. Tested Overview links, stopped and missing fans, mixed units, idle traffic, both exports and clean exit.
@@ -84,9 +86,11 @@ The documented physical checklist passes on at least one real Mac.
 
 ## Status
 
-Pin the native macOS 15 runner for the Apple Silicon archive. Recheck the plan and require the complete signed release.
+4.2.0 is live. Verified the public ARM64 CLI and universal app on the M6. Keep the remaining physical accessibility and PKG checks separate.
 
 ## Activity
+
+- 2026-12-12 — Published e271148 from #19 after exact CI 48945807366 passed all 17 jobs. Windows 48946535003, macOS 48946535041 and Linux 48946534953 passed. Run 48950622675 published the crate and GitHub release and passed the public upgrade path. Verified 59 asset hashes, 26 signed subjects, the signed PKG and all 17 download links after site deployment 483df8b. Updated the M6 managed installation from 4.1.0. The CLI, app and engine matched the published files. Gatekeeper accepted the app and the engine self-test reported aarch64. Both GUI opens used one process. The installed terminal passed 36 section, mode and size checks in each of the standard and ASCII runs. Both restored the terminal. The live scan found 95 temperatures and a stopped fan at 0%. Native PKG lifecycle tests ran on both hosted Mac architectures.
 
 - 2026-12-12 — PR #18 merged as b3a32bb after all 17 jobs in 48938450926 passed. The isolated M6 installation passed update from 4.1.0, checksum rejection, repair, 36 terminal checks, sensor collection and uninstall. GitHub cancelled job 150527653731 before checkout in Release 48941414513 because macOS 14 ARM64 is unsupported. Verified the updated plan changes only that runner and rejects the old configuration.
 

@@ -10,6 +10,8 @@ The newest section describes the monitoring update and the evidence behind it.
 
 ### Behind the scenes
 
+- We checked the public downloads and used them to update a Mac. The terminal and app both opened, and the installed files matched the ones we tested. The Overview screen still uses a little more processor time than we aimed for.
+
 - Apple Silicon downloads now build on a supported Mac. We check that the right machine is available in the build plan before starting a release.
 
 - A drawing test now refreshes the processor and memory cards before comparing two screens. It can spot missing updates without mistaking an unchanged test screen for an app failure.
