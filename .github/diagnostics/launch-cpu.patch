@@ -1,0 +1,216 @@
+diff --git a/scripts/measure-gui-unix.py b/scripts/measure-gui-unix.py
+index ab3691e..524efb6 100644
+--- a/scripts/measure-gui-unix.py
++++ b/scripts/measure-gui-unix.py
+@@ -21,7 +21,7 @@ import time
+ import psutil
+ from resource_policy import assess_current_build
+ from gui_endpoint import require_idle_endpoint
+-from resource_metrics import sample_family, descriptor_summary, FamilyAttribution, linux_mapping_report, remaining_family
++from resource_metrics import mac_family_cpu_seconds, sample_family, descriptor_summary, FamilyAttribution, linux_mapping_report, remaining_family
+ from shutdown_trace import ShutdownTrace
+ from sample_macos import sample_owned_process
+ 
+@@ -118,6 +118,21 @@ def record_window(report, samples, elapsed, known, attribution):
+                   rss_last_window_delta=sum(r[0] for r in samples[-window:])/window-sum(r[0] for r in samples[:window])/window)
+ 
+ 
++def record_cpu(report, total, elapsed, startup=0.0):
++    """Include shutdown and all waited children. Keep the cold-start figures too."""
++    if not (0 <= startup <= total and elapsed > 0):
++        raise RuntimeError("Inconsistent family CPU accounting")
++    limit = 1 if report["mode"] == "hidden" else 2
++    cpu = (total - startup) * 100 / elapsed
++    report.update(cpu_percent_one_core=cpu, cpu_gate=cpu <= limit)
++    if "startup_elapsed" in report:
++        if startup <= 0 or report["startup_elapsed"] < 15 or "launch_window_cpu_percent" not in report:
++            raise RuntimeError("Incomplete Mac launch measurement")
++        report.update(total_waited_cpu_seconds=total,
++                      whole_run_cpu_percent=total * 100 / (elapsed + report["startup_elapsed"]),
++                      launch_window_cpu_gate=report["launch_window_cpu_percent"] <= limit)
++
++
+ def main():
+     def interrupted(_signal, _frame):
+         raise KeyboardInterrupt("Qualification interrupted")
+@@ -141,6 +156,11 @@ def main():
+         parser.error("Native stack attribution requires macOS and cannot enforce resource gates")
+     if not 20 <= args.seconds <= 60:
+         parser.error("Duration must be 20..60 seconds")
++    # Keep the full launch in profiler runs. Mac app checks otherwise use
++    # the same 15 s startup period as the Windows app, within one minute.
++    warmup = 15 if sys.platform == "darwin" and not args.profile_cpu else 0
++    if warmup + args.seconds > 60:
++        parser.error("Mac startup and measurement together must fit in 60 seconds")
+     if args.hidden:
+         args.section = "Overview"
+     binary = args.binary.resolve(strict=True)
+@@ -153,6 +173,10 @@ def main():
+               "section": args.section, "legacy_in_process": args.legacy_in_process,
+               "cpu_method": "wait4 user+system including waited descendants; startup/shutdown included; 100% = one logical core",
+               "memory_method": "250 ms summed live descendant RSS; shared mappings count per process"}
++    if warmup:
++        report.update(warmup_seconds=warmup, cpu_method=(
++            "Mac family wait4 CPU including shutdown, minus Darwin live and reaped CPU at 15 seconds. "
++            "Launch-inclusive CPU reported separately. Memory includes launch."))
+     process, result, known = None, None, {}
+     stderr_tail = [b""]
+     reader = None
+@@ -187,7 +211,9 @@ def main():
+             samples = []
+             required = set() if args.legacy_in_process else {"slow"} if args.hidden else {"slow", "activity"} if args.section == "Overview" else set() if args.section == "Processes" else {"slow", "activity", "connections", "diagnostics"}
+             checked = False
+-            while time.monotonic() - begin < args.seconds:
++            active_start = begin
++            startup_cpu = 0.0
++            while time.monotonic() - active_start < args.seconds:
+                 pid, status, usage = os.wait4(process.pid, os.WNOHANG)
+                 if pid:
+                     process.returncode = os.waitstatus_to_exitcode(status)
+@@ -222,9 +248,21 @@ def main():
+                     report["collector_topics_at_start"] = sorted(seen)
+                     if not required <= seen:
+                         raise RuntimeError(f"Required collectors are missing: {sorted(required-seen)}")
++                    if warmup:
++                        startup_cpu = mac_family_cpu_seconds(root)
++                        active_start = time.monotonic()
++                        report.update(startup_cpu_seconds=startup_cpu, startup_elapsed=active_start - begin)
+                     checked = True
++                if warmup and "launch_window_cpu_percent" not in report and time.monotonic() - begin >= args.seconds:
++                    launch_cpu = mac_family_cpu_seconds(root)
++                    duration = time.monotonic() - begin
++                    if launch_cpu < startup_cpu:
++                        raise RuntimeError("Mac CPU counters went backwards during measurement")
++                    report.update(launch_window_seconds=duration, launch_window_cpu_percent=launch_cpu * 100 / duration)
+                 time.sleep(.25)
+-            elapsed = time.monotonic() - begin
++            elapsed = time.monotonic() - active_start
++            if warmup and "startup_elapsed" not in report:
++                raise RuntimeError("Mac startup window incomplete")
+             record_window(report, samples, elapsed, known, attribution)
+             if sys.platform == "linux":
+                 report["root_mappings_after_window"] = linux_mapping_report(process.pid)
+@@ -261,8 +299,7 @@ def main():
+                 report["shutdown_trace"] = debugger.finish()
+             report["clean_shutdown"] = False
+             if result is not None:
+-                cpu = (result.ru_utime + result.ru_stime) / elapsed * 100
+-                report.update(cpu_percent_one_core=cpu, cpu_gate=cpu <= (1 if args.hidden else 2))
++                record_cpu(report, result.ru_utime + result.ru_stime, elapsed, startup_cpu)
+             if args.trace_shutdown or args.profile_cpu:
+                 report["cpu_gate"] = report["rss_gate"] = None
+             if result is None or process.returncode != 0:
+diff --git a/scripts/resource_metrics.py b/scripts/resource_metrics.py
+index 9271a0f..6b855ef 100644
+--- a/scripts/resource_metrics.py
++++ b/scripts/resource_metrics.py
+@@ -78,6 +78,44 @@ class MacFootprint:
+                 "footprint_gate": self.missing == 0 and 0 < self.peak <= 300 * 2**20}
+ 
+ 
++class MacFamilyUsage(MacFootprint.Usage):
++    _fields_ = [(key, ctypes.c_uint64) for key in
++                ("child_user", "child_system", "child_pkg", "child_int", "child_page", "child_elapsed")]
++
++
++def mac_family_cpu_seconds(root):
++    """Return CPU seconds for the app, live helpers and reaped children (Darwin RUSAGE_INFO_V1)."""
++    # Query the parent first. An exit during traversal can leave some startup
++    # work charged to the later interval, but cannot deduct that work twice.
++    # proc_pid_rusage returns Mach ticks on Intel and Apple Silicon.
++    base = (ctypes.c_uint32 * 2)()
++    if ctypes.CDLL(None).mach_timebase_info(ctypes.byref(base)) or not all(base):
++        raise RuntimeError("Darwin timebase unavailable")
++    kernel = MacFootprint()
++    visited = set()
++
++    def ticks(process):
++        if process.pid in visited or len(visited) >= 4096:
++            raise RuntimeError("Unexpected collector hierarchy")
++        visited.add(process.pid)
++        usage = MacFamilyUsage()
++        if kernel.query(process.pid, 1, ctypes.byref(usage)) != 0:
++            if process != root and ctypes.get_errno() == errno.ESRCH:
++                return 0
++            raise OSError(ctypes.get_errno(), "Cannot measure process CPU")
++        clock = usage.user + usage.system + usage.child_user + usage.child_system
++        try:
++            children = process.children()
++        except psutil.NoSuchProcess:
++            if process == root:
++                raise
++            children = []
++        return clock + sum(ticks(p) for p in children)
++
++    return ticks(root) * base[0] / base[1] / 1e9
++
++
++
+ def sample_family(root, known, attribution=None):
+     rss = fds = count = footprint = 0
+     descriptors_available = True
+diff --git a/scripts/test-resource-metrics.py b/scripts/test-resource-metrics.py
+index aa17737..9305a2a 100644
+--- a/scripts/test-resource-metrics.py
++++ b/scripts/test-resource-metrics.py
+@@ -3,6 +3,7 @@ import runpy
+ import ctypes as c
+ import os
+ import sys
++import subprocess
+ import threading
+ import time
+ from pathlib import Path
+@@ -82,6 +83,52 @@ class Metrics(unittest.TestCase):
+         counters = thread_counters(SimpleNamespace(threads=lambda: [SimpleNamespace(id=9, user_time=.25, system_time=.5)]))
+         self.assertEqual(counters, {9: .75})
+ 
++    def test_mac_launch_and_running_cpu_are_both_retained(self):
++        record = runpy.run_path(str(Path(__file__).with_name("measure-gui-unix.py")))["record_cpu"]
++        report = dict(mode="foreground", startup_elapsed=15, launch_window_cpu_percent=4.0)
++        record(report, 2.4, 45, 1.5)
++        self.assertAlmostEqual(report["cpu_percent_one_core"], 2)
++        self.assertAlmostEqual(report["whole_run_cpu_percent"], 4)
++        self.assertFalse(report["launch_window_cpu_gate"])
++        self.assertTrue(report["cpu_gate"])
++        with self.assertRaises(RuntimeError):
++            record(report, 1, 45, 1.5)
++        with self.assertRaises(RuntimeError):
++            record(dict(mode="hidden", startup_elapsed=15), 2, 45, 1)
++        cold = dict(mode="hidden")
++        record(cold, 1, 45)
++        self.assertFalse(cold["cpu_gate"])
++        self.assertAlmostEqual(cold["cpu_percent_one_core"], 100 / 45)
++        self.assertNotIn("launch_window_cpu_gate", cold)
++
++    @unittest.skipUnless(sys.platform == "darwin", "Darwin process accounting")
++    def test_mac_clock_includes_waited_helper_in_native_time_units(self):
++        from resource_metrics import mac_family_cpu_seconds
++        # Block on stdin after the helper has exited so the count is stable.
++        helper = "sum(i*i for i in range(2000000))"
++        program = ("import subprocess, sys; "
++                   f"subprocess.check_call([sys.executable, '-c', {helper!r}]); "
++                   "print('ready', flush=True); input()")
++        with subprocess.Popen([sys.executable, "-c", program], stdin=subprocess.PIPE,
++                              stdout=subprocess.PIPE) as child:
++            try:
++                self.assertEqual(child.stdout.readline(), b"ready\n")
++                root = psutil.Process(child.pid)
++                direct = root.cpu_times()
++                start = mac_family_cpu_seconds(root)
++                self.assertGreater(start, direct.user + direct.system)
++                child.stdin.write(b"\n")
++                child.stdin.flush()
++                _, status, usage = os.wait4(child.pid, 0)
++                child.returncode = os.waitstatus_to_exitcode(status)
++                self.assertEqual(child.returncode, 0)
++                total = usage.ru_utime + usage.ru_stime
++                self.assertLessEqual(start, total)
++                self.assertGreater(start, total * 0.5)
++            finally:
++                if child.returncode is None:
++                    child.kill()
++
+     def test_completed_window_metrics_survive_a_later_shutdown_failure(self):
+         record = runpy.run_path(str(Path(__file__).with_name("measure-gui-unix.py")))["record_window"]
+         report = {}
