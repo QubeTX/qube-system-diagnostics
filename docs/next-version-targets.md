@@ -17,7 +17,8 @@ For 4.2.0, [ADR 0027](adr/0027-macos-420-release-decision.md) records the specif
 ## Release limits from 4.2.0
 
 Use 45 seconds per terminal, visible app and hidden app measurement.
-Allow up to 15 seconds of Windows warmup. Release limits are 3% of one
+Windows and Mac app checks allow 15 seconds for startup. Mac reports
+also show CPU and peak memory from launch. Release limits are 3% of one
 logical core in the foreground, 2% hidden, 152 MiB peak RSS and 302 MiB
 private memory or physical footprint. Frame p95 is limited to 18.7 ms,
 input p95 to 52 ms and the longest ordinary refresh to 102 ms. Keep

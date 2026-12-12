@@ -21,7 +21,7 @@ import time
 import psutil
 from resource_policy import assess_current_build
 from gui_endpoint import require_idle_endpoint
-from resource_metrics import sample_family, descriptor_summary, FamilyAttribution, linux_mapping_report, remaining_family
+from resource_metrics import mac_family_cpu_seconds, sample_family, descriptor_summary, FamilyAttribution, linux_mapping_report, remaining_family
 from shutdown_trace import ShutdownTrace
 from sample_macos import sample_owned_process
 
@@ -118,6 +118,21 @@ def record_window(report, samples, elapsed, known, attribution):
                   rss_last_window_delta=sum(r[0] for r in samples[-window:])/window-sum(r[0] for r in samples[:window])/window)
 
 
+def record_cpu(report, total, elapsed, startup=0.0):
+    """Include shutdown and all waited children. Keep the cold-start figures too."""
+    if not (0 <= startup <= total and elapsed > 0):
+        raise RuntimeError("Inconsistent family CPU accounting")
+    limit = 1 if report["mode"] == "hidden" else 2
+    cpu = (total - startup) * 100 / elapsed
+    report.update(cpu_percent_one_core=cpu, cpu_gate=cpu <= limit)
+    if "startup_elapsed" in report:
+        if startup <= 0 or report["startup_elapsed"] < 15 or "launch_window_cpu_percent" not in report:
+            raise RuntimeError("Incomplete Mac launch measurement")
+        report.update(total_waited_cpu_seconds=total,
+                      whole_run_cpu_percent=total * 100 / (elapsed + report["startup_elapsed"]),
+                      launch_window_cpu_gate=report["launch_window_cpu_percent"] <= limit)
+
+
 def main():
     def interrupted(_signal, _frame):
         raise KeyboardInterrupt("Qualification interrupted")
@@ -141,6 +156,11 @@ def main():
         parser.error("Native stack attribution requires macOS and cannot enforce resource gates")
     if not 20 <= args.seconds <= 60:
         parser.error("Duration must be 20..60 seconds")
+    # Keep the full launch in profiler runs. Mac app checks otherwise use
+    # the same 15 s startup period as the Windows app, within one minute.
+    warmup = 15 if sys.platform == "darwin" and not args.profile_cpu else 0
+    if warmup + args.seconds > 60:
+        parser.error("Mac startup and measurement together must fit in 60 seconds")
     if args.hidden:
         args.section = "Overview"
     binary = args.binary.resolve(strict=True)
@@ -153,6 +173,10 @@ def main():
               "section": args.section, "legacy_in_process": args.legacy_in_process,
               "cpu_method": "wait4 user+system including waited descendants; startup/shutdown included; 100% = one logical core",
               "memory_method": "250 ms summed live descendant RSS; shared mappings count per process"}
+    if warmup:
+        report.update(warmup_seconds=warmup, cpu_method=(
+            "Mac family wait4 CPU including shutdown, minus Darwin live and reaped CPU at 15 seconds. "
+            "Launch-inclusive CPU reported separately. Memory includes launch."))
     process, result, known = None, None, {}
     stderr_tail = [b""]
     reader = None
@@ -187,7 +211,9 @@ def main():
             samples = []
             required = set() if args.legacy_in_process else {"slow"} if args.hidden else {"slow", "activity"} if args.section == "Overview" else set() if args.section == "Processes" else {"slow", "activity", "connections", "diagnostics"}
             checked = False
-            while time.monotonic() - begin < args.seconds:
+            active_start = begin
+            startup_cpu = 0.0
+            while time.monotonic() - active_start < args.seconds:
                 pid, status, usage = os.wait4(process.pid, os.WNOHANG)
                 if pid:
                     process.returncode = os.waitstatus_to_exitcode(status)
@@ -222,9 +248,21 @@ def main():
                     report["collector_topics_at_start"] = sorted(seen)
                     if not required <= seen:
                         raise RuntimeError(f"Required collectors are missing: {sorted(required-seen)}")
+                    if warmup:
+                        startup_cpu = mac_family_cpu_seconds(root)
+                        active_start = time.monotonic()
+                        report.update(startup_cpu_seconds=startup_cpu, startup_elapsed=active_start - begin)
                     checked = True
+                if warmup and "launch_window_cpu_percent" not in report and time.monotonic() - begin >= args.seconds:
+                    launch_cpu = mac_family_cpu_seconds(root)
+                    duration = time.monotonic() - begin
+                    if launch_cpu < startup_cpu:
+                        raise RuntimeError("Mac CPU counters went backwards during measurement")
+                    report.update(launch_window_seconds=duration, launch_window_cpu_percent=launch_cpu * 100 / duration)
                 time.sleep(.25)
-            elapsed = time.monotonic() - begin
+            elapsed = time.monotonic() - active_start
+            if warmup and "startup_elapsed" not in report:
+                raise RuntimeError("Mac startup window incomplete")
             record_window(report, samples, elapsed, known, attribution)
             if sys.platform == "linux":
                 report["root_mappings_after_window"] = linux_mapping_report(process.pid)
@@ -261,8 +299,7 @@ def main():
                 report["shutdown_trace"] = debugger.finish()
             report["clean_shutdown"] = False
             if result is not None:
-                cpu = (result.ru_utime + result.ru_stime) / elapsed * 100
-                report.update(cpu_percent_one_core=cpu, cpu_gate=cpu <= (1 if args.hidden else 2))
+                record_cpu(report, result.ru_utime + result.ru_stime, elapsed, startup_cpu)
             if args.trace_shutdown or args.profile_cpu:
                 report["cpu_gate"] = report["rss_gate"] = None
             if result is None or process.returncode != 0:

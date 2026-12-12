@@ -14,6 +14,8 @@ The documented physical checklist passes on at least one real Mac.
 
 ## Verification
 
+- 2026-12-11 — 149a865 passed the 43.88 s physical M6 test. Compact Processes took at most 14.690 ms. Both modes, both widths, keyboard focus, both exports and clean shutdown passed. Release build 0bed235 used 1.34% visible and 0.13% hidden after startup. Including launch the first 45 seconds measured 1.54% and 0.36%. Peak RSS was 138.98 MiB visible and 93.92 MiB hidden.
+
 - 2026-12-11 — CI 48919171586 reported ETXTBSY on Linux ARM64. Switched to a read-only helper fixture. The three worker protocol tests passed on the M6. Recheck all native platforms.
 
 - 2026-12-11 — Installed candidate 0bed235 in an isolated M6 home. Verified both frontends, 95 temperatures, one fan, compact controls, exports, repair, update and uninstall. Windows installer run 48900885051 passed.
@@ -72,9 +74,11 @@ The documented physical checklist passes on at least one real Mac.
 
 ## Status
 
-The M6 passed compact Processes, focus, sensor checks and an isolated installation. The release and installation in the real account are pending.
+The M6 passed all twelve interaction checks and all three short resource checks. Verify the public release and update the installed pair.
 
 ## Activity
+
+- 2026-12-11 — 149a865 passed the 43.88 s physical M6 test. Compact Processes took at most 14.690 ms. Both modes, both widths, keyboard focus, both exports and clean shutdown passed. Release build 0bed235 used 1.34% visible and 0.13% hidden after startup. Including launch the first 45 seconds measured 1.54% and 0.36%. Peak RSS was 138.98 MiB visible and 93.92 MiB hidden.
 
 - 2026-12-11 — The M6 passed compact Processes, focus, sensor checks and an isolated installation. The release and installation in the real account are pending. CI 48919171586 reported ETXTBSY on Linux ARM64. Switched to a read-only helper fixture. The three worker protocol tests passed on the M6. Recheck all native platforms.
 

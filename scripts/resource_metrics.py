@@ -78,6 +78,44 @@ class MacFootprint:
                 "footprint_gate": self.missing == 0 and 0 < self.peak <= 300 * 2**20}
 
 
+class MacFamilyUsage(MacFootprint.Usage):
+    _fields_ = [(key, ctypes.c_uint64) for key in
+                ("child_user", "child_system", "child_pkg", "child_int", "child_page", "child_elapsed")]
+
+
+def mac_family_cpu_seconds(root):
+    """Return CPU seconds for the app, live helpers and reaped children (Darwin RUSAGE_INFO_V1)."""
+    # Query the parent first. An exit during traversal can leave some startup
+    # work charged to the later interval, but cannot deduct that work twice.
+    # proc_pid_rusage returns Mach ticks on Intel and Apple Silicon.
+    base = (ctypes.c_uint32 * 2)()
+    if ctypes.CDLL(None).mach_timebase_info(ctypes.byref(base)) or not all(base):
+        raise RuntimeError("Darwin timebase unavailable")
+    kernel = MacFootprint()
+    visited = set()
+
+    def ticks(process):
+        if process.pid in visited or len(visited) >= 4096:
+            raise RuntimeError("Unexpected collector hierarchy")
+        visited.add(process.pid)
+        usage = MacFamilyUsage()
+        if kernel.query(process.pid, 1, ctypes.byref(usage)) != 0:
+            if process != root and ctypes.get_errno() == errno.ESRCH:
+                return 0
+            raise OSError(ctypes.get_errno(), "Cannot measure process CPU")
+        clock = usage.user + usage.system + usage.child_user + usage.child_system
+        try:
+            children = process.children()
+        except psutil.NoSuchProcess:
+            if process == root:
+                raise
+            children = []
+        return clock + sum(ticks(p) for p in children)
+
+    return ticks(root) * base[0] / base[1] / 1e9
+
+
+
 def sample_family(root, known, attribution=None):
     rss = fds = count = footprint = 0
     descriptors_available = True

@@ -357,7 +357,9 @@ optimization; hidden/tray mode may coalesce work to the summary data it needs.
 Release builds must pass Native SDK strict checks, lifecycle and compatibility
 matrices, path-leak
 scans and short performance checks. Each CPU and memory check samples
-45 seconds of terminal use, the visible app or the hidden app. Reports show
+45 seconds of terminal use, the visible app or the hidden app. The Mac and
+Windows apps start 15 seconds before the CPU check. The Mac report also
+shows CPU from launch and counts memory from launch. Reports show
 the [original goals and release limits](docs/next-version-targets.md).
 The Mac navigation results accepted for 4.2.0 appear in
 [ADR 0027](docs/adr/0027-macos-420-release-decision.md).

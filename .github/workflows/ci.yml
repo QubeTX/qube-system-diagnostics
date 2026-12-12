@@ -376,7 +376,8 @@ jobs:
         if: >-
           ${{ !cancelled() && github.event_name == 'workflow_dispatch' && inputs.resource_seconds != '0'
               && (steps.windows_gui.outcome == 'success' || steps.unix_gui.outcome == 'success') }}
-        timeout-minutes: ${{ runner.os == 'Windows' && 285 || 165 }}
+        # Includes fetching and compiling the old CLI plus six short checks.
+        timeout-minutes: 35
         shell: bash
         run: python scripts/qualify-native-resources.py 'target/resource-qualification/${{ matrix.target }}' --seconds '${{ inputs.resource_seconds }}' --target '${{ matrix.target }}'
       - uses: actions/upload-artifact@v6

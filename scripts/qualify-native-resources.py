@@ -157,7 +157,7 @@ def main():
         report = output / f"{label}-tui.json"
         command = [sys.executable, str(harness), str(source / "target/release" / executable),
                    "--seconds", str(args.seconds), "--output", str(report), "--revision", revision]
-        bounded(command, args.seconds + 120)
+        bounded(command, args.seconds + 35)
     report = json.loads((output / "after-tui.json").read_text(encoding="utf-8"))
     assessment = resource_verdict(report, version, frontend="tui", windows=windows, darwin=sys.platform == "darwin", seconds=args.seconds)
     assessments.append({"kind": "tui", **assessment})
@@ -182,7 +182,7 @@ def main():
                 command.append("--legacy-in-process")
             if args.target.startswith("linux-"):
                 command = ["env", "GDK_BACKEND=x11", "xvfb-run", "-a", "dbus-run-session", "--", *command]
-            measure(command, duration + 120, report_path, baseline=label == "before")
+            measure(command, duration + 35, report_path, baseline=label == "before")
             gui_report = json.loads(report_path.read_text(encoding="utf-8"))
             if label == "after":
                 assessment = resource_verdict(gui_report, version, frontend="gui", hidden=hidden,
