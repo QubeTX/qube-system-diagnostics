@@ -32,6 +32,46 @@ class PageTests(unittest.TestCase):
             self.term.characters_received += len(chunk)
             self.term.lock.notify_all()
 
+    def test_matches_pyte_across_styles_insert_wrap_unicode_and_resize(self):
+        reference = pyte.Screen(80, 24)
+        stream = pyte.Stream(reference)
+        for chunk in (
+            "abc", "\x1b[1;31;44mabc", "\x1b[0mabc", "\x1b[38;5;84m┌───┐",
+            "\x1b[2;78Hxyz", "wrap", "\x1b[?7l\x1b[3;79Hxxx", "\x1b[?7h",
+            "\x1b[4;2Hinsert", "\x1b[4h\x1b[4;3H!", "\x1b[4l",
+            "\x1b[5;1Hcafé", "e\u0301", "\u0300", "wide 界", "😺",
+            "\x1b(0lqqk\x1b(B", "\x1b[7m selection ", "\x1b[0m",
+            (40, 140), "\x1b[40;140HX", "Y", "\x1b[2K", (24, 80),
+            "\x1b[2J", "\x1b[H╭ Overview " + "─" * 68 + "╮",
+        ):
+            with self.subTest(chunk=chunk):
+                screen = self.term.screen
+                if isinstance(chunk, tuple):
+                    for target in (reference, screen):
+                        target.resize(lines=chunk[0], columns=chunk[1])
+                else:
+                    stream.feed(chunk)
+                    self.feed(chunk)
+                self.assertEqual(reference.buffer, screen.buffer)
+                self.assertEqual(reference.dirty, screen.dirty)
+                self.assertEqual(reference.cursor.attrs, screen.cursor.attrs)
+                self.assertEqual((reference.cursor.x, reference.cursor.y),
+                                 (screen.cursor.x, screen.cursor.y))
+
+    def test_reused_cells_keep_attributes_and_stay_bounded(self):
+        screen = self.term.screen
+        screen._cell.cache_clear()
+        self.feed("A\x1b[1mA\x1b[0mA")
+        self.assertFalse(screen.buffer[0][0].bold)
+        self.assertTrue(screen.buffer[0][1].bold)
+        self.assertIs(screen.buffer[0][0], screen.buffer[0][2])
+        for style in range(256):
+            self.feed(f"\x1b[38;5;{style}m0123456789")
+        info = screen._cell.cache_info()
+        self.assertEqual(info.maxsize, 2048)
+        self.assertEqual(info.currsize, info.maxsize)
+        screen._cell.cache_clear()
+
     def test_check_exact_title_and_right_edge(self):
         for left, line, right in [("╭", "─", "╮"), ("+", "-", "+")]:
             for width, height in ((80, 24), (140, 40)):

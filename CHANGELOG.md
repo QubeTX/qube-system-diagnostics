@@ -4,6 +4,7 @@ All notable changes to SD-300 will be documented in this file.
 
 ## 4.2.1
 
+- Reuse up to 2,048 immutable styled terminal characters in the test observer. Delegate wrapping, insert mode and complex characters to the original decoder. Check the complete screen after each update. Replaying the same output on Intel took 47–50% less decoder CPU with identical results. Keep all elapsed times, including decoding.
 - Share up to 24 system image templates across AppKit metric buttons. Keep size, tint and appearance local to each view. On the M6, 504 paired page changes saved a median 0.32 ms of main-thread work. Hosted Intel stalls remain under investigation.
 - Time terminal Help by checking its title and four corners as output arrives. Require fresh output on both open and close. Save all 60 timings, decoder CPU and resize percentiles. Retire the old Windows endurance task and use the short checks from ADR 0028.
 - Clear the AppKit inventory highlight when a section change commits, so selecting the same process on a new visit updates the model. Preserve selection and filtering during canceled switches. Require an empty selection on exit and check the same process identity after each click and shortcut at both compact sizes.

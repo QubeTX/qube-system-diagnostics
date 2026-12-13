@@ -14,6 +14,8 @@ The documented physical checklist passes on at least one real Mac.
 
 ## Verification
 
+- 2026-12-13 — The M6 passed all 260 page changes and 40 live updates on c512d4d. Slowest switch 13.042 ms. Both minimum sizes, selection, shortcuts, focus, exports and quit passed. Two Intel terminal Overview responses in [run 49118221371](https://github.com/QubeTX/qube-system-diagnostics/actions/runs/49118221371) took 55.751 and 58.273 ms, with decoder CPU of 53.591 and 56.275 ms. [Replaying identical output](https://github.com/QubeTX/qube-system-diagnostics/actions/runs/49120244085) matched all 2,202 Intel updates and resizes and all 2,195 on the M6. Glyph reuse saved 46.6% and 49.8% of Intel decoder CPU. Check both styles on every target.
+
 - 2026-12-13 — [Dual Intel trace on b7d85f1](https://github.com/QubeTX/qube-system-diagnostics/actions/runs/49116835372) showed that rebuilding the full screen while waiting for Help slowed the test itself. Checking the title and corners on incoming output cut the 95th percentile from 55.493 to 8.537 ms and 28.571 to 13.698 ms. Local checks passed for all 120 Help changes, 156 window layouts and 72 immediate returns to Processes. Recheck both terminal modes and the four hosted Mac windows.
 
 - 2026-12-13 — [PR CI on 0315a71](https://github.com/QubeTX/qube-system-diagnostics/actions/runs/49111147399) caught a compact return failure on all four Macs. On the M6, filtering to the same process after leaving for Memory left the row highlighted but cleared the model on five of six visits. The shared table emitted no new selection event. With the same harness, CLI and engine, clearing the highlight on completed page changes gave six correct selections and 12 correct quick returns. A second offscreen run at 650 × 388 content preserved 72 filtered returns and 36 page visits, five Overview actions and six groups with 97 thermal rows. Both native ARM64 builds passed their self-tests. Require selection to clear when Memory appears, then check the same process identity after each compact return. Keep focus, filter and row failures distinct.
@@ -108,9 +110,11 @@ The documented physical checklist passes on at least one real Mac.
 
 ## Status
 
-Check the new terminal Help measurements and Mac icon reuse across the release platforms.
+Check terminal decoding and retain the foreground M6 verification on the unchanged app.
 
 ## Activity
+
+- 2026-12-13 — The M6 passed all 260 page changes and 40 live updates on c512d4d. Slowest switch 13.042 ms. Both minimum sizes, selection, shortcuts, focus, exports and quit passed. Two Intel terminal Overview responses in [run 49118221371](https://github.com/QubeTX/qube-system-diagnostics/actions/runs/49118221371) took 55.751 and 58.273 ms, with decoder CPU of 53.591 and 56.275 ms. [Replaying identical output](https://github.com/QubeTX/qube-system-diagnostics/actions/runs/49120244085) matched all 2,202 Intel updates and resizes and all 2,195 on the M6. Glyph reuse saved 46.6% and 49.8% of Intel decoder CPU. Check both styles on every target.
 
 - 2026-12-13 — [Dual Intel trace on b7d85f1](https://github.com/QubeTX/qube-system-diagnostics/actions/runs/49116835372) showed that rebuilding the full screen while waiting for Help slowed the test itself. Checking the title and corners on incoming output cut the 95th percentile from 55.493 to 8.537 ms and 28.571 to 13.698 ms. Local checks passed for all 120 Help changes, 156 window layouts and 72 immediate returns to Processes. Recheck both terminal modes and the four hosted Mac windows.
 

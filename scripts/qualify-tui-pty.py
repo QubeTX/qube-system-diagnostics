@@ -6,6 +6,7 @@ This is an interaction observer; do not run during CPU/memory qualification.
 """
 import argparse
 import codecs
+import functools
 import hashlib
 import importlib.util
 import json
@@ -28,6 +29,29 @@ class InteractiveScreen(pyte.Screen):
     def __init__(self, reply):
         super().__init__(80, 24)
         self.reply = reply
+
+    def draw(self, data):
+        # pyte cells are immutable. Reuse a styled glyph only when replacing
+        # ordinary single-column text inside one row. Let pyte handle wrapping,
+        # insert mode, combining marks and wide or nonprinting characters.
+        cursor = self.cursor
+        end = cursor.x + len(data)
+        if not data or end > self.columns or pyte.modes.IRM in self.mode:
+            return super().draw(data)
+        text = data.translate(self.g1_charset if self.charset else self.g0_charset)
+        cells = [self._cell(cursor.attrs, char) for char in text]
+        if None in cells:
+            return super().draw(data)
+        self.buffer[cursor.y].update(zip(range(cursor.x, end), cells))
+        cursor.x = end
+        self.dirty.add(cursor.y)
+
+    @staticmethod
+    @functools.lru_cache(maxsize=2048)
+    def _cell(style, char):
+        if pyte.screens.wcwidth(char) == 1:
+            return style._replace(data=char)
+        return None
 
     def shows_section(self, label):
         # Shrinking the terminal can move an old process row into the title

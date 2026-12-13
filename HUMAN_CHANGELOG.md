@@ -14,6 +14,7 @@ The newest section describes the monitoring update and the evidence behind it.
 
 ### Behind the scenes
 
+- The terminal test spends less time reading repeated characters. It still checks the full screen and catches changes in text style, cursor position and size.
 - The terminal test checks when Help appears and closes without repeatedly reading the whole screen. We also removed an old request for a lengthy Windows test from the release checklist.
 - The terminal tests now check that each shortcut opens the right page, even as the window changes size. They also show how much time the test itself spends reading the screen.
 - The Mac tests check how much room the controls actually have. They now catch windows cut off by the edge of the screen and try switching back to Processes at the smallest size the app allows.
