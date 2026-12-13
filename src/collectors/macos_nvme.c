@@ -69,6 +69,19 @@ static bool read_device(io_service_t media, io_service_t device, struct sd_nvme_
     return identified && read_log(device, out);
 }
 
+// Disk images can be served by either the DiskImages controller or the
+// in-kernel HDI stack. Leave unfamiliar or incomplete stacks to diskutil.
+static bool is_disk_image(io_service_t device) {
+    if (IOObjectConformsTo(device, "AppleDiskImageDevice")) return true;
+    if (!IOObjectConformsTo(device, "IODiskImageBlockStorageDeviceInKernel")) return false;
+    io_service_t parent = 0;
+    if (IORegistryEntryGetParentEntry(device, kIOServicePlane, &parent) != KERN_SUCCESS)
+        return false;
+    bool image = IOObjectConformsTo(parent, "IOHDIXHDDriveInKernel");
+    IOObjectRelease(parent);
+    return image;
+}
+
 static enum media_result inspect_media(io_service_t media, struct sd_nvme_drive *out) {
     io_service_t driver = 0, device = 0;
     if (IORegistryEntryGetParentEntry(media, kIOServicePlane, &driver) != KERN_SUCCESS)
@@ -79,7 +92,7 @@ static enum media_result inspect_media(io_service_t media, struct sd_nvme_drive 
         result = synthetic;
     } else if (IOObjectConformsTo(driver, "IOBlockStorageDriver") &&
                IORegistryEntryGetParentEntry(driver, kIOServicePlane, &device) == KERN_SUCCESS) {
-        if (IOObjectConformsTo(device, "AppleDiskImageDevice")) {
+        if (is_disk_image(device)) {
             result = synthetic;
         } else if (read_device(media, device, out)) {
             result = observed;

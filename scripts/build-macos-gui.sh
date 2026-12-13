@@ -31,7 +31,12 @@ xcrun tapi stubify -o "$stage/libsd300_engine.tbd" "$bin/libsd300_engine.dylib"
 printf 'let buildVersion = "%s"\n' "$version" > "$stage/BuildVersion.swift"
 xcrun clang -arch "$arch" -mmacosx-version-min=11.0 -O2 -c gui/src/platform/lifecycle_unix.c -o "$stage/lifecycle.o"
 flags=()
-if [[ $automation == 1 ]]; then flags+=(-D QUALIFICATION); fi
+if [[ $automation == 1 ]]; then
+  flags+=(-D QUALIFICATION)
+  xcrun clang -arch "$arch" -Wall -Wextra -Werror scripts/test-macos-nvme.c \
+    -framework CoreFoundation -framework IOKit -o "$stage/test-macos-nvme"
+  "$stage/test-macos-nvme"
+fi
 xcrun swiftc -swift-version 5 -target "$arch-apple-macosx11.0" -O -whole-module-optimization \
   -file-prefix-map "$repo=/src/sd300" -debug-prefix-map "$repo=/src/sd300" \
   -import-objc-header gui-macos/Engine.h "${flags[@]+"${flags[@]}"}" gui-macos/*.swift \

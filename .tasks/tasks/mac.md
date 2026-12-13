@@ -14,6 +14,8 @@ The documented physical checklist passes on at least one real Mac.
 
 ## Verification
 
+- 2026-12-13 — The explicit M6 inventory test failed twice on e9546dc. Five mounted kernel images were unrecognized. Checking both IOKit classes kept one real disk with all 17 media present. Median health scan time fell from 26.697 ms to 5.811 ms in ten pairs. Both physical tests, six disk classification cases, 233 root tests, 20 engine tests, native and automation builds and their self-tests passed. The rebuilt Mac showed 95 temperature readings with sources, a fan reading and drive health. The compact test retained the filter across 72 quick returns. Verify both hosted Mac builds.
+
 - 2026-12-13 — The [full navigation check](https://github.com/QubeTX/qube-system-diagnostics/actions/runs/49098449559) on 8977dfe passed after an Apple Silicon repeat. The M6 kept all four terminal collectors at both boundaries of the 45-second running interval and restored the terminal cleanly. Hidden app CPU reached 0.473% from launch and 0.174% after startup. Peak RSS was 101.19 MiB and physical footprint 21.52 MiB. All 75 local tests and 17 version checks passed. Check the Mac reports against [ADR 0030](../../docs/adr/0030-mac-terminal-cpu.md) and verify the packaged executable identities before closing this cycle.
 
 - 2026-12-13 — On bbc9f02 the offscreen M6 check used both modes at 650 × 420. All 72 filtered returns, 36 regular destinations, five Overview links and six thermal groups passed. The 156 layout checks retained 95 temperature channels, one drive health reading and the fan. The fan showed 32% at 2,668 RPM under load. [Foreground Mac checks](https://github.com/QubeTX/qube-system-diagnostics/actions/runs/49094224082) passed both widths, both private exports and clean shutdown after the wide Apple Silicon timing repeat. Recheck the longer route with no change to the shipping build.
@@ -94,9 +96,11 @@ The documented physical checklist passes on at least one real Mac.
 
 ## Status
 
-Verify the same startup and running CPU reports for both Mac interfaces while retaining every first visit and both window sizes.
+The M6 SSD scan now matches the physical inventory with mounted disk images. Verify the classifier on both Mac architectures and keep the Intel timing failures open.
 
 ## Activity
+
+- 2026-12-13 — The explicit M6 inventory test failed twice on e9546dc. Five mounted kernel images were unrecognized. Checking both IOKit classes kept one real disk with all 17 media present. Median health scan time fell from 26.697 ms to 5.811 ms in ten pairs. Both physical tests, six disk classification cases, 233 root tests, 20 engine tests, native and automation builds and their self-tests passed. The rebuilt Mac showed 95 temperature readings with sources, a fan reading and drive health. The compact test retained the filter across 72 quick returns. Verify both hosted Mac builds.
 
 - 2026-12-13 — The [full navigation check](https://github.com/QubeTX/qube-system-diagnostics/actions/runs/49098449559) on 8977dfe passed after an Apple Silicon repeat. The M6 kept all four terminal collectors at both boundaries of the 45-second running interval and restored the terminal cleanly. Hidden app CPU reached 0.473% from launch and 0.174% after startup. Peak RSS was 101.19 MiB and physical footprint 21.52 MiB. All 75 local tests and 17 version checks passed. Check the Mac reports against [ADR 0030](../../docs/adr/0030-mac-terminal-cpu.md) and verify the packaged executable identities before closing this cycle.
 
