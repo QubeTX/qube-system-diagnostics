@@ -36,6 +36,24 @@ before the click reached the sidebar. The new maximum catches stalls like that
 even if the other inputs are fast. Spacing out clicks by 80 ms did not reliably
 improve results. No such delay is used.
 
+## First use and live readings
+
+Start the interaction check with the same 15-second launch period as the Mac
+CPU check. Record when the initial readings arrived, check the live Overview
+and confirm focus. Do not visit any other page during that interval. Include
+the first click on every section in the measured results. The production app
+has no added delay.
+
+In a [comparison on the same machines](https://github.com/QubeTX/qube-system-diagnostics/actions/runs/49093096946),
+both Intel sizes passed after the launch interval and missed a limit when
+tested immediately. Both Apple Silicon sizes still missed timing limits in
+both orders. The launch interval defines when normal use begins. It does
+not eliminate all variation on shared hosts.
+
+Record main-thread CPU time separately to distinguish work from waits. The
+clock for a page or update continues through those waits. Check elapsed and
+drawing time against every recorded update when combining the reports.
+
 ## Verification
 
 Exercise the nine pages three times and twenty real shortcuts without discarding
@@ -47,8 +65,8 @@ pending drawing transaction before stopping the clock. Physical scanout is
 outside this measurement.
 
 Hosted checks still require both widths, both modes and twenty live refreshes
-per mode. The local two-width check retains ten refreshes per group to stay
-within a minute. A release needs all twelve groups, matching revision and
+per mode. The local two-width check retains ten refreshes per group to keep
+the check close to one minute including launch. A release needs all twelve groups, matching revision and
 binary hashes, clean shutdown, both private exports and successful functional
 checks. A quick return to Processes in the minimum-size window must retain the
 last choice, whether the user clicks or presses the shortcut.

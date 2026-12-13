@@ -477,22 +477,26 @@ final class Dashboard: NSViewController, NSSearchFieldDelegate, NSMenuDelegate, 
     let grouped = model.section.hasSummary
     let expanded = !grouped || detailsOpen
     disclosure.isHidden = !grouped
-    let count = current.rows.filter { $0.id.hasPrefix("sensor:") }.count
-    let title: String
-    switch model.section {
-    case .thermals: title = "Sensor readings"
-    case .cpu: title = "Processor readings"
-    case .memory: title = "Memory details"
-    case .disk: title = "Volumes and drive readings"
-    case .gpu: title = "Graphics adapter readings"
-    case .network: title = "Interfaces and connections"
-    default: title = "System details"
+    // Processes and Drivers have no disclosure button to draw.
+    if grouped {
+      let title: String
+      switch model.section {
+      case .thermals:
+        let count = current.rows.filter { $0.id.hasPrefix("sensor:") }.count
+        title = count > 0 ? "Sensor readings (\(count))" : "Sensor readings"
+      case .cpu: title = "Processor readings"
+      case .memory: title = "Memory details"
+      case .disk: title = "Volumes and drive readings"
+      case .gpu: title = "Graphics adapter readings"
+      case .network: title = "Interfaces and connections"
+      default: title = "System details"
+      }
+      disclosure.title = title
+      disclosure.image = NSImage(
+        systemSymbolName: expanded ? "chevron.down" : "chevron.right", accessibilityDescription: nil)
+      disclosure.imagePosition = .imageLeading
+      disclosure.state = expanded ? .on : .off
     }
-    disclosure.title = title + (model.section == .thermals && count > 0 ? " (\(count))" : "")
-    disclosure.image = NSImage(
-      systemSymbolName: expanded ? "chevron.down" : "chevron.right", accessibilityDescription: nil)
-    disclosure.imagePosition = .imageLeading
-    disclosure.state = expanded ? .on : .off
     if expanded {
       prepareDetails()
       configureSectionFilter()

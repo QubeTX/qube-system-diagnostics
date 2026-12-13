@@ -13,6 +13,37 @@ struct Metric: Equatable {
 /// A native button provides keyboard focus, accessibility activation and a
 /// single hit target for its label, live value and level indicator.
 private final class MetricButton: NSButton {
+  // The first lookup of each directional symbol can stall a page switch.
+  // Keep both arrows as small, scale-independent AppKit template images.
+  private static func transferArrow(up: Bool) -> NSImage {
+    let image = NSImage(size: NSSize(width: 16, height: 16), flipped: false) { _ in
+      let direction: CGFloat = up ? 1 : -1
+      let path = NSBezierPath(ovalIn: NSRect(x: 1.5, y: 1.5, width: 13, height: 13))
+      path.lineWidth = 1.2
+      path.lineCapStyle = .round
+      path.lineJoinStyle = .round
+      path.move(to: NSPoint(x: 8, y: 8 - 3.5 * direction))
+      path.line(to: NSPoint(x: 8, y: 8 + 3.5 * direction))
+      path.move(to: NSPoint(x: 5.25, y: 8 + 0.75 * direction))
+      path.line(to: NSPoint(x: 8, y: 8 + 3.5 * direction))
+      path.line(to: NSPoint(x: 10.75, y: 8 + 0.75 * direction))
+      NSColor.black.setStroke()
+      path.stroke()
+      return true
+    }
+    image.isTemplate = true
+    return image
+  }
+  private static let receive = transferArrow(up: false)
+  private static let send = transferArrow(up: true)
+  private static func image(for symbol: String) -> NSImage? {
+    switch symbol {
+    case "arrow.down.circle": return receive
+    case "arrow.up.circle": return send
+    default: return NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
+    }
+  }
+
   private let icon = NSImageView()
   private let name = NSTextFieldCell(textCell: "")
   private let reading = NSTextFieldCell(textCell: "")
@@ -80,7 +111,7 @@ private final class MetricButton: NSButton {
     needsDisplay = true
     let previous = metric
     if previous?.symbol != value.symbol {
-      icon.image = NSImage(systemSymbolName: value.symbol, accessibilityDescription: nil)
+      icon.image = Self.image(for: value.symbol)
     }
     metric = value
     if previous?.label != value.label {

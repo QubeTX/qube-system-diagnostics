@@ -374,31 +374,49 @@ def appkit_timings(report, product_version):
         "release_refresh_gate", "release_refresh_elapsed_gate"))
 
 
-def validate_mac_pages(row):
-    """Validate both the input route and the statistics from the individual responses."""
-    route = (["CPU", "Memory", "Disk", "GPU", "Network", "Processes", "Thermals", "Drivers", "Overview"] * 3
-             if row["kind"] == "navigation" else ["CPU", "Overview"] * 10)
-    samples = row.get("navigation_samples")
-    if not isinstance(samples, list) or len(samples) != len(route):
-        raise ValueError("Missing Mac page responses")
+def mac_samples(row, key, count):
+    samples = row.get(key)
+    if not isinstance(samples, list) or len(samples) != count:
+        raise ValueError(f"Missing Mac {key}")
     work, elapsed = [], []
-    for i, (sample, page) in enumerate(zip(samples, route)):
-        if (sample.get("section") != page or (i and sample.get("previous_section") != route[i - 1])
-                or sample.get("previous_section") == page):
-            raise ValueError("Missing or reordered Mac page change")
+    for sample in samples:
+        if not isinstance(sample, dict):
+            raise ValueError(f"Invalid Mac {key} sample")
         frame, latency = sample.get("frame_work_us"), sample.get("elapsed_us")
         # The clocks are read in sequence, as in Qualification.swift.
         if (type(frame) is not int or type(latency) is not int or min(frame, latency) <= 0
                 or frame > latency + 25):
-            raise ValueError("Invalid Mac page measurement")
+            raise ValueError(f"Invalid Mac {key} measurement")
         work.append(frame)
         elapsed.append(latency)
+    return work, elapsed
+
+
+def validate_mac_pages(row):
+    """Validate both the input route and the statistics from the individual responses."""
+    pointer = row["kind"] == "navigation"
+    route = (["CPU", "Memory", "Disk", "GPU", "Network", "Processes", "Thermals", "Drivers", "Overview"] * 3
+             if pointer else ["CPU", "Overview"] * 10)
+    work, elapsed = mac_samples(row, "navigation_samples", len(route))
+    # Later click groups start on the Processes page left by the refresh test.
+    first = ("Overview", "Processes") if pointer else ("Overview",)
+    for i, (sample, page) in enumerate(zip(row["navigation_samples"], route)):
+        previous = (route[i - 1],) if i else first
+        if sample.get("section") != page or sample.get("previous_section") not in previous:
+            raise ValueError("Missing or reordered Mac page change")
     rank = (95 * len(route) + 99) // 100 - 1
     expected = {"input_latency_n": len(route), "frame_work_n": len(route),
                 "frame_work_p95_us": sorted(work)[rank], "frame_work_total_max_us": max(work),
                 "input_latency_p95_us": sorted(elapsed)[rank], "present_elapsed_max_us": max(elapsed)}
     if any(type(row.get(k)) is not int or row[k] != v for k, v in expected.items()):
         raise ValueError("Inconsistent Mac page measurements")
+
+
+def validate_mac_refresh(row, work):
+    """Check the elapsed maximum as well as drawing time against every live update."""
+    frames, elapsed = mac_samples(row, "refresh_samples", len(work))
+    if sorted(frames) != work or max(elapsed) != row["present_elapsed_max_us"]:
+        raise ValueError("Inconsistent Mac refresh measurements")
 
 
 def validate_mac_window(report, width, *, standalone=False):
@@ -409,8 +427,15 @@ def validate_mac_window(report, width, *, standalone=False):
             or report.get("clean_shutdown") is not True
             or report.get("verified_exports") != ["redacted snapshot", "capabilities"]):
         raise ValueError(f"Incomplete Mac checks for width {width}")
-    if mac_page_policy(report["product_version"]) and report.get("rapid_return_verified") is not True:
-        raise ValueError(f"Missing compact Processes return check for width {width}")
+    if mac_page_policy(report["product_version"]):
+        if report.get("rapid_return_verified") is not True:
+            raise ValueError(f"Missing compact Processes return check for width {width}")
+        startup = report.get("startup")
+        if (not isinstance(startup, dict) or type(startup.get("interval_us")) is not int
+                or type(startup.get("overview_ready_us")) is not int
+                or not 0 < startup["overview_ready_us"] <= startup["interval_us"]
+                or startup["interval_us"] < 15_000_000):
+            raise ValueError(f"Invalid initial Overview interval for width {width}")
     for row in report["cohorts"]:
         if standalone and row["width"] != width:
             continue
@@ -436,6 +461,8 @@ def validate_mac_window(report, width, *, standalone=False):
                     or type(row["present_elapsed_max_us"]) is not int
                     or row["present_elapsed_max_us"] <= 0):
                 raise ValueError(f"Inconsistent refresh samples for {key} at width {width}")
+            if mac_page_policy(report["product_version"]):
+                validate_mac_refresh(row, work)
     if expected:
         raise ValueError(f"Missing groups for width {width}: {sorted(expected)}")
 
@@ -452,6 +479,8 @@ def combine_mac_windows(compact, wide, product_version, revision, arch):
             raise ValueError(f"Mismatched Mac binaries: {key}")
     combined = dict(compact, cohorts=compact["cohorts"] + wide["cohorts"])
     del combined["window_width"]
+    if mac_page_policy(product_version):
+        combined["startup"] = {str(r["window_width"]): r["startup"] for r in (compact, wide)}
     appkit_timings(combined, product_version)
     apply_release_acceptance(combined, product_version, "darwin")
     return combined
@@ -500,6 +529,8 @@ def qualify_appkit(binary, output, report, product_version, width=None):
                 raise RuntimeError(f"Native interaction exited {proc.returncode} without complete evidence")
             result = json.loads(evidence.read_bytes())
             report["cohorts"] = result["cohorts"]
+            if "startup" in result:
+                report["startup"] = result["startup"]
             if not result.get("complete") or len(report["cohorts"]) != (6 if width else 12):
                 raise RuntimeError(result.get("error", "Incomplete native interaction matrix"))
             reports = Path(directory) / "Library/Application Support/SD-300/reports"

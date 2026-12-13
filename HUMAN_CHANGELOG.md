@@ -6,11 +6,13 @@ The newest section describes the monitoring update and the evidence behind it.
 
 ## Less background work while monitoring
 
+- On Mac, Disk and Network can open without waiting for extra icons to load. Processes and Drivers skip work for a button those pages never show.
 - On a Mac, you can switch away from Processes and immediately come back. The sidebar follows your last click or shortcut and keeps your place when you change your mind.
 - On Linux, the process list shows each process once. Work done by its threads still counts toward its processor use.
 
 ### Behind the scenes
 
+- The Mac check lets the app start on Overview and times the first visit to every other page. We check that the Mac shows incoming and outgoing traffic separately, even when one is idle. We also check each screen update against the test summary so a long pause cannot disappear from the report.
 - Mac tests now check how long it takes to see the page you asked for, including its readings. They also flag a single long pause and check that live updates stay smooth.
 - Windows spends less effort grouping graphics activity from different apps, including on computers with two graphics cards.
 - The app waits for new readings and commands between updates. It skips extra processor details while hidden and keeps memory information up to date.

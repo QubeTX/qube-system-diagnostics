@@ -68,8 +68,10 @@
     private func settle() {
       let begin = now
       lastSettleStarted = begin
+      let layoutCPU = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
       window.contentView?.layoutSubtreeIfNeeded()
       let laidOut = now
+      phases["layoutMainCPU"] = Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - layoutCPU) / 1000
       window.displayIfNeeded()
       let drawn = now
       let commitCPU = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
@@ -119,7 +121,7 @@
     // Observe the same AppKit update that populated the page. A polling timer can
     // run after unrelated events and attribute their work to this click.
     private func awaitPage(
-      _ section: Section, table: NSTableView, keyboard: Bool, start: Double, workStart: Double
+      _ section: Section, table: NSTableView, keyboard: Bool, start: Double, workStart: Double, cpuStart: UInt64
     ) async throws -> Timing {
       func ready() -> Bool {
         guard model.section == section, model.page.title == section.title,
@@ -138,7 +140,9 @@
       }
       func presented() -> Timing {
         settle()
-        return Timing(since: start, workStart: workStart)
+        let sample = Timing(since: start, workStart: workStart)
+        phases["mainThreadCPU"] = Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - cpuStart) / 1000
+        return sample
       }
       if ready() { return presented() }
       return try await withCheckedThrowingContinuation { continuation in
@@ -239,13 +243,17 @@
         let reason = NSApp.isActive ? "another window in the app became key" : "the app is inactive"
         throw MonitorError("Lost keyboard focus before navigating to \(section.title) because \(reason).")
       }
+      // A preceding Processes refresh has its own queue and control timings.
+      // Never carry those phases into the next click or shortcut.
+      phases = [:]
       let previousSection = model.section
       let start = now
       let workStart = MainLoopWork.shared.seconds
+      let cpuStart = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
       try sendInput(section, table: table, keyboard: keyboard, start: start)
       let dispatched = now
       var sample = try await awaitPage(
-        section, table: table, keyboard: keyboard, start: start, workStart: workStart)
+        section, table: table, keyboard: keyboard, start: start, workStart: workStart, cpuStart: cpuStart)
       guard NSApp.isActive && window.isKeyWindow else {
         throw MonitorError("The app lost focus during navigation to " + section.title)
       }
@@ -292,16 +300,17 @@
                 + "visible=\(self.window.isVisible), minimized=\(self.window.isMiniaturized)"))
           }
         }
-        model.processFrameReady = { [self] start, workStart, applied in
+        model.processFrameReady = { [self] start, workStart, cpuStart, applied, costs in
           model.processFrameReady = nil
           timeout.invalidate()
           guard NSApp.isActive, window.isKeyWindow else {
             continuation.resume(throwing: MonitorError("The window lost focus during Processes refresh."))
             return
           }
-          phases = [:]
+          phases = costs
           settle()
           var sample = Timing(since: start, workStart: workStart)
+          phases["mainThreadCPU"] = Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - cpuStart) / 1000
           sample.section = .processes
           sample.phases = phases
           sample.phases["applyToSettle"] = (lastSettleStarted - applied) * 1_000_000
@@ -345,6 +354,10 @@
       row["phase_p95_us"] = breakdown
       if kind == "refresh" {
         row["frame_work_samples_us"] = work.map { Int(ceil($0)) }
+        row["refresh_samples"] = values.map { sample -> Object in
+          ["elapsed_us": Int(ceil(sample.elapsed)), "frame_work_us": Int(ceil(sample.work)),
+           "phase_us": sample.phases.mapValues { Int(ceil($0)) }]
+        }
       }
       cohorts.append(row)
     }
@@ -519,6 +532,26 @@
       else { throw MonitorError("The filtered connections page replaced the total connection count.") }
     }
 
+    private func checkTransferCards() throws {
+      let traffic: Object = ["total_download_rate": 0, "total_upload_rate": 1024,
+                             "sample": ["observation": ["status": "available"]]]
+      let topic: Object = ["availability": "available", "freshness": "current",
+                           "data": ["network": traffic]]
+      var builder = PageBuilder(.network, [1: topic], [:], Preferences())
+      let cards = builder.build().metrics
+      let grid = MetricGrid(frame: NSRect(x: 0, y: 0, width: 480, height: 92))
+      grid.show(cards)
+      grid.layoutSubtreeIfNeeded()
+      let arrows = grid.subviews.compactMap { button in
+        button.subviews.compactMap { ($0 as? NSImageView)?.image }.first
+      }
+      guard cards.map(\.label) == ["Receiving", "Sending"],
+        cards.map(\.value) == ["0 B/s", "1.0 KiB/s"],
+        visibleMetrics(grid, matching: cards), arrows.count == 2, arrows[0] !== arrows[1],
+        arrows.allSatisfy({ $0.isTemplate && $0.size.width > 0 && $0.size.height > 0 })
+      else { throw MonitorError("Network cards lost the direction or value of a transfer.") }
+    }
+
     private func checkOverviewLinks() async throws {
       for target in [Section.disk, .network, .thermals, .processes] {
         guard let metric = model.page.metrics.first(where: { $0.section == target }) else { continue }
@@ -622,6 +655,7 @@
     func run() async {
       var evidence: Object = [:]
       do {
+        let launch = now
         try checkThermalInventory()
         try checkHardwareSummaries()
         // Launch Services activates the same window that receives normal user input.
@@ -633,6 +667,21 @@
         try await until("Initial live processor and memory sample missing.", timeout: 25) {
           self.model.tooltip.contains("CPU ")
         }
+        let overviewReady = now
+        // Use the same launch interval as the running CPU check. Leave the app
+        // on Overview so the first use of every other page is still measured.
+        let remaining = launch + 15 - now
+        if remaining > 0 {
+          try await Task.sleep(nanoseconds: UInt64(ceil(remaining * 1_000_000_000)))
+        }
+        guard NSApp.isActive, window.isKeyWindow, model.section == .overview,
+          let grid: MetricGrid = view("summary-metrics", in: window.contentView),
+          !model.page.metrics.isEmpty, visibleMetrics(grid, matching: model.page.metrics)
+        else { throw MonitorError("The initial Overview lost focus or its live readings.") }
+        evidence["startup"] = [
+          "overview_ready_us": Int(ceil((overviewReady - launch) * 1_000_000)),
+          "interval_us": Int(ceil((now - launch) * 1_000_000)),
+        ]
         guard let sidebar: NSTableView = view("sections", in: window.contentView),
           sidebar.accessibilityLabel() == "Diagnostic sections",
           sidebar.numberOfRows == Section.allCases.count,
@@ -686,6 +735,8 @@
           try await Task.sleep(nanoseconds: 6_000_000_000)
           try capturePreview("SD300_OVERVIEW_PREVIEW")
         }
+        // Exercise the real buttons after measuring each page's first visit.
+        try checkTransferCards()
         try await checkOverviewLinks()
         try await checkDetailDisclosures()
         _ = try await select(.thermals, keyboard: true)

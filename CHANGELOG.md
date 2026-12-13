@@ -4,6 +4,8 @@ All notable changes to SD-300 will be documented in this file.
 
 ## 4.2.1
 
+- Reuse the Mac sidebar drive image for mounted volumes, draw upload and download arrows with two AppKit template images, and skip invisible disclosure work on Processes and Drivers. The first Disk and Network visits on wide Apple Silicon spent [96.9 and 165.9 ms](https://github.com/QubeTX/qube-system-diagnostics/actions/runs/49091790213) looking up symbols. [Both lookups fell below 1 ms](https://github.com/QubeTX/qube-system-diagnostics/actions/runs/49092407459). Check separate native transfer controls with a measured zero and a nonzero rate.
+- Record initial Mac readings and check the live Overview during a 15-second launch period. Time every first page visit after launch. Record the time spent on the main thread alongside elapsed time for every Mac input and live refresh. Recompute the longest elapsed refresh from the individual samples and reject missing or inconsistent reports.
 - Track the latest sidebar or keyboard request independently of the displayed Mac page. A quick return preserves the current filter and selection. Exercise both routes at 650 × 420.
 - Measure AppKit page presentation from input through the responding commit. Verify populated Process cells, 27 clicks and 20 keyboard samples per mode and size. [ADR 0029](docs/adr/0029-mac-page-response.md) requires 52 ms input p95 and a 102 ms maximum per page change. Keep live update drawing p95 at 18.7 ms and preserve the original verdicts.
 - Linux GUI and terminal process collection now skip per-thread task enumeration. Retain every process and its aggregate CPU and memory counters. A native test checks that both views retain the process and omit the worker thread.

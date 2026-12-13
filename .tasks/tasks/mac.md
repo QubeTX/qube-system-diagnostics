@@ -14,6 +14,8 @@ The documented physical checklist passes on at least one real Mac.
 
 ## Verification
 
+- 2026-12-13 — [PR 22](https://github.com/QubeTX/qube-system-diagnostics/pull/22) at 5266b4d passed all 12 groups on the M6. At 650 × 420 both a click and Command-7 kept the filtered Processes selection. [CI](https://github.com/QubeTX/qube-system-diagnostics/actions/runs/49091026829) kept both returns, exports and clean shutdown on all four Mac windows. The local icon experiment passed the first 27 clicks before losing focus. A later attempt completed five groups before the window was minimized. Neither partial run qualified. Offscreen AppKit controls retained distinct receiving and sending arrows in light and dark mode. Check the final build on both Mac architectures.
+
 - 2026-12-13 — M6 with 5d7269a and a native regression check failed with “The return click to Processes was ignored.” Both mouse and shortcut returns passed at 650 × 420 after the fix. That run later lost focus under load. Another attempt timed out during live updates. Diagnostic 9eee861 in [49090921213](https://github.com/QubeTX/qube-system-diagnostics/actions/runs/49090921213) now checks the active process filter and selected row and reports refresh timeouts with the window and sampling state. Recheck the full run on a quiet M6.
 
 - 2026-12-12 — Published e271148 from #19 after exact CI 48945807366 passed all 17 jobs. Windows 48946535003, macOS 48946535041 and Linux 48946534953 passed. Run 48950622675 published the crate and GitHub release and passed the public upgrade path. Verified 59 asset hashes, 26 signed subjects, the signed PKG and all 17 download links after site deployment 483df8b. Updated the M6 managed installation from 4.1.0. The CLI, app and engine matched the published files. Gatekeeper accepted the app and the engine self-test reported aarch64. Both GUI opens used one process. The installed terminal passed 36 section, mode and size checks in each of the standard and ASCII runs. Both restored the terminal. The live scan found 95 temperatures and a stopped fan at 0%. Native PKG lifecycle tests ran on both hosted Mac architectures.
@@ -88,9 +90,11 @@ The documented physical checklist passes on at least one real Mac.
 
 ## Status
 
-Reproduced and corrected the ignored return click in compact Processes. Check the retained filter and selection on the M6 and both hosted Mac architectures.
+Both compact return paths passed on the M6 and all four hosted Mac windows. Verify the first visits after reducing icon work.
 
 ## Activity
+
+- 2026-12-13 — [PR 22](https://github.com/QubeTX/qube-system-diagnostics/pull/22) at 5266b4d passed all 12 groups on the M6. At 650 × 420 both a click and Command-7 kept the filtered Processes selection. [CI](https://github.com/QubeTX/qube-system-diagnostics/actions/runs/49091026829) kept both returns, exports and clean shutdown on all four Mac windows. The local icon experiment passed the first 27 clicks before losing focus. A later attempt completed five groups before the window was minimized. Neither partial run qualified. Offscreen AppKit controls retained distinct receiving and sending arrows in light and dark mode. Check the final build on both Mac architectures.
 
 - 2026-12-13 — M6 with 5d7269a and a native regression check failed with “The return click to Processes was ignored.” Both mouse and shortcut returns passed at 650 × 420 after the fix. That run later lost focus under load. Another attempt timed out during live updates. Diagnostic 9eee861 in [49090921213](https://github.com/QubeTX/qube-system-diagnostics/actions/runs/49090921213) now checks the active process filter and selected row and reports refresh timeouts with the window and sampling state. Recheck the full run on a quiet M6.
 

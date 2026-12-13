@@ -306,8 +306,7 @@ struct PageBuilder {
     case .disk:
       let volumes = slow.object("disk").objects("partitions")
       if live(3), !volumes.isEmpty {
-        page.metrics.append(metric("Mounted volumes", String(volumes.count), "", .disk,
-                                   symbol: "externaldrive"))
+        page.metrics.append(metric("Mounted volumes", String(volumes.count), "", .disk))
       }
       for p in volumes {
         let name = p.text("mount_point") ?? p.text("name") ?? "Volume"
