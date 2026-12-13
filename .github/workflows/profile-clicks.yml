@@ -1,4 +1,4 @@
-name: Confirm the actual native frame used for both window widths
+name: Verify temporary Mac desktop sizing and restoration
 on:
   push:
     branches: [codex/sd300-421-navigation-trace]
@@ -37,7 +37,9 @@ jobs:
           tar -xf appkit.tar
           test "$(cat revision)" = "8e13b63c91a7d2712f559464c33a1eef1e63d473"
           test "$(uname -m)" = '${{ matrix.arch }}'
-      - name: Read available desktop dimensions and trace the actual app during both modes
+      - name: Verify full hosted desktop and restore the original size
+        env:
+          SD300_RUNNER_ENVIRONMENT: ${{ runner.environment }}
         timeout-minutes: 3
         run: |
           set -euo pipefail
@@ -54,7 +56,57 @@ jobs:
           let data = try JSONSerialization.data(withJSONObject:result, options: [.sortedKeys])
           print(String(data:data,encoding:.utf8)!)
           SWIFT
-          swift screen.swift > target/desktop.json
+          cat > with-macos-test-display.swift <<'SWIFT'
+          // Run only on the disposable GitHub-hosted Mac. The test needs room for
+          // 1180 × 760 points of content, the window title bar, the menu bar and Dock.
+          import AppKit
+          
+          func fail(_ reason: String) -> Never {
+            FileHandle.standardError.write(Data(("Mac interaction display: \(reason)\n").utf8))
+            exit(1)
+          }
+          
+          let environment = ProcessInfo.processInfo.environment
+          guard environment["GITHUB_ACTIONS"] == "true", environment["RUNNER_OS"] == "macOS",
+                environment["SD300_RUNNER_ENVIRONMENT"] == "github-hosted",
+                CommandLine.arguments.count > 1 else {
+            fail("This helper is only for a GitHub-hosted Mac test job.")
+          }
+          guard let screen = NSScreen.main else { fail("No desktop is available.") }
+          let space = screen.visibleFrame
+          if space.width < 1180 || space.height < 800 {
+            let display = CGMainDisplayID()
+            let modes = CGDisplayCopyAllDisplayModes(display, nil) as? [CGDisplayMode] ?? []
+            let candidates = modes.filter { $0.width >= 1280 && $0.height >= 960 }
+            guard let mode = candidates.min(by: { $0.width * $0.height < $1.width * $1.height }) else {
+              fail("No suitable mode for the 1180 × 760 content area. Found \(space).")
+            }
+            var change: CGDisplayConfigRef?
+            guard CGBeginDisplayConfiguration(&change) == .success else { fail("Could not begin configuration.") }
+            let status = CGConfigureDisplayWithDisplayMode(change, display, mode, nil)
+            guard status == .success else {
+              CGCancelDisplayConfiguration(change)
+              fail("Mode selection failed with \(status.rawValue).")
+            }
+            // kCGConfigureForAppOnly (0). Quartz restores the original desktop when
+            // this wrapper exits, including when a child measurement fails.
+            let applied = CGCompleteDisplayConfiguration(change, CGConfigureOption(rawValue: 0))
+            guard applied == .success else { fail("Could not apply temporary mode (\(applied.rawValue)).") }
+            print("Hosted Mac test desktop \(mode.width) × \(mode.height), previously \(screen.frame.size).")
+          } else {
+            print("Using existing hosted Mac desktop with \(space.size) available.")
+          }
+          
+          let test = Process()
+          test.executableURL = URL(fileURLWithPath: "/usr/bin/env")
+          test.arguments = Array(CommandLine.arguments.dropFirst())
+          try test.run()
+          test.waitUntilExit()
+          exit(test.terminationStatus)
+          SWIFT
+          swiftc -warnings-as-errors with-macos-test-display.swift -o with-display
+          swiftc screen.swift -o check-screen
+          ./check-screen > target/before.json
           python - <<'PY'
           from pathlib import Path
           import os
@@ -80,9 +132,27 @@ jobs:
           p.write_text(s.replace(before,after))
           compile(p.read_text(),str(p),"exec")
           PY
+          cat > run.sh <<'SH'
+          set -euo pipefail
+          ./check-screen > target/desktop.json
           python scripts/qualify-gui-interaction.py target/interaction/sd300-gui \
             --mac-width ${{ matrix.width }} --revision "$GITHUB_SHA" \
             --output target/window-${{ matrix.width }}.json
+          SH
+          result=0
+          ./with-display bash run.sh || result=$?
+          ./check-screen > target/after.json
+          python - <<'PY'
+          import json,os
+          from pathlib import Path
+          before, during, after = [json.loads(Path('target/'+n+'.json').read_text()) for n in ('before','desktop','after')]
+          print("Screens", before['screen'], during['screen'], after['screen'])
+          assert before['screen']==after['screen'] and during['visible'][0]>=1180 and during['visible'][1]>=800
+          frames=json.loads(Path('target/frames.json').read_text())
+          stable=[r['sizes'] for r in frames if 18<r['offset']<55]
+          assert len(stable)>40 and all({'width':${{ matrix.width }},'height':788} in r for r in stable), stable[:3]
+          PY
+          exit "$result"
       - uses: actions/upload-artifact@v6
         if: always()
         with:
@@ -91,4 +161,6 @@ jobs:
             target/window-*.json
             target/desktop.json
             target/frames.json
+            target/before.json
+            target/after.json
           if-no-files-found: error
