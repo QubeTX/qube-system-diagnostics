@@ -133,7 +133,7 @@ final class ReadingTable: NSObject, NSTableViewDataSource, NSTableViewDelegate {
   func makeView() -> NSScrollView {
     let table = NSTableView()
     table.usesAutomaticRowHeights = false
-    table.usesAlternatingRowBackgroundColors = true
+    table.usesAlternatingRowBackgroundColors = false
     table.allowsMultipleSelection = false
     table.identifier = NSUserInterfaceItemIdentifier("readings")
     table.setAccessibilityLabel("Diagnostic readings")
