@@ -97,3 +97,30 @@ the check close to one minute including launch. A release needs all twelve group
 binary hashes, clean shutdown, both private exports and successful functional
 checks. A quick return to Processes in the minimum-size window must retain the
 last choice, whether the user clicks or presses the shortcut.
+
+## Verify the actual window
+
+The Apple Silicon runner opened a 1024 × 768 point desktop with only
+1024 × 681 points of usable space. [Checking the live frames](https://github.com/QubeTX/qube-system-diagnostics/actions/runs/49110173539)
+found the requested widths, but each window was 684 points tall including
+its title bar. The 1180-point frame also extended beyond the desktop. Intel
+showed the expected 1180 × 788 frame. Earlier measurements describe what
+ran on those hosts. They cannot prove the full content size.
+
+On a GitHub-hosted Mac only, run the interaction test in a temporary display
+mode if the original desktop is too small for the larger window. Use the
+smallest suitable mode of at least 1280 × 960 points. Quartz restores the
+desktop when the wrapper exits, including on a failed check. The
+[display trial](https://github.com/QubeTX/qube-system-diagnostics/actions/runs/49110580250)
+confirmed 950 × 788 and 1180 × 788 frames on Apple Silicon and restored
+the original desktop on both machines. It left the larger Intel desktop
+alone. Wide Apple Silicon and Intel still missed timing limits. Changing
+the desktop establishes coverage. It does not excuse delays.
+
+Check the actual content and usable desktop before each mode and when
+recording each timing group. Require fully visible 950 × 760 and 1180 × 760
+content in both modes. Repeat the quick return to Processes once with
+650 × 420 content and once with a 650 × 420 outer frame. The title bar
+reduces the height available for the controls in the latter test. Save
+both measurements per host and verify the dimensions again when combining
+reports. The app and local test command never change display settings.

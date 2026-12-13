@@ -14,6 +14,8 @@ The documented physical checklist passes on at least one real Mac.
 
 ## Verification
 
+- 2026-12-13 — The [desktop measurement](https://github.com/QubeTX/qube-system-diagnostics/actions/runs/49110173539) on 27d67a6 showed 950 × 684 and 1180 × 684 Apple Silicon frames throughout 96 samples per size, despite a requested content height of 760. Intel had a full-height 1180 × 788 window. The [temporary mode test](https://github.com/QubeTX/qube-system-diagnostics/actions/runs/49110580250) verified full height in 97 and 96 Apple Silicon observations and restored both original desktops. Intel kept its display. The M6 offscreen minimum frame had 650 × 388 content. Verified 72 filtered returns, 36 ordinary visits, five Overview actions, six sensor groups and 97 readings there. The ARM64 automation wrapper, 80 script tests, product version checks and workflow validation passed. Check real focus and private exports on both hosted architectures using the dimensions reported by AppKit.
+
 - 2026-12-13 — Tested 27d67a6 on the M6 in both modes at 950 and 1180 points, including compact returns at 650 × 420. All 180 clicks, 80 shortcuts and 80 live updates passed with a 14.565 ms longest page switch. The installed and proposed terminals completed 216 combined visits across three sizes. [PR #21](https://github.com/QubeTX/qube-system-diagnostics/pull/21) supplied the dashboard check. Both CPU timing and real dashboard dimensions must now qualify. Verify both Mac architectures on the combined source.
 
 - 2026-12-13 — Rechecked installed e271148 using the macOS accessibility tree. All eight cards exposed labels and current values. Fan speed showed 30% and 0% at different times. The fan card opened Thermals and Fan 1 filtered the inventory to Fans. Command-7 and Command-F focused the Processes search and filtering found the GUI and collectors. Command-1 returned to Overview. Settings displayed the menu bar and background options enabled and login disabled. No startup settings changed. Test spoken feedback separately.
@@ -100,9 +102,11 @@ The documented physical checklist passes on at least one real Mac.
 
 ## Status
 
-The physical M6 passed both foreground windows, keyboard focus and exports on 27d67a6. Check the hosted windows and resource reports with the merged dashboard size test. Keep hands-on PKG and VoiceOver steps separate.
+Check actual AppKit content, minimum outer frames and both return paths on the two Mac architectures. Keep previous clipped-window evidence separate from complete foreground runs.
 
 ## Activity
+
+- 2026-12-13 — The [desktop measurement](https://github.com/QubeTX/qube-system-diagnostics/actions/runs/49110173539) on 27d67a6 showed 950 × 684 and 1180 × 684 Apple Silicon frames throughout 96 samples per size, despite a requested content height of 760. Intel had a full-height 1180 × 788 window. The [temporary mode test](https://github.com/QubeTX/qube-system-diagnostics/actions/runs/49110580250) verified full height in 97 and 96 Apple Silicon observations and restored both original desktops. Intel kept its display. The M6 offscreen minimum frame had 650 × 388 content. Verified 72 filtered returns, 36 ordinary visits, five Overview actions, six sensor groups and 97 readings there. The ARM64 automation wrapper, 80 script tests, product version checks and workflow validation passed. Check real focus and private exports on both hosted architectures using the dimensions reported by AppKit.
 
 - 2026-12-13 — Tested 27d67a6 on the M6 in both modes at 950 and 1180 points, including compact returns at 650 × 420. All 180 clicks, 80 shortcuts and 80 live updates passed with a 14.565 ms longest page switch. The installed and proposed terminals completed 216 combined visits across three sizes. [PR #21](https://github.com/QubeTX/qube-system-diagnostics/pull/21) supplied the dashboard check. Both CPU timing and real dashboard dimensions must now qualify. Verify both Mac architectures on the combined source.
 

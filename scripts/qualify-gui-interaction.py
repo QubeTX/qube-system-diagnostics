@@ -75,6 +75,27 @@ def mac_live_limits_met(report):
                     for row in rows if row["kind"] == "keyboard"))
 
 
+def mac_window_fits(view, width, height, *, frame=False):
+    """Validate AppKit measurements independently of the requested test size."""
+    fields = ("width", "height", "frame_width", "frame_height", "desktop_width", "desktop_height")
+    if (not isinstance(view, dict) or view.get("fully_visible") is not True
+            or any(type(view.get(key)) is not int or view[key] <= 0 for key in fields)):
+        return False
+    target = ("frame_width", "frame_height") if frame else ("width", "height")
+    return ((view[target[0]], view[target[1]]) == (width, height)
+            and view["width"] <= view["frame_width"] <= view["desktop_width"]
+            and view["height"] < view["frame_height"] <= view["desktop_height"])
+
+
+def mac_compact_checks(windows):
+    return (isinstance(windows, list) and len(windows) == 2
+            and mac_window_fits(windows[0], 650, 420)
+            and mac_window_fits(windows[1], 650, 420, frame=True)
+            # The same titled window is resized between the two checks.
+            and windows[0]["frame_height"] - 420 == 420 - windows[1]["height"]
+            and windows[0]["frame_width"] == windows[1]["width"] == 650)
+
+
 def apply_release_acceptance(report, product_version, platform):
     """Keep timing failures visible under explicit, exact-version release decisions."""
     expected = {(kind, width, 760, mode)
@@ -86,7 +107,13 @@ def apply_release_acceptance(report, product_version, platform):
         (row.get("kind"), row.get("width"), row.get("height"), row.get("mode"))
         for row in cohorts} == expected
     if platform == "darwin" and mac_page_policy(product_version):
-        complete = (complete and report.get("rapid_return_verified") is True
+        windows = report.get("compact_windows")
+        if isinstance(windows, dict):
+            compact_ok = all(mac_compact_checks(windows.get(key)) for key in ("950", "1180"))
+        else:
+            compact_ok = mac_compact_checks(windows)
+        complete = (complete and compact_ok and report.get("rapid_return_verified") is True
+                    and all(mac_window_fits(row.get("viewport"), row["width"], 760) for row in cohorts)
                     and report.get("verified_exports") == ["redacted snapshot", "capabilities"])
     report["passed"] = bool(complete and report.get("timing_passed") and report.get("clean_shutdown")
                             and "failure_type" not in report)
@@ -436,7 +463,8 @@ def validate_mac_window(report, width, *, standalone=False):
             or report.get("verified_exports") != ["redacted snapshot", "capabilities"]):
         raise ValueError(f"Incomplete Mac checks for width {width}")
     if mac_page_policy(report["product_version"]):
-        if report.get("rapid_return_verified") is not True:
+        if (report.get("rapid_return_verified") is not True
+                or not mac_compact_checks(report.get("compact_windows"))):
             raise ValueError(f"Missing compact Processes return check for width {width}")
         startup = report.get("startup")
         if (not isinstance(startup, dict) or type(startup.get("interval_us")) is not int
@@ -451,6 +479,8 @@ def validate_mac_window(report, width, *, standalone=False):
         if row["width"] != width or row["height"] != 760 or key not in expected:
             raise ValueError(f"Unexpected or duplicate Mac interaction group at width {width}")
         expected.remove(key)
+        if mac_page_policy(report["product_version"]) and not mac_window_fits(row.get("viewport"), width, 760):
+            raise ValueError(f"Missing or clipped AppKit window for {key} at {width} × 760")
         if row["kind"] != "refresh" and mac_page_policy(report["product_version"]):
             validate_mac_pages(row, standalone=standalone)
             continue
@@ -488,7 +518,8 @@ def combine_mac_windows(compact, wide, product_version, revision, arch):
     combined = dict(compact, cohorts=compact["cohorts"] + wide["cohorts"])
     del combined["window_width"]
     if mac_page_policy(product_version):
-        combined["startup"] = {str(r["window_width"]): r["startup"] for r in (compact, wide)}
+        for field in ("startup", "compact_windows"):
+            combined[field] = {str(r["window_width"]): r[field] for r in (compact, wide)}
     appkit_timings(combined, product_version)
     apply_release_acceptance(combined, product_version, "darwin")
     return combined
@@ -537,8 +568,9 @@ def qualify_appkit(binary, output, report, product_version, width=None):
                 raise RuntimeError(f"Native interaction exited {proc.returncode} without complete evidence")
             result = json.loads(evidence.read_bytes())
             report["cohorts"] = result["cohorts"]
-            if "startup" in result:
-                report["startup"] = result["startup"]
+            for field in ("startup", "compact_windows"):
+                if field in result:
+                    report[field] = result[field]
             if not result.get("complete") or len(report["cohorts"]) != (6 if width else 12):
                 raise RuntimeError(result.get("error", "Incomplete native interaction matrix"))
             reports = Path(directory) / "Library/Application Support/SD-300/reports"

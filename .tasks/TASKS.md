@@ -12,9 +12,9 @@
 ## To-Do
 
 ## Active
-- [ ] **Restore original CPU and memory budgets after v4** - Require the real Mac dashboard at both checkpoints. Recheck the six targets with the standing 45-second CPU rule and the shared visibility test. (owner codex) #r17
-- [ ] **Qualify Apple Silicon and ship the native macOS interface** - The physical M6 passed both foreground windows, keyboard focus and exports on 27d67a6. Check the hosted windows and resource reports with the merged dashboard size test. Keep hands-on PKG and VoiceOver steps separate. (owner codex) #mac
-- [ ] **Restore original frame and input targets after v4** - Mac controls passed on the M6. Resolve the varying Intel and Apple Silicon delays on 27d67a6. Check delivery and display against a separate process on fresh machines. (owner codex) #r16
+- [ ] **Restore original CPU and memory budgets after v4** - Retain the M6 Overview goal miss and the short hosted overruns. Complete six-target 45-second resource tests with no changes to sampling or CPU limits. (owner codex) #r17
+- [ ] **Qualify Apple Silicon and ship the native macOS interface** - Check actual AppKit content, minimum outer frames and both return paths on the two Mac architectures. Keep previous clipped-window evidence separate from complete foreground runs. (owner codex) #mac
+- [ ] **Restore original frame and input targets after v4** - Verify both complete Mac viewports. Inspect the wide Intel Processes delay and Linux GNU x86-64 drawing on the same source. No timing changes for this cycle. (owner codex) #r16
 - [ ] **Replace SD-300 app/tray identity and fix Windows icon delivery** - PUBLIC in v3.1.3 with selected artwork, embedded Win32 identity, cross-platform packages, and update/uninstall proof; only the operator-visible Windows taskbar/Alt+Tab/tray appearance check remains (ms #v3n) (owner codex) #n7k
   - [x] Reconstruct the current artwork and Windows icon-delivery failure
     > Confirmed the managed updater installed icon.png; the executable resource and IMAGE_ICON runtime paths are the failures.

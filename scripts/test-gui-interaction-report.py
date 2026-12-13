@@ -140,9 +140,15 @@ class ReleaseAcceptanceTests(unittest.TestCase):
     def page_window(self, width, version="4.2.1"):
         report = self.window(width)
         report["product_version"] = version
+        def viewport(w, h):
+            return dict(width=w, height=h, frame_width=w, frame_height=h+28, desktop_width=1280,
+                        desktop_height=862, fully_visible=True)
+
         report["rapid_return_verified"] = True
+        report["compact_windows"] = [viewport(650, 420), viewport(650, 392)]
         report["startup"] = dict(overview_ready_us=800_000, interval_us=15_000_000)
         for row in report["cohorts"]:
+            row["viewport"] = viewport(width, 760)
             if row["kind"] == "refresh":
                 row["refresh_samples"] = [dict(frame_work_us=v, elapsed_us=v + 1000)
                                           for v in row["frame_work_samples_us"]]
@@ -213,6 +219,49 @@ class ReleaseAcceptanceTests(unittest.TestCase):
             row["navigation_samples"][i]["elapsed_us"] = row["input_latency_p95_us"] = 52001
             result = interaction.combine_mac_windows(bad, self.page_window(1180), "4.2.1", "abc", "arm64")
             self.assertFalse(result["release_accepted"])
+
+    def test_mac_interactions_use_the_actual_content_area_and_visible_desktop(self):
+        for version in ("4.2.1", "5.0.0"):
+            for width in (950, 1180):
+                for i in range(6):
+                    for bad in (None, {}, {"width": width - 1}, {"height": 656, "frame_height": 684},
+                                {"height": True}, {"frame_height": 684}, {"frame_width": 900},
+                                {"desktop_height": 681}, {"desktop_width": width - 1},
+                                {"fully_visible": 1}, {"fully_visible": False}):
+                        with self.subTest(version=version, width=width, group=i, bad=bad):
+                            report = self.page_window(width, version)
+                            group = report["cohorts"][i]
+                            if bad is None:
+                                group.pop("viewport")
+                            elif not bad:
+                                group["viewport"] = {}
+                            else:
+                                group["viewport"].update(bad)
+                            with self.assertRaisesRegex(ValueError, "AppKit window"):
+                                interaction.validate_mac_window(report, width)
+
+    def test_mac_checks_minimum_frame_and_content_separately(self):
+        compact, wide = self.page_window(950), self.page_window(1180)
+        merged = interaction.combine_mac_windows(compact, wide, "4.2.1", "abc", "arm64")
+        self.assertEqual(merged["compact_windows"],
+                         {"950": compact["compact_windows"], "1180": wide["compact_windows"]})
+        for i in (0, 1):
+            for bad in (None, {"width": 640, "frame_width": 640}, {"frame_height": 421},
+                        {"desktop_height": 410}, {"fully_visible": False}):
+                report = copy.deepcopy(wide)
+                if bad is None:
+                    report["compact_windows"].pop(i)
+                else:
+                    report["compact_windows"][i].update(bad)
+                with self.assertRaisesRegex(ValueError, "compact Processes"):
+                    interaction.combine_mac_windows(compact, report, "4.2.1", "abc", "arm64")
+        for change in (lambda d: d.pop("compact_windows"),
+                       lambda d: d["compact_windows"].pop("950"),
+                       lambda d: d["cohorts"][-1].pop("viewport")):
+            changed = copy.deepcopy(merged)
+            change(changed)
+            interaction.apply_release_acceptance(changed, "4.2.1", "darwin")
+            self.assertFalse(changed["release_accepted"])
 
     def test_local_mac_windows_share_one_click_counter(self):
         local = self.page_window(950)

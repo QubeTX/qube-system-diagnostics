@@ -328,14 +328,39 @@
       }
     }
 
+    // AppKit can constrain a requested content size to the hosted desktop.
+    // Check the live window outside the timed interval, including its title bar.
+    private func measuredWindow(_ width: Int, _ height: Int, frame: Bool = false) throws -> Object {
+      guard let content = window.contentView?.bounds.size, let screen = window.screen else {
+        throw MonitorError("The AppKit window has no screen or content.")
+      }
+      let available = screen.visibleFrame
+      let actual = window.frame
+      guard (frame ? actual.size : content) == NSSize(width: width, height: height),
+        window.isVisible, !window.isMiniaturized, available.contains(actual)
+      else {
+        throw MonitorError(
+          "Expected \(width) × \(height) \(frame ? "window" : "content") fully on screen. "
+            + "Content \(content), window \(actual), available desktop \(available).")
+      }
+      return [
+        "width": Int(content.width), "height": Int(content.height),
+        "frame_width": Int(actual.width), "frame_height": Int(actual.height),
+        "desktop_width": Int(available.width), "desktop_height": Int(available.height),
+        "fully_visible": true,
+      ]
+    }
+
     private func record(_ values: [Timing], _ kind: String, _ width: Int, _ mode: String) throws {
       guard values.count >= (kind == "refresh" ? 10 : 18), values.allSatisfy({ $0.work > 0 && $0.work <= $0.elapsed + 25 })
       else { throw MonitorError("Invalid " + kind + " timing cohort.") }
       let work = values.map(\.work).sorted()
       let elapsed = values.map(\.elapsed).sorted()
       let rank = Int(ceil(Double(values.count) * 0.95)) - 1
+      let viewport = try measuredWindow(width, 760)
       var row: Object = [
         "kind": kind, "width": width, "height": 760, "mode": mode, "frame_work_n": values.count,
+        "viewport": viewport,
         "frame_work_p95_us": Int(ceil(work[rank])),
         "frame_work_total_max_us": Int(ceil(work.last!)),
         "present_elapsed_max_us": Int(ceil(elapsed.last!)),
@@ -710,10 +735,12 @@
         let refreshCount = 20 / widths.count
         for width in widths {
           window.setContentSize(NSSize(width: width, height: 760))
+          window.center()
           settle()
           await Task.yield()
           settle()
           for mode in ["User mode", "Technician mode"] {
+            _ = try measuredWindow(width, 760)
             model.change { $0.audience_mode = mode == "User mode" ? "user" : "technician" }
             var nav: [Timing] = []
             var keyboard: [Timing] = []
@@ -801,8 +828,18 @@
           }
         }
         window.setContentSize(NSSize(width: 650, height: 420))
+        window.center()
         settle()
+        let compact = try measuredWindow(650, 420)
         try await checkRapidReturn(sidebar)
+        // minSize is the entire frame. Its content is shorter by the title bar.
+        _ = try await select(.memory, keyboard: true)
+        window.setFrame(NSRect(origin: window.frame.origin, size: window.minSize), display: true)
+        settle()
+        let minimum = try measuredWindow(650, 420, frame: true)
+        try await checkRapidReturn(sidebar)
+        _ = try measuredWindow(650, 420, frame: true)
+        evidence["compact_windows"] = [compact, minimum]
         evidence["rapid_return_verified"] = true
         for section in Section.allCases {
           _ = try await select(section, keyboard: false)
