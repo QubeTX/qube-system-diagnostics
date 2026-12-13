@@ -4,6 +4,7 @@ All notable changes to SD-300 will be documented in this file.
 
 ## 4.2.1
 
+- Verify 11d8e3f on the M6. Both launch paths declined five incomplete bundle layouts. All 300 AppKit samples and six local resource checks passed. Retain the launch-inclusive 2.299% Overview CPU result above its 2% goal alongside the 1.699% running result.
 - Check for a nonempty executable and adjacent engine before launching a Mac bundle or starting its update self-test. A missing engine previously caused a macOS loader abort during same-version repair. Keep the live self-test for complete bundles.
 - Record the M6 results and the [first PR attempt](https://github.com/QubeTX/qube-system-diagnostics/actions/runs/49162266552/attempts/1) for ab7058f. All controls passed. One hosted Disk visit took 423.220 ms and exceeded the 250 ms limit. Preserve the separate timing, CPU and memory results in the task records.
 - Reconcile the [Windows handoff](docs/agents/handoff/2026-12-13-001-sd300-mac-timing.md) with the M6 and apply [ADR 0031](docs/adr/0031-hosted-mac-responsiveness.md) to paired Mac checks on shared GitHub runners. Recompute per-page, 80th percentile, 95th percentile and worst-case bounds from all samples. Preserve the physical Mac verdict and every functional check.

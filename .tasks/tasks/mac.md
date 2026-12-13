@@ -14,6 +14,8 @@ The documented physical checklist passes on at least one real Mac.
 
 ## Verification
 
+- 2026-12-13 — 11d8e3f, M6. A clean release build reproduced the measured CLI byte for byte (c58f336b3ce6). The real CLI and the installation check declined to launch with a missing, empty, directory or broken-link engine, or a missing executable. A complete bundle passed its live self-test. The scanner returned 95 sourced temperatures plus a 32.85 °C drive, a stopped fan, five storage volumes and 25 capabilities. Both schemas passed.
+
 - 2026-12-13 — A temporary 4.2.0 repair removed the engine and macOS recorded a missing-library abort before the app could enter its self-test. Repair restored the files. The regression test failed on ab7058f. With the fix, missing and empty engines, a directory in place of the library and a missing executable all prevented discovery. A separate launch marker confirmed neither Open nor the self-test ran. The complete app passed a live check.
 
 - 2026-12-13 — The M6 ran the release build of ab7058f. Verified 180 clicks, 80 shortcuts, 40 live redraws, both minimum sizes, rapid return, exports and shutdown. Slowest action 19.183 ms. All 252 ASCII and Unicode terminal actions passed. The scanner returned 95 temperatures plus SSD temperature, fan percentage and 25 capabilities. Both the drive comparison and duplicate sensor test passed.
@@ -120,9 +122,11 @@ The documented physical checklist passes on at least one real Mac.
 
 ## Status
 
-Verify Mac repair without launching an incomplete bundle, then check the published app and CLI.
+The repaired Mac launcher passed on the M6. Check signed packages and the public update when ready.
 
 ## Activity
+
+- 2026-12-13 — 11d8e3f. The isolated 4.2.0 repair was the source of the loader abort at 15:19:13 Central. The installed copy was unchanged. Check the public installer in a temporary home before updating the real Mac.
 
 - 2026-12-13 — The [previous candidate](https://github.com/QubeTX/qube-system-diagnostics/actions/runs/49162392407) passed but the temporary installation exposed a real repair bug. Repeat all required checks on the fix. Exercise the public repair in an isolated home and compare crash reports.
 

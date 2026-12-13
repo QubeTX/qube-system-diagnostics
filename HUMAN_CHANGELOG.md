@@ -14,6 +14,7 @@ The newest section describes the monitoring update and the evidence behind it.
 
 ### Behind the scenes
 
+- We tried opening and repairing several damaged copies on a Mac. The program recognized the missing files before opening the window. We also checked keyboard shortcuts, readings and resource use with the window open and hidden.
 - The Mac updater now checks for missing app files before it tries to open the app. This avoids a crash message while it repairs the installation.
 - We kept the results from a slow page change on a shared test Mac alongside the checks on a physical Mac. That lets us see whether the same delay happens again.
 - The Mac speed tests now check each page on its own. On shared test machines, they allow an occasional delay while catching repeated slowdowns and long freezes. The stricter checks still apply on a personal Mac.

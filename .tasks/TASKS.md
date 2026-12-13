@@ -11,9 +11,9 @@
 ## To-Do
 
 ## Active
-- [ ] **Restore original CPU and memory budgets after v4** - Repeat the 18 resource checks for the Mac repair fix with the same limits. (owner codex) #r17
-- [ ] **Qualify Apple Silicon and ship the native macOS interface** - Verify Mac repair without launching an incomplete bundle, then check the published app and CLI. (owner codex) #mac
-- [ ] **Restore original frame and input targets after v4** - Recheck both Mac architectures on the repair fix. Keep the physical limits and ADR 0031 separate. (owner codex) #r16
+- [ ] **Restore original CPU and memory budgets after v4** - Six M6 resource results passed. Check the complete resource matrix on the same source. (owner codex) #r17
+- [ ] **Qualify Apple Silicon and ship the native macOS interface** - The repaired Mac launcher passed on the M6. Check signed packages and the public update when ready. (owner codex) #mac
+- [ ] **Restore original frame and input targets after v4** - M6 navigation and terminal input passed on the correction. Compare both hosted Mac builds. (owner codex) #r16
 - [ ] **Replace SD-300 app/tray identity and fix Windows icon delivery** - PUBLIC in v3.1.3 with selected artwork, embedded Win32 identity, cross-platform packages, and update/uninstall proof; only the operator-visible Windows taskbar/Alt+Tab/tray appearance check remains (ms #v3n) (owner codex) #n7k
   - [x] Reconstruct the current artwork and Windows icon-delivery failure
     > Confirmed the managed updater installed icon.png; the executable resource and IMAGE_ICON runtime paths are the failures.
