@@ -463,7 +463,10 @@ final class Dashboard: NSViewController, NSSearchFieldDelegate, NSMenuDelegate, 
       filters.addSubview(menu)
       sort = menu
     case .drivers where attention == nil:
-      let toggle = NSButton(checkboxWithTitle: "Needs attention", target: self, action: #selector(attentionChanged))
+      let toggle = button("Needs attention", #selector(attentionChanged))
+      toggle.setButtonType(.pushOnPushOff)
+      toggle.bezelStyle = .rounded
+      toggle.setAccessibilityLabel("Needs attention")
       filters.addSubview(toggle)
       attention = toggle
     default: break

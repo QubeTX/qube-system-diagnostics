@@ -1,0 +1,58 @@
+name: Profile SD-300 AppKit navigation
+on:
+  push:
+    branches: [codex/sd300-421-mac-profile]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  window:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: macos-15, arch: arm64, width: 1180 }
+          - { runner: macos-15-intel, arch: x86_64, width: 950 }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v6
+        with:
+          run-id: 49076126845
+          name: interaction-build-macos-${{ matrix.arch }}
+          github-token: ${{ github.token }}
+          path: target/interaction
+      - name: Use unchanged 4086031 engine and collector, rebuild Swift only
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m pip install --disable-pip-version-check 'psutil==7.2.2'
+          arch=${{ matrix.arch }}
+          bin="$PWD/target/interaction"
+          (cd "$bin" && tar -xf appkit.tar && test "$(cat revision)" = 4086031f052c1f70fb41d186cf2edd225f775d31 && test "$(uname -m)" = "$arch")
+          export MACOSX_DEPLOYMENT_TARGET=11.0
+          stage="$PWD/target"
+          xcrun tapi stubify -o "$stage/libsd300_engine.tbd" "$bin/libsd300_engine.dylib"
+          echo 'let buildVersion = "4.2.1"' > "$stage/BuildVersion.swift"
+          xcrun clang -arch "$arch" -mmacosx-version-min=11.0 -O2 -c gui/src/platform/lifecycle_unix.c -o "$stage/lifecycle.o"
+          xcrun swiftc -swift-version 5 -target "$arch-apple-macosx11.0" -O -whole-module-optimization \
+            -file-prefix-map "$PWD=/src/sd300" -debug-prefix-map "$PWD=/src/sd300" \
+            -import-objc-header gui-macos/Engine.h -D QUALIFICATION gui-macos/*.swift \
+            "$stage/BuildVersion.swift" "$stage/lifecycle.o" "$stage/libsd300_engine.tbd" \
+            -Xlinker -rpath -Xlinker @executable_path -o "$bin/sd300-gui"
+          shasum -a 256 "$bin"/{sd300,sd300-gui,libsd300_engine.dylib}
+      - name: Measure navigation, keyboard, and live updates
+        run: |
+          python scripts/qualify-gui-interaction.py target/interaction/sd300-gui --mac-width ${{ matrix.width }} --revision "$GITHUB_SHA" --output target/window-${{ matrix.width }}.json
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: window-${{ matrix.arch }}-${{ matrix.width }}
+          if-no-files-found: error
+          path: target/window-*.json
