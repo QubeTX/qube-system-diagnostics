@@ -6,6 +6,9 @@ This supersedes the release decision in [ADR 0029](0029-mac-page-response.md)
 only for GitHub-hosted Mac jobs. Local Mac checks still enforce ADR 0029.
 The 4.2.0 decision in ADR 0027 remains expired.
 
+[ADR 0032](0032-hosted-mac-window-samples.md) supersedes this decision and
+retains these results in each hosted report.
+
 ## Evidence
 
 The [Windows handoff](../agents/handoff/2026-12-13-001-sd300-mac-timing.md)

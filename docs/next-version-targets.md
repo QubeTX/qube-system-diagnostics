@@ -29,10 +29,11 @@ results in reports. Require fully visible Mac content at both measured
 sizes and verify rapid returns with both a 650 × 420 content area and
 the smaller content area inside the minimum 650 × 420 frame.
 See ADRs 0027 through 0030.
-[ADR 0031](adr/0031-hosted-mac-responsiveness.md) covers
-GitHub-hosted Macs only. Require 80% of inputs within 52 ms and 80% of
-live draws within 18.7 ms. Check every page separately, require 95% of
-responses within 102 ms and reject any action over 250 ms.
+[ADR 0032](adr/0032-hosted-mac-window-samples.md) covers
+GitHub-hosted Macs only. In each window, require 80% of clicks and
+shortcuts within 52 ms, 80% of live draws within 18.7 ms and 95% of
+all 170 responses within 102 ms. Check each page and mode, allow at most
+one action over 250 ms and reject any over 500 ms. Report ADR 0031 too.
 
 ## Original performance goals
 

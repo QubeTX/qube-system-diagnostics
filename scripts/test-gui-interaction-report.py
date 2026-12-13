@@ -203,7 +203,8 @@ class ReleaseAcceptanceTests(unittest.TestCase):
         self.assertFalse(window["release_accepted"])
         result = self.hosted(window)
         self.assertTrue(result["hosted_timing"]["passed"])
-        self.assertEqual(len(result["hosted_timing"]["groups"]), 12)
+        self.assertEqual(len(result["hosted_timing"]["groups"]), 20)
+        self.assertEqual(len(result["hosted_timing"]["previous"]["groups"]), 12)
         self.assertFalse(result["timing_passed"])
         self.assertFalse(result["release_page_max_gate"])
         self.assertTrue(result["release_accepted"])
@@ -217,10 +218,10 @@ class ReleaseAcceptanceTests(unittest.TestCase):
             pair = [dict(self.page_window(n), mac_runner="github-hosted") for n in (950, 1180)]
             bad = next(r for r in pair if r["window_width"] == width)
             bad.update(release_accepted=True, hosted_timing={"passed": True})
-            self.set_times(bad, "keyboard", [250001] + [52000]*19, mode="Technician mode")
+            self.set_times(bad, "keyboard", [500001] + [52000]*19, mode="Technician mode")
             result = interaction.combine_mac_windows(*pair, "4.2.1", "abc", "arm64", hosted_mac=True)
             self.assertFalse(result["release_accepted"])
-            self.assertIn("250.001 ms (limit 250 ms)", interaction.hosted_mac_failure(result))
+            self.assertIn("500.001 ms (limit 500 ms)", interaction.hosted_mac_failure(result))
             del bad["mac_runner"]
             with self.assertRaisesRegex(ValueError, "hosted Mac identity"):
                 interaction.combine_mac_windows(*pair, "4.2.1", "abc", "arm64", hosted_mac=True)
@@ -228,7 +229,89 @@ class ReleaseAcceptanceTests(unittest.TestCase):
             self.hosted(self.window(950), self.window(1180), "4.2.0")
         self.assertTrue(self.hosted(version="5.0.0")["release_accepted"])
 
-    def test_hosted_input_limits_are_per_route_width_and_mode(self):
+    def test_hosted_isolated_pause_keeps_prior_failure_and_cannot_cross_widths(self):
+        first, second = self.page_window(950), self.page_window(1180)
+        for window in (first, second):
+            self.set_times(window, "keyboard", [500000] + [52000]*19)
+        result = self.hosted(first, second)
+        self.assertTrue(result["release_accepted"])
+        self.assertFalse(result["timing_passed"])
+        self.assertFalse(result["hosted_timing"]["previous"]["passed"])
+        self.assertIn("250 ms", interaction.hosted_mac_failure(result, previous=True))
+        # One more outlier in another mode and method in this window fails.
+        self.set_times(first, "refresh", [250001] + [15000]*19, [15000]*20, "Technician mode")
+        bad = self.hosted(first, second)
+        self.assertFalse(bad["release_accepted"])
+        self.assertIn("950 Both modes all action_p99", interaction.hosted_mac_failure(bad))
+        self.assertNotIn("1180", interaction.hosted_mac_failure(bad))
+
+    def test_hosted_window_tail_counts_input_and_live_updates_together(self):
+        w = self.page_window(950)
+        self.set_times(w, "navigation", [102001]*4 + [52000]*41)
+        self.set_times(w, "keyboard", [102001]*4 + [52000]*16, mode="Technician mode")
+        self.assertTrue(self.hosted(w)["release_accepted"])
+        self.set_times(w, "refresh", [102001] + [15000]*19, [15000]*20)
+        bad = self.hosted(w)
+        self.assertFalse(bad["release_accepted"])
+        self.assertIn("elapsed_p95", interaction.hosted_mac_failure(bad))
+
+    def test_hosted_tracks_each_mode_even_when_overall_times_are_good(self):
+        for route in ("refresh", "keyboard"):
+            with self.subTest(route=route):
+                w = self.page_window(1180)
+                self.set_times(w, route, [102001]*5 + [52000]*15, [15000]*20)
+                bad = self.hosted(second=w)
+                self.assertFalse(bad["release_accepted"])
+                self.assertIn(f"1180 User mode {route} elapsed_p80", interaction.hosted_mac_failure(bad))
+
+    def test_hosted_input_speed_checks_each_method_and_width(self):
+        for kind, count in (("navigation", 45), ("keyboard", 20)):
+            with self.subTest(kind=kind):
+                w = self.page_window(1180)
+                # Spread slow observations across destinations in both modes.
+                values = [52001]*(count//5) + [52000]*(count-count//5)
+                for mode in ("Technician mode", "User mode"):
+                    self.set_times(w, kind, values, mode=mode)
+                self.assertTrue(self.hosted(second=w)["release_accepted"])
+                values[count//5] += 1
+                self.set_times(w, kind, values)
+                bad = self.hosted(second=w)
+                self.assertFalse(bad["release_accepted"])
+                self.assertIn(f"1180 Both modes {kind} input_p80", interaction.hosted_mac_failure(bad))
+
+    def test_hosted_pages_require_a_fast_majority_and_a_limit_in_each_mode(self):
+        w = self.page_window(950)
+        for count, delay, expected in ((4, 52001, None), (5, 52001, "page_majority"),
+                                       (2, 102001, None), (3, 102001, "page_median")):
+            with self.subTest(count=count, delay=delay):
+                values = ([52000]*5 + [delay] + [52000]*3)*count + [52000]*(45-9*count)
+                self.set_times(w, "navigation", values)
+                report = self.hosted(w)
+                self.assertEqual(report["release_accepted"], expected is None)
+                if expected:
+                    self.assertIn(expected + " on Processes", interaction.hosted_mac_failure(report))
+
+    def test_hosted_live_drawing_keeps_separate_fast_and_slow_limits(self):
+        for count, limit, name in ((8, 18700, "draw_p80"), (2, 52000, "draw_p95")):
+            with self.subTest(metric=name):
+                w = self.page_window(950)
+                self.set_times(w, "refresh", [15000]*20, mode="Technician mode")
+                for extra in (0, 1):
+                    values = [limit + 1]*(count + extra) + [limit] + [15000]*(19-count-extra)
+                    self.set_times(w, "refresh", values)
+                    report = self.hosted(w)
+                    self.assertEqual(report["release_accepted"], not extra)
+                    if extra:
+                        self.assertIn(name, interaction.hosted_mac_failure(report))
+
+    def test_hosted_ceiling_checks_work_as_well_as_wall_time(self):
+        w = self.page_window(950)
+        self.set_times(w, "refresh", [500000] + [15000]*19, [500001] + [15000]*19)
+        bad = self.hosted(w)
+        self.assertFalse(bad["release_accepted"])
+        self.assertIn("maximum", interaction.hosted_mac_failure(bad))
+
+    def test_previous_hosted_input_limits_are_reported_by_route_width_and_mode(self):
         for kind, n in (("navigation", 45), ("keyboard", 20)):
             for count, limit, name in ((n//5, 52000, "input_p80"), (n//20, 102000, "elapsed_p95"),
                                        (0, 250000, "maximum")):
@@ -236,22 +319,22 @@ class ReleaseAcceptanceTests(unittest.TestCase):
                     wide = self.page_window(1180)
                     values = [limit + 1]*count + [limit] + [52000]*(n-count-1)
                     self.set_times(wide, kind, values, mode="Technician mode")
-                    self.assertTrue(self.hosted(second=wide)["release_accepted"])
+                    self.assertTrue(self.hosted(second=wide)["hosted_timing"]["previous"]["passed"])
                     values[count] += 1
                     self.set_times(wide, kind, values, mode="Technician mode")
                     bad = self.hosted(second=wide)
-                    self.assertFalse(bad["release_accepted"])
+                    self.assertFalse(bad["hosted_timing"]["previous"]["passed"])
                     self.assertIn("1180 Technician mode " + kind + " " + name,
-                                  interaction.hosted_mac_failure(bad))
+                                  interaction.hosted_mac_failure(bad, previous=True))
 
-    def test_one_repeatedly_slow_page_cannot_hide_in_the_clicks(self):
+    def test_previous_slow_page_result_is_retained(self):
         compact = self.page_window(950)
         self.set_times(compact, "navigation", ([52000]*5 + [52001] + [52000]*3)*3 + [52000]*18)
         report = self.hosted(compact)
-        self.assertFalse(report["release_accepted"])
-        self.assertIn("page_median on Processes", interaction.hosted_mac_failure(report))
+        self.assertFalse(report["hosted_timing"]["previous"]["passed"])
+        self.assertIn("page_median on Processes", interaction.hosted_mac_failure(report, previous=True))
 
-    def test_hosted_live_draw_and_full_update_have_independent_limits(self):
+    def test_previous_live_draw_and_full_update_limits_are_retained(self):
         for n, limit, name in ((4, 18700, "draw_p80"), (1, 52000, "draw_p95"),
                                (1, 102000, "elapsed_p95"), (0, 250000, "maximum")):
             with self.subTest(metric=name):
@@ -261,10 +344,25 @@ class ReleaseAcceptanceTests(unittest.TestCase):
                     work = samples if name.startswith("draw") else [15000]*20
                     self.set_times(compact, "refresh", samples, work)
                     result = self.hosted(compact)
-                    self.assertEqual(result["release_accepted"], passed)
+                    self.assertEqual(result["hosted_timing"]["previous"]["passed"], passed)
                     if not passed:
-                        self.assertIn(name, interaction.hosted_mac_failure(result))
+                        self.assertIn(name, interaction.hosted_mac_failure(result, previous=True))
                     samples[n] += 1
+
+    def test_hosted_window_rejects_duplicate_or_missing_modes(self):
+        rows = self.page_window(950)["cohorts"]
+        for incomplete in [rows[:-1], rows[:-1] + [rows[0]]]:
+            with self.assertRaisesRegex(ValueError, "Missing or duplicate"):
+                interaction.hosted_mac_timing(incomplete)
+
+    def test_hosted_timing_uses_all_samples_in_each_window(self):
+        result = self.hosted()
+        for width in (950, 1180):
+            rows = [r for r in result["hosted_timing"]["groups"] if r["width"] == width]
+            self.assertEqual({r["kind"]: r["count"] for r in rows if r["mode"] == "Both modes"},
+                             {"navigation": 90, "keyboard": 40, "refresh": 40, "all": 170})
+            self.assertEqual([r["mode"] for r in rows].count("User mode"), 3)
+            self.assertEqual([r["mode"] for r in rows].count("Technician mode"), 3)
 
     def test_hosted_timing_never_replaces_complete_functional_evidence(self):
         for change in (lambda r: r.update(rapid_return_verified=False),

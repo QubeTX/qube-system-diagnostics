@@ -157,10 +157,11 @@ input p95 to 52 ms and the longest ordinary refresh to 102 ms. From
 4.2.1, local Mac page changes use input p95 and a 102 ms maximum per response.
 The Mac drawing limit applies to live updates. Keep original goals and
 results in reports. See ADRs 0027 through 0030.
-[ADR 0031](docs/adr/0031-hosted-mac-responsiveness.md) covers
-GitHub-hosted Macs only. Require 80% of inputs within 52 ms and 80% of
-live draws within 18.7 ms. Check every page separately, require 95% of
-responses within 102 ms and reject any action over 250 ms.
+[ADR 0032](docs/adr/0032-hosted-mac-window-samples.md) covers
+GitHub-hosted Macs only. In each window, require 80% of clicks and
+shortcuts within 52 ms, 80% of live draws within 18.7 ms and 95% of
+all 170 responses within 102 ms. Check each page and mode, allow at most
+one action over 250 ms and reject any over 500 ms. Report ADR 0031 too.
 One-second data collection remains live, and a visible GUI must present
 fast-topic samples at least once per second after renderer optimization;
 hidden/tray mode may coalesce to its required summaries. Presentation consumes

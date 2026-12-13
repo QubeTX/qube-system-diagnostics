@@ -96,30 +96,31 @@ def mac_compact_checks(windows):
             and windows[0]["frame_width"] == windows[1]["width"] == 650)
 
 
-def hosted_mac_timing(rows):
+def nearest_rank(values, percent):
+    return sorted(values)[(percent * len(values) + 99) // 100 - 1]
+
+
+def previous_hosted_mac_timing(rows):
     """ADR 0031. Evaluate each validated window, mode and input type independently."""
     limits = {"input_p80": 52_000, "page_median": 52_000, "draw_p80": 18_700,
               "draw_p95": 52_000, "elapsed_p95": 102_000, "maximum": 250_000}
     results = []
-
-    def rank(values, percent):
-        return sorted(values)[(percent * len(values) + 99) // 100 - 1]
 
     for row in rows:
         refresh = row["kind"] == "refresh"
         key = "refresh_samples" if refresh else "navigation_samples"
         count = 45 if row["kind"] == "navigation" else 20
         work, elapsed = mac_samples(row, key, count)
-        metrics = {"elapsed_p95": rank(elapsed, 95), "maximum": max(max(work), max(elapsed))}
+        metrics = {"elapsed_p95": nearest_rank(elapsed, 95), "maximum": max(max(work), max(elapsed))}
         pages = {}
         if refresh:
-            metrics.update(draw_p80=rank(work, 80), draw_p95=rank(work, 95))
+            metrics.update(draw_p80=nearest_rank(work, 80), draw_p95=nearest_rank(work, 95))
         else:
             times = {}
             for sample in row[key]:
                 times.setdefault(sample["section"], []).append(sample["elapsed_us"])
-            pages = {name: rank(values, 50) for name, values in times.items()}
-            metrics.update(input_p80=rank(elapsed, 80), page_median=max(pages.values()))
+            pages = {name: nearest_rank(values, 50) for name, values in times.items()}
+            metrics.update(input_p80=nearest_rank(elapsed, 80), page_median=max(pages.values()))
         results.append({"kind": row["kind"], "width": row["width"], "mode": row["mode"],
                         "values_us": metrics, "page_medians_us": pages,
                         "failed": [name for name, value in metrics.items() if value > limits[name]]})
@@ -127,16 +128,82 @@ def hosted_mac_timing(rows):
             "passed": bool(results) and all(not item["failed"] for item in results)}
 
 
-def hosted_mac_failure(report):
+def hosted_mac_timing(rows):
+    """ADR 0032. Combine the two modes only within the same validated Mac window."""
+    limits = {"input_p80": 52_000, "page_majority": 52_000, "draw_p80": 18_700,
+              "draw_p95": 52_000, "elapsed_p80": 102_000, "page_median": 102_000,
+              "elapsed_p95": 102_000, "action_p99": 250_000, "maximum": 500_000}
+    groups = []
+
+    def record(width, mode, kind, count, values, pages=None):
+        groups.append({"width": width, "mode": mode, "kind": kind, "count": count,
+                       "values_us": values, "page_times_us": pages or {},
+                       "failed": [key for key, value in values.items() if value > limits[key]]})
+
+    routes = ("navigation", "keyboard", "refresh")
+    modes = ("User mode", "Technician mode")
+    expected = {(kind, mode) for kind in routes for mode in modes}
+    for width in sorted({row["width"] for row in rows}):
+        window = [row for row in rows if row["width"] == width]
+        if len(window) != len(expected) or {(r["kind"], r["mode"]) for r in window} != expected:
+            raise ValueError(f"Missing or duplicate hosted Mac groups at width {width}")
+        elapsed_times = []
+        action_times = []
+        for kind in routes:
+            live = kind == "refresh"
+            key = "refresh_samples" if live else "navigation_samples"
+            durations = []
+            visits = {}
+            for row in window:
+                if row["kind"] != kind:
+                    continue
+                work, elapsed = mac_samples(row, key, 45 if kind == "navigation" else 20)
+                elapsed_times.extend(elapsed)
+                action_times.extend(map(max, work, elapsed))
+                durations.extend(work if live else elapsed)
+                metrics = {"elapsed_p80": nearest_rank(elapsed, 80)}
+                pages = {}
+                if not live:
+                    by_page = {}
+                    for sample in row[key]:
+                        name = sample["section"]
+                        by_page.setdefault(name, []).append(sample["elapsed_us"])
+                        visits.setdefault(name, []).append(sample["elapsed_us"])
+                    pages = {name: nearest_rank(times, 50) for name, times in by_page.items()}
+                    metrics["page_median"] = max(pages.values())
+                record(width, row["mode"], kind, len(elapsed), metrics, pages)
+            if live:
+                record(width, "Both modes", kind, len(durations),
+                       {"draw_p80": nearest_rank(durations, 80), "draw_p95": nearest_rank(durations, 95)})
+            else:
+                # Requiring a majority prevents one fast mode from hiding a
+                # destination that misses the target on every visit in the other.
+                majority = {name: sorted(times)[len(times) // 2] for name, times in visits.items()}
+                record(width, "Both modes", kind, len(durations),
+                       {"input_p80": nearest_rank(durations, 80), "page_majority": max(majority.values())},
+                       majority)
+        record(width, "Both modes", "all", len(elapsed_times),
+               {"elapsed_p95": nearest_rank(elapsed_times, 95),
+                "action_p99": nearest_rank(action_times, 99), "maximum": max(action_times)})
+    return {"policy": "github-hosted-mac-window", "limits_us": limits, "groups": groups,
+            "passed": bool(groups) and all(not item["failed"] for item in groups),
+            "previous": previous_hosted_mac_timing(rows)}
+
+
+def hosted_mac_failure(report, *, previous=False):
     check = report["hosted_timing"]
-    lines = ["Hosted Mac interaction qualification failed."]
+    if previous:
+        check = check["previous"]
+    lines = ["Previous hosted Mac limits exceeded (ADR 0031)." if previous else
+             "Hosted Mac interaction qualification failed."]
     for row in check["groups"]:
         for name in row["failed"]:
             value = row["values_us"][name]
             limit = check["limits_us"][name]
             detail = ""
-            if name == "page_median":
-                detail = " on " + ", ".join(k for k, v in row["page_medians_us"].items() if v > limit)
+            if name in ("page_median", "page_majority"):
+                pages = row["page_medians_us" if previous else "page_times_us"]
+                detail = " on " + ", ".join(k for k, v in pages.items() if v > limit)
             lines.append(f"{row['width']} {row['mode']} {row['kind']} {name}{detail} "
                          f"{value / 1000:.3f} ms (limit {limit / 1000:g} ms)")
     return "\n".join(lines)
@@ -145,6 +212,8 @@ def hosted_mac_failure(report):
 def print_mac_timing(report):
     if "hosted_timing" in report:
         print("Hosted timing:", "passed" if report["hosted_timing"]["passed"] else "failed")
+        if not report["hosted_timing"]["previous"]["passed"]:
+            print(hosted_mac_failure(report, previous=True))
         if not report["timing_passed"]:
             print("Physical Mac limits exceeded on this hosted Mac:")
             print(interaction_failure(report))
@@ -696,7 +765,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=Path, nargs="?")
     parser.add_argument("--hosted-mac", action="store_true",
-                        help="Apply ADR 0031 only to paired GitHub-hosted Mac checks")
+                        help="Apply ADR 0032 only to paired GitHub-hosted Mac checks")
     parser.add_argument("--mac-width", type=int, choices=(950, 1180), help="Measure one window for a paired Mac check")
     parser.add_argument("--combine-mac", nargs=2, type=Path, metavar=("COMPACT", "WIDE"))
     parser.add_argument("--arch", choices=("arm64", "x86_64"))

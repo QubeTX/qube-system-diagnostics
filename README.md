@@ -367,10 +367,11 @@ and counts peak memory from launch. Linux measures from launch. Reports show
 the [original goals and release limits](docs/next-version-targets.md).
 On macOS, [page response checks](docs/adr/0029-mac-page-response.md) measure
 how long it takes to see the selected page. Live updates keep their own drawing limit.
-On [GitHub-hosted Macs](docs/adr/0031-hosted-mac-responsiveness.md), we
-also check each page separately and allow occasional delays on shared
-machines. At least 95% of actions must finish within 102 ms and none may
-take longer than 250 ms. Local Mac tests keep the stricter limits.
+On [GitHub-hosted Macs](docs/adr/0032-hosted-mac-window-samples.md), we
+check each page and mode and count delays across all 170 actions in each
+window. At least 95% must finish within 102 ms. Only one can take more than
+250 ms and none can take more than 500 ms. Local Mac tests keep their
+stricter limits.
 The Mac navigation results accepted for 4.2.0 appear in
 [ADR 0027](docs/adr/0027-macos-420-release-decision.md).
 
