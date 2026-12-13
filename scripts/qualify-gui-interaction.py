@@ -96,7 +96,61 @@ def mac_compact_checks(windows):
             and windows[0]["frame_width"] == windows[1]["width"] == 650)
 
 
-def apply_release_acceptance(report, product_version, platform):
+def hosted_mac_timing(rows):
+    """ADR 0031. Evaluate each validated window, mode and input type independently."""
+    limits = {"input_p80": 52_000, "page_median": 52_000, "draw_p80": 18_700,
+              "draw_p95": 52_000, "elapsed_p95": 102_000, "maximum": 250_000}
+    results = []
+
+    def rank(values, percent):
+        return sorted(values)[(percent * len(values) + 99) // 100 - 1]
+
+    for row in rows:
+        refresh = row["kind"] == "refresh"
+        key = "refresh_samples" if refresh else "navigation_samples"
+        count = 45 if row["kind"] == "navigation" else 20
+        work, elapsed = mac_samples(row, key, count)
+        metrics = {"elapsed_p95": rank(elapsed, 95), "maximum": max(max(work), max(elapsed))}
+        pages = {}
+        if refresh:
+            metrics.update(draw_p80=rank(work, 80), draw_p95=rank(work, 95))
+        else:
+            times = {}
+            for sample in row[key]:
+                times.setdefault(sample["section"], []).append(sample["elapsed_us"])
+            pages = {name: rank(values, 50) for name, values in times.items()}
+            metrics.update(input_p80=rank(elapsed, 80), page_median=max(pages.values()))
+        results.append({"kind": row["kind"], "width": row["width"], "mode": row["mode"],
+                        "values_us": metrics, "page_medians_us": pages,
+                        "failed": [name for name, value in metrics.items() if value > limits[name]]})
+    return {"policy": "github-hosted-mac", "limits_us": limits, "groups": results,
+            "passed": bool(results) and all(not item["failed"] for item in results)}
+
+
+def hosted_mac_failure(report):
+    check = report["hosted_timing"]
+    lines = ["Hosted Mac interaction qualification failed."]
+    for row in check["groups"]:
+        for name in row["failed"]:
+            value = row["values_us"][name]
+            limit = check["limits_us"][name]
+            detail = ""
+            if name == "page_median":
+                detail = " on " + ", ".join(k for k, v in row["page_medians_us"].items() if v > limit)
+            lines.append(f"{row['width']} {row['mode']} {row['kind']} {name}{detail} "
+                         f"{value / 1000:.3f} ms (limit {limit / 1000:g} ms)")
+    return "\n".join(lines)
+
+
+def print_mac_timing(report):
+    if "hosted_timing" in report:
+        print("Hosted timing:", "passed" if report["hosted_timing"]["passed"] else "failed")
+        if not report["timing_passed"]:
+            print("Physical Mac limits exceeded on this hosted Mac:")
+            print(interaction_failure(report))
+
+
+def apply_release_acceptance(report, product_version, platform, *, hosted_mac=False):
     """Keep timing failures visible under explicit, exact-version release decisions."""
     expected = {(kind, width, 760, mode)
                 for kind in ("navigation", "keyboard", "refresh")
@@ -130,6 +184,16 @@ def apply_release_acceptance(report, product_version, platform):
               and report.get("clean_shutdown") is True and "failure_type" not in report)
     report["release_exception"] = release_exception if waived else None
     report["release_accepted"] = report["passed"] or waived
+    # The runner is chosen by the workflow, never by a saved verdict. Preserve
+    # timing_passed and passed as the result against the physical Mac limits.
+    report.pop("hosted_timing", None)
+    if hosted_mac and "failure_type" not in report:
+        if (platform != "darwin" or not mac_page_policy(product_version)
+                or report.get("mac_runner") != "github-hosted"):
+            raise ValueError("Hosted timing requires a supported GitHub-hosted Mac report")
+        report["hosted_timing"] = hosted_mac_timing(cohorts)
+        report["release_accepted"] = (complete and report.get("clean_shutdown") is True
+                                      and report["hosted_timing"]["passed"])
 
 
 def interaction_failure(report):
@@ -505,10 +569,12 @@ def validate_mac_window(report, width, *, standalone=False):
         raise ValueError(f"Missing groups for width {width}: {sorted(expected)}")
 
 
-def combine_mac_windows(compact, wide, product_version, revision, arch):
+def combine_mac_windows(compact, wide, product_version, revision, arch, *, hosted_mac=False):
     """Only the combined report can qualify a release. Recheck the raw timings."""
     for width, report in ((950, compact), (1180, wide)):
         validate_mac_window(report, width)
+        if hosted_mac and report.get("mac_runner") != "github-hosted":
+            raise ValueError(f"Missing hosted Mac identity for width {width}")
         if (report["revision"] != revision or report["product_version"] != product_version
                 or report["architecture"] != arch):
             raise ValueError("Mac interaction reports do not match the requested build")
@@ -521,11 +587,11 @@ def combine_mac_windows(compact, wide, product_version, revision, arch):
         for field in ("startup", "compact_windows"):
             combined[field] = {str(r["window_width"]): r[field] for r in (compact, wide)}
     appkit_timings(combined, product_version)
-    apply_release_acceptance(combined, product_version, "darwin")
+    apply_release_acceptance(combined, product_version, "darwin", hosted_mac=hosted_mac)
     return combined
 
 
-def qualify_appkit(binary, output, report, product_version, width=None):
+def qualify_appkit(binary, output, report, product_version, width=None, *, hosted_mac=False):
     """Measure actual native controls and a committed responding frame on macOS."""
     endpoint = Path(f"/tmp/sd300-{os.geteuid()}/gui.sock")
     require_idle_endpoint(endpoint)
@@ -536,6 +602,8 @@ def qualify_appkit(binary, output, report, product_version, width=None):
         env = dict(os.environ, HOME=directory)
         env.pop("SD300_QUALIFICATION_WIDTH", None)
         report["architecture"] = os.uname().machine
+        if hosted_mac:
+            report["mac_runner"] = "github-hosted"
         if width is not None:
             env["SD300_QUALIFICATION_WIDTH"] = str(width)
             report["window_width"] = width
@@ -608,11 +676,15 @@ def qualify_appkit(binary, output, report, product_version, width=None):
                 except subprocess.TimeoutExpired:
                     proc.kill()
                     proc.wait()
-            apply_release_acceptance(report,product_version,sys.platform)
+            apply_release_acceptance(report, product_version, sys.platform, hosted_mac=hosted_mac)
             output.parent.mkdir(parents=True,exist_ok=True)
             output.write_text(json.dumps(report,indent=2) + "\n",encoding="utf-8")
     if width is not None:
-        if not (report["timing_passed"] or (product_version == "4.2.0" and mac_live_limits_met(report))):
+        print_mac_timing(report)
+        if hosted_mac:
+            if not report["hosted_timing"]["passed"]:
+                raise SystemExit(hosted_mac_failure(report))
+        elif not (report["timing_passed"] or (product_version == "4.2.0" and mac_live_limits_met(report))):
             raise SystemExit(interaction_failure(report))
         print(f"Measured width {width}. A release verdict requires both window sizes.")
         return
@@ -623,6 +695,8 @@ def qualify_appkit(binary, output, report, product_version, width=None):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=Path, nargs="?")
+    parser.add_argument("--hosted-mac", action="store_true",
+                        help="Apply ADR 0031 only to paired GitHub-hosted Mac checks")
     parser.add_argument("--mac-width", type=int, choices=(950, 1180), help="Measure one window for a paired Mac check")
     parser.add_argument("--combine-mac", nargs=2, type=Path, metavar=("COMPACT", "WIDE"))
     parser.add_argument("--arch", choices=("arm64", "x86_64"))
@@ -631,18 +705,29 @@ def main():
     parser.add_argument("--inspect", action="store_true", help="Print authored controls only; no timing qualification")
     args = parser.parse_args()
     product_version = tomllib.loads(Path(__file__).resolve().parents[1].joinpath("Cargo.toml").read_text(encoding="utf-8"))["package"]["version"]
+    if args.hosted_mac and not mac_page_policy(product_version):
+        parser.error("Hosted Mac timing applies to stable versions starting at 4.2.1")
     if args.combine_mac:
         if not args.arch or args.binary or args.mac_width or args.inspect:
             parser.error("--combine-mac requires --arch and two reports only")
         compact, wide = (json.loads(p.read_bytes()) for p in args.combine_mac)
-        combined = combine_mac_windows(compact, wide, product_version, args.revision, args.arch)
+        combined = combine_mac_windows(compact, wide, product_version, args.revision, args.arch,
+                                       hosted_mac=args.hosted_mac)
         args.output.parent.mkdir(parents=True, exist_ok=True)
         args.output.write_text(json.dumps(combined, indent=2) + "\n", encoding="utf-8")
+        print_mac_timing(combined)
         if not combined["release_accepted"]:
+            if args.hosted_mac and not combined["hosted_timing"]["passed"]:
+                raise SystemExit(hosted_mac_failure(combined))
             raise SystemExit(interaction_failure(combined))
         return
     if not args.binary or args.arch or (args.mac_width and (sys.platform != "darwin" or args.inspect)):
         parser.error("Supply a binary. --mac-width only measures Mac interactions.")
+    if args.hosted_mac and (not args.mac_width or sys.platform != "darwin"
+                            or os.environ.get("GITHUB_ACTIONS") != "true"
+                            or os.environ.get("SD300_RUNNER_ENVIRONMENT") != "github-hosted"
+                            or os.environ.get("GITHUB_SHA") != args.revision):
+        parser.error("--hosted-mac requires a GitHub-hosted Mac, matching revision and one test width")
     binary = args.binary.resolve(strict=True)
     engine = binary.with_name("sd300_engine.dll" if sys.platform == "win32" else "libsd300_engine.dylib" if sys.platform == "darwin" else "libsd300_engine.so")
     collector = binary.with_name("sd300.exe" if sys.platform == "win32" else "sd300")
@@ -653,7 +738,8 @@ def main():
         "method": "Synchronous event work through host present; input receipt to responding present. Queue wait excluded from work. Physical scanout not measured.",
         "cohorts": [], "passed": False}
     if sys.platform == "darwin":
-        qualify_appkit(binary, args.output, report, product_version, args.mac_width)
+        qualify_appkit(binary, args.output, report, product_version, args.mac_width,
+                       hosted_mac=args.hosted_mac)
         return
     session = None
     try:

@@ -169,6 +169,117 @@ class ReleaseAcceptanceTests(unittest.TestCase):
                        present_elapsed_max_us=102000)
         return report
 
+    def hosted(self, first=None, second=None, version="4.2.1"):
+        first = first or self.page_window(950, version)
+        second = second or self.page_window(1180, version)
+        return interaction.combine_mac_windows(
+            dict(first, mac_runner="github-hosted"), dict(second, mac_runner="github-hosted"),
+            version, "abc", "arm64", hosted_mac=True)
+
+    def set_times(self, window, kind, elapsed, work=None, mode="User mode"):
+        row, = [row for row in window["cohorts"] if row["kind"] == kind and row["mode"] == mode]
+        count = len(elapsed)
+        rank = (95 * count + 99) // 100 - 1
+        if work is None:
+            work = elapsed
+        self.assertEqual(count, len(work))
+        samples = row["refresh_samples" if kind == "refresh" else "navigation_samples"]
+        self.assertEqual(count, len(samples))
+        for sample, frame, delay in zip(samples, work, elapsed):
+            sample.update(frame_work_us=frame, elapsed_us=delay)
+        row.update(present_elapsed_max_us=max(elapsed), frame_work_total_max_us=max(work),
+                   frame_work_p95_us=sorted(work)[rank])
+        if kind == "refresh":
+            row["frame_work_samples_us"] = work
+        else:
+            row["input_latency_p95_us"] = sorted(elapsed)[rank]
+
+    def test_hosted_checks_keep_physical_results_and_need_both_windows(self):
+        window = self.page_window(950)
+        self.set_times(window, "navigation", [250000] + [52000]*36 + [102000]*7 + [250000])
+        window.update(mac_runner="github-hosted")
+        interaction.appkit_timings(window, "4.2.1")
+        interaction.apply_release_acceptance(window, "4.2.1", "darwin", hosted_mac=True)
+        self.assertFalse(window["release_accepted"])
+        result = self.hosted(window)
+        self.assertTrue(result["hosted_timing"]["passed"])
+        self.assertEqual(len(result["hosted_timing"]["groups"]), 12)
+        self.assertFalse(result["timing_passed"])
+        self.assertFalse(result["release_page_max_gate"])
+        self.assertTrue(result["release_accepted"])
+        self.assertIsNone(result["release_exception"])
+        physical = interaction.combine_mac_windows(window, self.page_window(1180), "4.2.1", "abc", "arm64")
+        self.assertFalse(physical["release_accepted"])
+        self.assertNotIn("hosted_timing", physical)
+
+    def test_hosted_gates_cannot_use_a_saved_pass_or_a_different_runner(self):
+        for width in (950, 1180):
+            pair = [dict(self.page_window(n), mac_runner="github-hosted") for n in (950, 1180)]
+            bad = next(r for r in pair if r["window_width"] == width)
+            bad.update(release_accepted=True, hosted_timing={"passed": True})
+            self.set_times(bad, "keyboard", [250001] + [52000]*19, mode="Technician mode")
+            result = interaction.combine_mac_windows(*pair, "4.2.1", "abc", "arm64", hosted_mac=True)
+            self.assertFalse(result["release_accepted"])
+            self.assertIn("250.001 ms (limit 250 ms)", interaction.hosted_mac_failure(result))
+            del bad["mac_runner"]
+            with self.assertRaisesRegex(ValueError, "hosted Mac identity"):
+                interaction.combine_mac_windows(*pair, "4.2.1", "abc", "arm64", hosted_mac=True)
+        with self.assertRaises(ValueError):
+            self.hosted(self.window(950), self.window(1180), "4.2.0")
+        self.assertTrue(self.hosted(version="5.0.0")["release_accepted"])
+
+    def test_hosted_input_limits_are_per_route_width_and_mode(self):
+        for kind, n in (("navigation", 45), ("keyboard", 20)):
+            for count, limit, name in ((n//5, 52000, "input_p80"), (n//20, 102000, "elapsed_p95"),
+                                       (0, 250000, "maximum")):
+                with self.subTest(kind=kind, limit=limit):
+                    wide = self.page_window(1180)
+                    values = [limit + 1]*count + [limit] + [52000]*(n-count-1)
+                    self.set_times(wide, kind, values, mode="Technician mode")
+                    self.assertTrue(self.hosted(second=wide)["release_accepted"])
+                    values[count] += 1
+                    self.set_times(wide, kind, values, mode="Technician mode")
+                    bad = self.hosted(second=wide)
+                    self.assertFalse(bad["release_accepted"])
+                    self.assertIn("1180 Technician mode " + kind + " " + name,
+                                  interaction.hosted_mac_failure(bad))
+
+    def test_one_repeatedly_slow_page_cannot_hide_in_the_clicks(self):
+        compact = self.page_window(950)
+        self.set_times(compact, "navigation", ([52000]*5 + [52001] + [52000]*3)*3 + [52000]*18)
+        report = self.hosted(compact)
+        self.assertFalse(report["release_accepted"])
+        self.assertIn("page_median on Processes", interaction.hosted_mac_failure(report))
+
+    def test_hosted_live_draw_and_full_update_have_independent_limits(self):
+        for n, limit, name in ((4, 18700, "draw_p80"), (1, 52000, "draw_p95"),
+                               (1, 102000, "elapsed_p95"), (0, 250000, "maximum")):
+            with self.subTest(metric=name):
+                compact = self.page_window(950)
+                samples = [limit+1]*n + [limit] + [15000]*(19-n)
+                for passed in (True, False):
+                    work = samples if name.startswith("draw") else [15000]*20
+                    self.set_times(compact, "refresh", samples, work)
+                    result = self.hosted(compact)
+                    self.assertEqual(result["release_accepted"], passed)
+                    if not passed:
+                        self.assertIn(name, interaction.hosted_mac_failure(result))
+                    samples[n] += 1
+
+    def test_hosted_timing_never_replaces_complete_functional_evidence(self):
+        for change in (lambda r: r.update(rapid_return_verified=False),
+                       lambda r: r.update(clean_shutdown=False),
+                       lambda r: r.update(verified_exports=[]),
+                       lambda r: r["cohorts"][0]["navigation_samples"].pop(),
+                       lambda r: r["cohorts"][-1]["refresh_samples"].pop(),
+                       lambda r: r["cohorts"][0]["viewport"].update(fully_visible=False),
+                       lambda r: r.update(failure_type="lost focus"),
+                       lambda r: r.update(engine_sha256="9"*64)):
+            compact = self.page_window(950)
+            change(compact)
+            with self.assertRaises(ValueError):
+                self.hosted(compact)
+
     def test_page_rule_is_per_window_and_mode_and_keeps_original_goals(self):
         for version in ("4.2.1", "4.3.0", "5.0.0"):
             combined = interaction.combine_mac_windows(self.page_window(950, version),

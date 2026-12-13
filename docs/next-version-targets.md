@@ -23,12 +23,16 @@ Linux measures from launch. Release limits are 3% of one
 logical core in the foreground, 2% hidden, 152 MiB peak RSS and 302 MiB
 private memory or physical footprint. Drawing p95 is limited to 18.7 ms,
 input p95 to 52 ms and the longest ordinary refresh to 102 ms. From
-4.2.1, Mac page changes use input p95 and a 102 ms maximum per response.
+4.2.1, local Mac page changes use input p95 and a 102 ms maximum per response.
 The Mac drawing limit applies to live updates. Keep original goals and
 results in reports. Require fully visible Mac content at both measured
 sizes and verify rapid returns with both a 650 × 420 content area and
 the smaller content area inside the minimum 650 × 420 frame.
-See ADRs 0027, 0028, 0029 and 0030.
+See ADRs 0027 through 0030.
+[ADR 0031](adr/0031-hosted-mac-responsiveness.md) covers
+GitHub-hosted Macs only. Require 80% of inputs within 52 ms and 80% of
+live draws within 18.7 ms. Check every page separately, require 95% of
+responses within 102 ms and reject any action over 250 ms.
 
 ## Original performance goals
 

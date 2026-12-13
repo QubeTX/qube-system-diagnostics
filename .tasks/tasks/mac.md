@@ -14,6 +14,12 @@ The documented physical checklist passes on at least one real Mac.
 
 ## Verification
 
+- 2026-12-13 — Followed [the Windows handoff](../../docs/agents/handoff/2026-12-13-001-sd300-mac-timing.md) and checked the c512d4d M6 trace against the current product sources. The first populated Processes display took 11.19 ms. The median across 19 returns was 3.37 ms. Forty live updates took a median 7.13 ms. The executable, engine and CLI hashes still match.
+
+- 2026-12-13 — [Mac verification record](https://github.com/QubeTX/qube-system-diagnostics/commit/eb82d0b) reports passing local M6 controls and compact navigation. Checked the remote history. PR #22 includes 5d7269a from PR #20, and eb82d0b adds records to f3e3e3d without changing the app. The Windows installation remains the earlier 4.2.1 candidate.
+
+- 2026-12-13 — Verified f3e3e3d and [the proposed merge](https://github.com/QubeTX/qube-system-diagnostics/actions/runs/49121564087) have identical source trees. The only change since c512d4d affects the terminal test and its records. The foreground M6 completed 260 page changes and 40 updates. Its worst click, shortcut and drawing p95 results were 7.826, 3.199 and 7.685 ms. Selection, immediate mouse and keyboard returns, focus, exports and clean exit passed. The default and extended reports accounted for 95 sourced temperatures and one separate SSD reading. In [49121649265](https://github.com/QubeTX/qube-system-diagnostics/actions/runs/49121649265) all four hosted windows passed the controls, both minimum sizes and the full content checks. Verified all 680 timings and the identities of both repeats. Two timing failures remain in #r16. All 90 local policy and measurement tests and 17 version checks passed. Rechecked [v4.2.0](https://github.com/QubeTX/qube-system-diagnostics/releases/tag/v4.2.0), the crate and the [live download page](https://reports.qubetx.com/sd300). The active ARM64 CLI, universal app and engine matched the published files. The PKG signature and notarization passed. Keep PR #22 in draft. No change to the release or installation.
+
 - 2026-12-13 — The M6 passed all 260 page changes and 40 live updates on c512d4d. Slowest switch 13.042 ms. Both minimum sizes, selection, shortcuts, focus, exports and quit passed. Two Intel terminal Overview responses in [run 49118221371](https://github.com/QubeTX/qube-system-diagnostics/actions/runs/49118221371) took 55.751 and 58.273 ms, with decoder CPU of 53.591 and 56.275 ms. [Replaying identical output](https://github.com/QubeTX/qube-system-diagnostics/actions/runs/49120244085) matched all 2,202 Intel updates and resizes and all 2,195 on the M6. Glyph reuse saved 46.6% and 49.8% of Intel decoder CPU. Check both styles on every target.
 
 - 2026-12-13 — [Dual Intel trace on b7d85f1](https://github.com/QubeTX/qube-system-diagnostics/actions/runs/49116835372) showed that rebuilding the full screen while waiting for Help slowed the test itself. Checking the title and corners on incoming output cut the 95th percentile from 55.493 to 8.537 ms and 28.571 to 13.698 ms. Local checks passed for all 120 Help changes, 156 window layouts and 72 immediate returns to Processes. Recheck both terminal modes and the four hosted Mac windows.
@@ -110,9 +116,15 @@ The documented physical checklist passes on at least one real Mac.
 
 ## Status
 
-Check terminal decoding and retain the foreground M6 verification on the unchanged app.
+Qualify the combined Mac and PC changes from PR #22 for 4.2.1. The M6 keeps its physical limits.
 
 ## Activity
+
+- 2026-12-13 — Verify the new physical run, then confirm the signed public package and both installed frontends after publication. Earlier AppKit checks in eb82d0b and PC records in fdb5854 are retained.
+
+- 2026-12-13 — Linked [the Mac investigation](../../docs/agents/handoff/2026-12-13-001-sd300-mac-timing.md) to #r16. Compare the existing hosted reports with a foreground trace on the M6. Physical accessibility and package checks remain separate. (agent: codex)
+
+- 2026-12-13 — Verified f3e3e3d and [the proposed merge](https://github.com/QubeTX/qube-system-diagnostics/actions/runs/49121564087) have identical source trees. The only change since c512d4d affects the terminal test and its records. The foreground M6 completed 260 page changes and 40 updates. Its worst click, shortcut and drawing p95 results were 7.826, 3.199 and 7.685 ms. Selection, immediate mouse and keyboard returns, focus, exports and clean exit passed. The default and extended reports accounted for 95 sourced temperatures and one separate SSD reading. In [49121649265](https://github.com/QubeTX/qube-system-diagnostics/actions/runs/49121649265) all four hosted windows passed the controls, both minimum sizes and the full content checks. Verified all 680 timings and the identities of both repeats. Two timing failures remain in #r16. All 90 local policy and measurement tests and 17 version checks passed. Rechecked [v4.2.0](https://github.com/QubeTX/qube-system-diagnostics/releases/tag/v4.2.0), the crate and the [live download page](https://reports.qubetx.com/sd300). The active ARM64 CLI, universal app and engine matched the published files. The PKG signature and notarization passed. Keep PR #22 in draft. No change to the release or installation.
 
 - 2026-12-13 — The M6 passed all 260 page changes and 40 live updates on c512d4d. Slowest switch 13.042 ms. Both minimum sizes, selection, shortcuts, focus, exports and quit passed. Two Intel terminal Overview responses in [run 49118221371](https://github.com/QubeTX/qube-system-diagnostics/actions/runs/49118221371) took 55.751 and 58.273 ms, with decoder CPU of 53.591 and 56.275 ms. [Replaying identical output](https://github.com/QubeTX/qube-system-diagnostics/actions/runs/49120244085) matched all 2,202 Intel updates and resizes and all 2,195 on the M6. Glyph reuse saved 46.6% and 49.8% of Intel decoder CPU. Check both styles on every target.
 

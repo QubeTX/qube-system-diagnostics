@@ -17,6 +17,9 @@ Rules:
 
 ## Index
 
+[0031](0031-hosted-mac-responsiveness.md) separates hosted Mac response
+checks from physical Mac limits and preserves both results.
+
 [0019](0019-exact-candidate-ci-publication-barrier.md) requires the newest
 exact-revision CI result before publication and retains the late Intel refresh finding.
 
