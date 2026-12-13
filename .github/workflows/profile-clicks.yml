@@ -1,4 +1,4 @@
-name: Correlate Mac response times with independent scheduling gaps
+name: Confirm the actual native frame used for both window widths
 on:
   push:
     branches: [codex/sd300-421-navigation-trace]
@@ -6,100 +6,14 @@ permissions:
   contents: read
   actions: read
 jobs:
-  build:
-    strategy:
-      fail-fast: false
-      matrix:
-        arch: [arm64, x86_64]
-    runs-on: ${{ matrix.arch == 'arm64' && 'macos-15' || 'macos-15-intel' }}
-    timeout-minutes: 14
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          ref: 27d67a66105338840fa6542bd7533206ff08771a
-          persist-credentials: false
-      - uses: actions/download-artifact@v6
-        with:
-          run-id: 49105366560
-          name: interaction-build-macos-${{ matrix.arch }}
-          github-token: ${{ github.token }}
-          path: target/interaction
-      - uses: actions/setup-node@v6
-        with:
-          node-version: 24
-      - name: Timestamp Mac samples and build an independent clock
-        env:
-          SD300_GUI_QUALIFICATION_AUTOMATION: "1"
-        run: |
-          set -euo pipefail
-          target=macos-${{ matrix.arch }}
-          bin="$PWD/target/native-gui-stage/$target-automation/app/zig-out/bin"
-          (cd target/interaction && tar -xf appkit.tar && test "$(cat revision)" = "8e13b63c91a7d2712f559464c33a1eef1e63d473")
-          test "$(uname -m)" = '${{ matrix.arch }}'
-          cat > probe.c <<'C'
-          #include <stdio.h>
-          #include <unistd.h>
-          #include <signal.h>
-          #include <time.h>
-          #include <stdint.h>
-          #include <pthread.h>
-          #include <pthread/qos.h>
-          #include <sys/resource.h>
-          
-          static volatile sig_atomic_t done;
-          static void finish(int s){ (void)s;done=1; }
-          int main(void) {
-              if (pthread_set_qos_class_self_np(QOS_CLASS_USER_INITIATED,0)!=0) return 3;
-              signal(SIGUSR1,finish);
-              static uint64_t samples[48000];
-              const uint64_t start=clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
-              int n=0;
-              samples[n++]=start;
-              while (!done && n<48000 && samples[n-1]-start<110000000000ull){
-                  usleep(3000);
-                  samples[n++]=clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
-              }
-              const uint64_t used=clock_gettime_nsec_np(CLOCK_PROCESS_CPUTIME_ID);
-              printf("{\"clock\":\"uptime raw, us\",\"period_us\":3000,\"cpu_us\":%llu,\"ticks\":[", (unsigned long long)(used/1000));
-              for (int i=0;i<n;i++)printf("%s%llu",i?",":"",(unsigned long long)(samples[i]/1000));
-              printf("]}\n");
-              return 0;
-          }
-          C
-          python3 - <<'PY'
-          from pathlib import Path
-          p=Path("gui-macos/Qualification.swift")
-          s=p.read_text()
-          assert s.count('    let elapsed: Double\n')==1
-          s=s.replace('    let elapsed: Double\n','    let elapsed: Double\n    let started: Double\n')
-          assert s.count('      work = (MainLoopWork')==1
-          s=s.replace('      work = (MainLoopWork','      started = start\n      work = (MainLoopWork')
-          assert s.count('"elapsed_us": Int(ceil(sample.elapsed))')==2
-          s=s.replace('"elapsed_us": Int(ceil(sample.elapsed))','"start_us": Int(sample.started * 1e6), "elapsed_us": Int(ceil(sample.elapsed))')
-          s=s.replace('let launch = now','let launch = now\n        precondition(abs(launch - Double(clock_gettime_nsec_np(CLOCK_UPTIME_RAW))/1e9)<0.01)')
-          p.write_text(s)
-          PY
-          rustup toolchain install 1.95 --profile minimal
-          bash scripts/build-native-gui.sh "$target"
-          cp target/interaction/sd300 "$bin/"
-          cp target/interaction/libsd300_engine.dylib "$bin/"
-          cmp target/interaction/libsd300_engine.dylib "$bin/libsd300_engine.dylib"
-          xcrun clang -O2 -Wall -Wextra -Werror probe.c -o "$bin/beat"
-          cd "$bin"
-          echo "$GITHUB_SHA" > revision
-          tar -cf "$RUNNER_TEMP/appkit.tar" revision sd300 sd300-gui libsd300_engine.dylib beat
-      - uses: actions/upload-artifact@v6
-        with:
-          name: clock-${{ matrix.arch }}
-          path: ${{ runner.temp }}/appkit.tar
-          if-no-files-found: error
   window:
-    needs: build
     strategy:
       fail-fast: false
       matrix:
-        arch: [arm64, x86_64]
-        width: [950, 1180]
+        include:
+          - {arch: arm64, width: 950}
+          - {arch: arm64, width: 1180}
+          - {arch: x86_64, width: 1180}
     runs-on: ${{ matrix.arch == 'arm64' && 'macos-15' || 'macos-15-intel' }}
     timeout-minutes: 7
     steps:
@@ -112,33 +26,69 @@ jobs:
           python-version: '3.12'
       - uses: actions/download-artifact@v6
         with:
-          name: clock-${{ matrix.arch }}
+          run-id: 49105366560
+          name: interaction-build-macos-${{ matrix.arch }}
+          github-token: ${{ github.token }}
           path: target/interaction
       - name: Verify the Mac build and test dependencies
         run: |
           python -m pip install --disable-pip-version-check 'psutil==7.2.2'
           cd target/interaction
           tar -xf appkit.tar
-          test "$(cat revision)" = "$GITHUB_SHA"
+          test "$(cat revision)" = "8e13b63c91a7d2712f559464c33a1eef1e63d473"
           test "$(uname -m)" = '${{ matrix.arch }}'
-      - name: Correlate scheduling gaps with page and update timing
-        timeout-minutes: 2
+      - name: Read available desktop dimensions and trace the actual app during both modes
+        timeout-minutes: 3
         run: |
           set -euo pipefail
-          target/interaction/beat > target/gaps.json &
-          clock_pid=$!
-          code=0
+          cat > screen.swift <<'SWIFT'
+          import AppKit
+          let display = CGMainDisplayID()
+          let size = NSScreen.main!.visibleFrame.size
+          let modes = CGDisplayCopyAllDisplayModes(display, nil) as? [CGDisplayMode] ?? []
+          let result: [String:Any] = [
+            "visible": [Int(size.width), Int(size.height)],
+            "screen": [Int(NSScreen.main!.frame.width),Int(NSScreen.main!.frame.height)],
+            "modes":modes.map { [$0.width, $0.height] }
+          ]
+          let data = try JSONSerialization.data(withJSONObject:result, options: [.sortedKeys])
+          print(String(data:data,encoding:.utf8)!)
+          SWIFT
+          swift screen.swift > target/desktop.json
+          python - <<'PY'
+          from pathlib import Path
+          import os
+          p=Path('scripts/qualify-gui-interaction.py')
+          before='            proc.wait(timeout=70)'
+          after="""            import runpy
+                      read_windows = runpy.run_path("scripts/measure-gui-unix.py")['visible_windows']
+                      frames = []
+                      measurement_start=time.monotonic()
+                      while proc.poll() is None:
+                          age=time.monotonic()-measurement_start
+                          bounds=[]
+                          count=read_windows(proc.pid,bounds)
+                          frames.append(dict(offset=round(age,3),count=count,sizes=bounds))
+                          if age>=70:raise TimeoutError("AppKit did not complete")
+                          try:
+                              proc.wait(timeout=0.35)
+                          except subprocess.TimeoutExpired:pass
+                      Path("target/frames.json").write_text(json.dumps(frames))
+                      proc.wait(timeout=1)"""
+          s=p.read_text()
+          assert s.count(before)==1
+          p.write_text(s.replace(before,after))
+          compile(p.read_text(),str(p),"exec")
+          PY
           python scripts/qualify-gui-interaction.py target/interaction/sd300-gui \
             --mac-width ${{ matrix.width }} --revision "$GITHUB_SHA" \
-            --output target/window-${{ matrix.width }}.json || code=$?
-          kill -s USR1 "$clock_pid"
-          wait "$clock_pid"
-          exit "$code"
+            --output target/window-${{ matrix.width }}.json
       - uses: actions/upload-artifact@v6
         if: always()
         with:
-          name: heartbeat-${{ matrix.arch }}-${{ matrix.width }}
+          name: geometry-${{ matrix.arch }}-${{ matrix.width }}
           path: |
             target/window-*.json
-            target/gaps.json
+            target/desktop.json
+            target/frames.json
           if-no-files-found: error
