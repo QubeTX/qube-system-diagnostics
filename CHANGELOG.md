@@ -4,11 +4,13 @@ All notable changes to SD-300 will be documented in this file.
 
 ## 4.2.1
 
+- Track the latest sidebar or keyboard request independently of the displayed Mac page. A quick return preserves the current filter and selection. Exercise both routes at 650 × 420.
+- Measure AppKit page presentation from input through the responding commit. Verify populated Process cells, 27 clicks and 20 keyboard samples per mode and size. [ADR 0029](docs/adr/0029-mac-page-response.md) requires 52 ms input p95 and a 102 ms maximum per page change. Keep live update drawing p95 at 18.7 ms and preserve the original verdicts.
 - Linux GUI and terminal process collection now skip per-thread task enumeration. Retain every process and its aggregate CPU and memory counters. A native test checks that both views retain the process and omit the worker thread.
 - Group Windows GPU samples with numeric adapter identities and borrowed physical device and engine identifiers. Preserve duplicate suppression, partial readings, fractional utilization and per-adapter busiest-engine selection.
 - Wake the GUI engine on a completed sample or command. Keep the 50 ms poll for pending actions and coalesce notifications under a condition variable. Preserve live sample intervals and module metadata, and skip per-core projection while hidden.
 - Format the Windows and Linux Overview once at the end of a visible update. Handle startup and GTK restore separately so newly visible cards show the latest data.
-- Keep the native Mac reading table on a uniform background. In [four window checks](https://github.com/QubeTX/qube-system-diagnostics/actions/runs/49079851940), both Apple Silicon sizes spent under 4 ms in the first Drivers commit, down from over 250 ms. Full navigation still missed its limit. Keep all timing checks in force.
+- Keep the native Mac reading table on a uniform background. In [four window checks](https://github.com/QubeTX/qube-system-diagnostics/actions/runs/49079851940), both Apple Silicon sizes spent under 4 ms in the first Drivers commit, down from over 250 ms. The original page drawing test still missed its limit.
 - Verified all four [Windows installer routes](https://github.com/QubeTX/qube-system-diagnostics/actions/runs/49076124080) and the managed Windows installation of the candidate. [Resource checks](https://github.com/QubeTX/qube-system-diagnostics/actions/runs/49076126845) passed on all six targets. Repeated whole-app CPU measurements on the Windows laptop varied. Linux testing on WSL2 with 256 extra threads showed no duplicate thread rows and lower terminal CPU.
 
 ## 4.2.0

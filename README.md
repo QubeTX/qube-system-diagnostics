@@ -365,6 +365,8 @@ scans and short performance checks. Each CPU and memory check samples
 Windows apps start 15 seconds before the CPU check. The Mac report also
 shows CPU from launch and counts memory from launch. Reports show
 the [original goals and release limits](docs/next-version-targets.md).
+On macOS, [page response checks](docs/adr/0029-mac-page-response.md) measure
+how long it takes to see the selected page. Live updates keep their own drawing limit.
 The Mac navigation results accepted for 4.2.0 appear in
 [ADR 0027](docs/adr/0027-macos-420-release-decision.md).
 

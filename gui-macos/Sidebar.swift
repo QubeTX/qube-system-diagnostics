@@ -46,7 +46,6 @@ private final class SectionCell: NSTableCellView {
 }
 
 final class SectionSidebar: NSObject, NSTableViewDelegate, NSTableViewDataSource {
-  var selection: Section = .overview
   var navigate: (Section) -> Void = { _ in }
   func numberOfRows(in tableView: NSTableView) -> Int { Section.allCases.count }
   func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView?
@@ -61,8 +60,7 @@ final class SectionSidebar: NSObject, NSTableViewDelegate, NSTableViewDataSource
   }
   func tableViewSelectionDidChange(_ note: Notification) {
     guard let table = note.object as? NSTableView,
-      let section = Section(rawValue: table.selectedRow),
-      selection != section
+      let section = Section(rawValue: table.selectedRow)
     else { return }
     navigate(section)
   }

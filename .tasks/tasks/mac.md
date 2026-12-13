@@ -14,6 +14,8 @@ The documented physical checklist passes on at least one real Mac.
 
 ## Verification
 
+- 2026-12-13 — M6 with 5d7269a and a native regression check failed with “The return click to Processes was ignored.” Both mouse and shortcut returns passed at 650 × 420 after the fix. That run later lost focus under load. Another attempt timed out during live updates. Diagnostic 9eee861 in [49090921213](https://github.com/QubeTX/qube-system-diagnostics/actions/runs/49090921213) now checks the active process filter and selected row and reports refresh timeouts with the window and sampling state. Recheck the full run on a quiet M6.
+
 - 2026-12-12 — Published e271148 from #19 after exact CI 48945807366 passed all 17 jobs. Windows 48946535003, macOS 48946535041 and Linux 48946534953 passed. Run 48950622675 published the crate and GitHub release and passed the public upgrade path. Verified 59 asset hashes, 26 signed subjects, the signed PKG and all 17 download links after site deployment 483df8b. Updated the M6 managed installation from 4.1.0. The CLI, app and engine matched the published files. Gatekeeper accepted the app and the engine self-test reported aarch64. Both GUI opens used one process. The installed terminal passed 36 section, mode and size checks in each of the standard and ASCII runs. Both restored the terminal. The live scan found 95 temperatures and a stopped fan at 0%. Native PKG lifecycle tests ran on both hosted Mac architectures.
 
 - 2026-12-12 — PR #18 merged as b3a32bb after all 17 jobs in 48938450926 passed. The isolated M6 installation passed update from 4.1.0, checksum rejection, repair, 36 terminal checks, sensor collection and uninstall. GitHub cancelled job 150527653731 before checkout in Release 48941414513 because macOS 14 ARM64 is unsupported. Verified the updated plan changes only that runner and rejects the old configuration.
@@ -86,9 +88,11 @@ The documented physical checklist passes on at least one real Mac.
 
 ## Status
 
-4.2.0 is live. Verified the public ARM64 CLI and universal app on the M6. Keep the remaining physical accessibility and PKG checks separate.
+Reproduced and corrected the ignored return click in compact Processes. Check the retained filter and selection on the M6 and both hosted Mac architectures.
 
 ## Activity
+
+- 2026-12-13 — M6 with 5d7269a and a native regression check failed with “The return click to Processes was ignored.” Both mouse and shortcut returns passed at 650 × 420 after the fix. That run later lost focus under load. Another attempt timed out during live updates. Diagnostic 9eee861 in [49090921213](https://github.com/QubeTX/qube-system-diagnostics/actions/runs/49090921213) now checks the active process filter and selected row and reports refresh timeouts with the window and sampling state. Recheck the full run on a quiet M6.
 
 - 2026-12-12 — Published e271148 from #19 after exact CI 48945807366 passed all 17 jobs. Windows 48946535003, macOS 48946535041 and Linux 48946534953 passed. Run 48950622675 published the crate and GitHub release and passed the public upgrade path. Verified 59 asset hashes, 26 signed subjects, the signed PKG and all 17 download links after site deployment 483df8b. Updated the M6 managed installation from 4.1.0. The CLI, app and engine matched the published files. Gatekeeper accepted the app and the engine self-test reported aarch64. Both GUI opens used one process. The installed terminal passed 36 section, mode and size checks in each of the standard and ASCII runs. Both restored the terminal. The live scan found 95 temperatures and a stopped fan at 0%. Native PKG lifecycle tests ran on both hosted Mac architectures.
 

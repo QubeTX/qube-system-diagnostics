@@ -6,10 +6,12 @@ The newest section describes the monitoring update and the evidence behind it.
 
 ## Less background work while monitoring
 
+- On a Mac, you can switch away from Processes and immediately come back. The sidebar follows your last click or shortcut and keeps your place when you change your mind.
 - On Linux, the process list shows each process once. Work done by its threads still counts toward its processor use.
 
 ### Behind the scenes
 
+- Mac tests now check how long it takes to see the page you asked for, including its readings. They also flag a single long pause and check that live updates stay smooth.
 - Windows spends less effort grouping graphics activity from different apps, including on computers with two graphics cards.
 - The app waits for new readings and commands between updates. It skips extra processor details while hidden and keeps memory information up to date.
 - Windows and Linux prepare the Overview cards once when you need them. Switching back shows the latest readings.

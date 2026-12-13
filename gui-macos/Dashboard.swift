@@ -102,6 +102,7 @@ final class Dashboard: NSViewController, NSSearchFieldDelegate, NSMenuDelegate, 
     let side = sidebar.makeView()
     navigation = side.documentView as? NSTableView
     sidebar.navigate = { [weak self] in self?.model.select($0) }
+    model.sectionRequested = { [weak self] in self?.highlightSection($0) }
     let prefs = button("Settings…", #selector(settings))
     let divider = NSBox()
     divider.boxType = .separator
@@ -192,6 +193,7 @@ final class Dashboard: NSViewController, NSSearchFieldDelegate, NSMenuDelegate, 
       self.noticeBar.isHidden = text.isEmpty
       self.layoutDocument()
     }
+    highlightSection(model.section)
     showSection(model.section)
     present(model.page)
     model.noticeDidChange?(model.notice)
@@ -247,6 +249,15 @@ final class Dashboard: NSViewController, NSSearchFieldDelegate, NSMenuDelegate, 
     }
   }
 
+  private func highlightSection(_ section: Section) {
+    if navigation.selectedRow != section.rawValue {
+      navigation.selectRowIndexes(IndexSet(integer: section.rawValue), byExtendingSelection: false)
+    }
+    if !navigation.visibleRect.contains(navigation.rect(ofRow: section.rawValue)) {
+      navigation.scrollRowToVisible(section.rawValue)
+    }
+  }
+
   private func showSection(_ section: Section) {
     detailsOpen = false
     sensorGroup = nil
@@ -254,13 +265,6 @@ final class Dashboard: NSViewController, NSSearchFieldDelegate, NSMenuDelegate, 
     if viewport.contentView.bounds.origin != .zero { viewport.documentView?.scroll(.zero) }
     titleField.stringValue = section.title
     header.needsLayout = true
-    sidebar.selection = section
-    if navigation.selectedRow != section.rawValue {
-      navigation.selectRowIndexes(IndexSet(integer: section.rawValue), byExtendingSelection: false)
-    }
-    if !navigation.visibleRect.contains(navigation.rect(ofRow: section.rawValue)) {
-      navigation.scrollRowToVisible(section.rawValue)
-    }
     if filters != nil {
       search.stringValue = ""
       attention?.state = .off
