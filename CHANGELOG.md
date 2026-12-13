@@ -4,6 +4,8 @@ All notable changes to SD-300 will be documented in this file.
 
 ## Unreleased
 
+- Record [hosted Mac window validation](https://github.com/QubeTX/qube-system-diagnostics/actions/runs/49086595220), M6 terminal results and the separate [navigation comparison](https://github.com/QubeTX/qube-system-diagnostics/actions/runs/49087217267). Both mode orders missed the 18.7 ms drawing limit. Preserve the failed timings and the incomplete physical keyboard run.
+
 - Require a Mac dashboard at least 650 × 420 points at the start and end of each visible resource measurement. Save the observed dimensions on failure and reject incomplete reports during assessment. Retain the older comparison app’s visibility check.
 
 ## 4.2.0

@@ -14,6 +14,8 @@ The documented physical checklist passes on at least one real Mac.
 
 ## Verification
 
+- 2026-12-13 — On M6, [PR 20 build](https://github.com/QubeTX/qube-system-diagnostics/actions/runs/49080190217) at 113e08d matched the hosted hashes of the app, engine and CLI. Six compact and three wide User groups completed in one run with drawing p95 up to 15.860 ms and input p95 up to 15.971 ms. Loss of focus prevented completion. Repeating after unlock also lost focus. Reserve an uninterrupted foreground session before measuring again. The isolated CLI passed 36 checks each in standard and ASCII modes, with input p95 of 4.525 and 5.155 ms. The managed installation remains on e271148.
+
 - 2026-12-13 — Rechecked installed e271148 using the macOS accessibility tree. All eight cards exposed labels and current values. Fan speed showed 30% and 0% at different times. The fan card opened Thermals and Fan 1 filtered the inventory to Fans. Command-7 and Command-F focused the Processes search and filtering found the GUI and collectors. Command-1 returned to Overview. Settings displayed the menu bar and background options enabled and login disabled. No startup settings changed. Test spoken feedback separately.
 
 - 2026-12-12 — Published e271148 from #19 after exact CI 48945807366 passed all 17 jobs. Windows 48946535003, macOS 48946535041 and Linux 48946534953 passed. Run 48950622675 published the crate and GitHub release and passed the public upgrade path. Verified 59 asset hashes, 26 signed subjects, the signed PKG and all 17 download links after site deployment 483df8b. Updated the M6 managed installation from 4.1.0. The CLI, app and engine matched the published files. Gatekeeper accepted the app and the engine self-test reported aarch64. Both GUI opens used one process. The installed terminal passed 36 section, mode and size checks in each of the standard and ASCII runs. Both restored the terminal. The live scan found 95 temperatures and a stopped fan at 0%. Native PKG lifecycle tests ran on both hosted Mac architectures.
@@ -88,9 +90,11 @@ The documented physical checklist passes on at least one real Mac.
 
 ## Status
 
-The installed 4.2.0 app exposed all eight Overview controls on the M6. Keep the hands-on PKG and VoiceOver checks open.
+Installed 4.2.0 remains verified. The M6 completed nine of twelve PR 20 groups before losing focus. Keep the full foreground run, VoiceOver and physical package checks open.
 
 ## Activity
+
+- 2026-12-13 — On M6, [PR 20 build](https://github.com/QubeTX/qube-system-diagnostics/actions/runs/49080190217) at 113e08d matched the hosted hashes of the app, engine and CLI. Six compact and three wide User groups completed in one run with drawing p95 up to 15.860 ms and input p95 up to 15.971 ms. Loss of focus prevented completion. Repeating after unlock also lost focus. Reserve an uninterrupted foreground session before measuring again. The isolated CLI passed 36 checks each in standard and ASCII modes, with input p95 of 4.525 and 5.155 ms. The managed installation remains on e271148.
 
 - 2026-12-13 — Rechecked installed e271148 using the macOS accessibility tree. All eight cards exposed labels and current values. Fan speed showed 30% and 0% at different times. The fan card opened Thermals and Fan 1 filtered the inventory to Fans. Command-7 and Command-F focused the Processes search and filtering found the GUI and collectors. Command-1 returned to Overview. Settings displayed the menu bar and background options enabled and login disabled. No startup settings changed. Test spoken feedback separately.
 

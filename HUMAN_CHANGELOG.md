@@ -8,6 +8,8 @@ The newest section describes the monitoring update and the evidence behind it.
 
 ### Behind the scenes
 
+- We tested the Mac monitor with each viewing mode first. Pages could open slowly in either order. We kept the delays in the report, along with the keyboard check that stopped when another window took focus.
+
 - The Mac performance test now checks that a full monitor window is on screen. A tiny extra window could previously make the app appear to use less processing power.
 
 ## A native Mac monitor
