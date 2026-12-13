@@ -14,6 +14,7 @@ The newest section describes the monitoring update and the evidence behind it.
 
 ### Behind the scenes
 
+- We kept the results from a slow page change on a shared test Mac alongside the checks on a physical Mac. That lets us see whether the same delay happens again.
 - The Mac speed tests now check each page on its own. On shared test machines, they allow an occasional delay while catching repeated slowdowns and long freezes. The stricter checks still apply on a personal Mac.
 - The Mac app kept the right page and selection, and the terminal responded quickly on every system we tested. Earlier tests showed that some shared Macs took longer to open pages or redraw readings.
 - The terminal test spends less time reading repeated characters. It still checks the full screen and catches changes in text style, cursor position and size.
