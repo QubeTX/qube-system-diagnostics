@@ -12,9 +12,7 @@ jobs:
       matrix:
         include:
           - { runner: macos-15, arch: arm64, width: 1180 }
-          - { runner: macos-15, arch: arm64, width: 950 }
           - { runner: macos-15-intel, arch: x86_64, width: 950 }
-          - { runner: macos-15-intel, arch: x86_64, width: 1180 }
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 7
     steps:

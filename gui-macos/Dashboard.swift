@@ -158,6 +158,9 @@ final class Dashboard: NSViewController, NSSearchFieldDelegate, NSMenuDelegate, 
     ])
     view = root
     prepareDetails()
+    configurePaging()
+    configureSectionFilter(.processes)
+    configureSectionFilter(.drivers)
     filters.isHidden = true
     readings.isHidden = true
     metrics.identifier = NSUserInterfaceItemIdentifier("summary-metrics")
@@ -298,7 +301,6 @@ final class Dashboard: NSViewController, NSSearchFieldDelegate, NSMenuDelegate, 
       record("chartControls")
     #endif
     pages.isHidden = page.limit == 0 || (model.section.hasSummary && !detailsOpen)
-    if page.limit > 0 && pages.subviews.isEmpty { configurePaging() }
     if page.limit > 0
       && (prior.limit != page.limit || prior.offset != page.offset || prior.matched != page.matched
         || prior.title != page.title)
@@ -444,8 +446,8 @@ final class Dashboard: NSViewController, NSSearchFieldDelegate, NSMenuDelegate, 
       if groups.titleOfSelectedItem != title { groups.selectItem(withTitle: title) }
     }
   }
-  private func configureSectionFilter() {
-    switch model.section {
+  private func configureSectionFilter(_ section: Section) {
+    switch section {
     case .thermals where groups == nil:
       let menu = NSPopUpButton()
       menu.target = self
@@ -491,7 +493,7 @@ final class Dashboard: NSViewController, NSSearchFieldDelegate, NSMenuDelegate, 
     disclosure.state = expanded ? .on : .off
     if expanded {
       prepareDetails()
-      configureSectionFilter()
+      configureSectionFilter(model.section)
     }
     if filters != nil {
       groups?.isHidden = model.section != .thermals
