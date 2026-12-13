@@ -19,7 +19,7 @@ import threading
 import time
 
 import psutil
-from resource_policy import MAC_STARTUP_SECONDS, assess_current_build
+from resource_policy import MAC_STARTUP_SECONDS, assess_current_build, mac_window_matches
 from gui_endpoint import require_idle_endpoint
 from resource_metrics import (FamilyAttribution, descriptor_summary, prepare_mac_cpu, record_cpu,
                               remaining_family, sample_family, sample_mac_launch, start_mac_cpu_window,
@@ -83,6 +83,19 @@ def visible_windows(pid, details=None):
         return found
     finally:
         cf.CFRelease(windows)
+
+
+def check_visibility(pid, report, boundary, hidden, legacy):
+    bounds = []
+    count = visible_windows(pid, bounds)
+    report[f"visible_window_count_at_{boundary}"] = count
+    if sys.platform == "darwin":
+        report[f"visible_window_sizes_at_{boundary}"] = bounds
+        if not legacy and not mac_window_matches(report, boundary, hidden):
+            expected = "no visible windows" if hidden else "a monitor window of at least 650 × 420 points"
+            raise RuntimeError(f"At {boundary}, expected {expected}, found {count} windows with bounds {bounds}")
+    if (count == 0) != hidden:
+        raise RuntimeError(f"At {boundary}, requested {report['mode']} mode, found {count} visible windows")
 
 
 def bundle_files(binary):
@@ -208,13 +221,7 @@ def main():
                                 raise RuntimeError(f"Owned-window unmap failed ({hidden.returncode}): {hidden.stderr[:2048]!r}")
                         time.sleep(2)
                         report["hidden_method"] = "X11 unmap of owned windows after startup; tray not supported"
-                    window_bounds = []
-                    actual = visible_windows(process.pid, window_bounds)
-                    report["visible_window_count_at_start"] = actual
-                    if sys.platform == "darwin":
-                        report["visible_window_sizes_at_start"] = window_bounds
-                    if (actual == 0) != args.hidden:
-                        raise RuntimeError(f"Requested {report['mode']} mode, found {actual} visible windows")
+                    check_visibility(process.pid, report, "start", args.hidden, args.legacy_in_process)
                     seen = topics(root, cli)
                     report["collector_topics_at_start"] = sorted(seen)
                     if not required <= seen:
@@ -231,13 +238,7 @@ def main():
             record_window(report, samples, elapsed, known, attribution)
             if sys.platform == "linux":
                 report["root_mappings_after_window"] = linux_mapping_report(process.pid)
-            window_bounds = []
-            actual = visible_windows(process.pid, window_bounds)
-            report["visible_window_count_at_end"] = actual
-            if sys.platform == "darwin":
-                report["visible_window_sizes_at_end"] = window_bounds
-            if (actual == 0) != args.hidden:
-                raise RuntimeError("GUI visibility changed during measurement")
+            check_visibility(process.pid, report, "end", args.hidden, args.legacy_in_process)
             seen = topics(root, cli)
             report["collector_topics_at_end"] = sorted(seen)
             if not required <= seen:

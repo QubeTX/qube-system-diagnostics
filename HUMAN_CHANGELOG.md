@@ -12,6 +12,7 @@ The newest section describes the monitoring update and the evidence behind it.
 
 ### Behind the scenes
 
+- The Mac performance test now checks that a full monitor window is on screen. A tiny extra window could previously make the app appear to use less processing power.
 - Mac drive health checks can stay fast when you have disk images open. We also check that the monitor still looks for unfamiliar drives.
 - We now show how much processor time the Mac terminal uses when it opens and once it settles. The check also makes sure the monitor keeps collecting readings.
 - The Mac check lets the app start on Overview and times the first visit to every other page. We check that the Mac shows incoming and outgoing traffic separately, even when one is idle. We also check each screen update against the test summary so a long pause cannot disappear from the report.

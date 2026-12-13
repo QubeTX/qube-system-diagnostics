@@ -101,14 +101,18 @@ class ResourcePolicyTests(unittest.TestCase):
     def mac_report(self, total=2.25, hidden=False):
         topics = ["activity", "connections", "slow", "diagnostics"]
         running = (total - 1.125) * 100 / 45
-        return dict(self.report(), rss_mib_max=140, rss_gate=True, footprint_mib_max=55,
-                    footprint_unavailable_reads=0, footprint_gate=True, warmup_seconds=15,
-                    startup_elapsed=15, startup_cpu_seconds=1.125, launch_window_seconds=45,
-                    launch_window_cpu_seconds=1.35, launch_window_cpu_percent=3, launch_window_cpu_gate=False,
-                    total_waited_cpu_seconds=total, whole_run_cpu_percent=total * 100 / 60,
-                    cpu_percent_one_core=running, cpu_gate=running <= (1 if hidden else 2),
-                    diagnostic_live_role_cost={"collector:" + key: {} for key in topics},
-                    collector_topics_at_start=topics, collector_topics_at_end=topics)
+        report = dict(self.report(), rss_mib_max=140, rss_gate=True, footprint_mib_max=55,
+                      footprint_unavailable_reads=0, footprint_gate=True, warmup_seconds=15,
+                      startup_elapsed=15, startup_cpu_seconds=1.125, launch_window_seconds=45,
+                      launch_window_cpu_seconds=1.35, launch_window_cpu_percent=3, launch_window_cpu_gate=False,
+                      total_waited_cpu_seconds=total, whole_run_cpu_percent=total * 100 / 60,
+                      cpu_percent_one_core=running, cpu_gate=running <= (1 if hidden else 2),
+                      diagnostic_live_role_cost={"collector:" + key: {} for key in topics},
+                      collector_topics_at_start=topics, collector_topics_at_end=topics)
+        for boundary in ("start", "end"):
+            report[f"visible_window_count_at_{boundary}"] = 0 if hidden else 1
+            report[f"visible_window_sizes_at_{boundary}"] = [] if hidden else [{"width": 650, "height": 420}]
+        return report
 
     def test_mac_cpu_limit_is_for_the_running_interval(self):
         for version in ("4.2.1", "5.0.0"):
@@ -157,9 +161,53 @@ class ResourcePolicyTests(unittest.TestCase):
                 self.assertTrue(resource_verdict(report, "4.2.0", frontend="tui", darwin=True)["passed"])
                 self.assertTrue(resource_verdict(report, "4.2.1", frontend="tui")["passed"])
 
+    def test_mac_visible_window_requires_the_monitor_at_both_boundaries(self):
+        def assess(report, hidden=False):
+            return resource_verdict(report, "4.2.0", frontend="gui", darwin=True, hidden=hidden)
+        self.assertTrue(assess(self.mac_report())["passed"])
+        self.assertTrue(assess(self.mac_report(total=1.5, hidden=True), True)["passed"])
+        self.assertFalse(assess(self.mac_report(), True)["passed"])
+        self.assertFalse(assess(self.mac_report(total=1.5, hidden=True))["passed"])
+        for boundary in ("start", "end"):
+            key = f"visible_window_sizes_at_{boundary}"
+            for sizes in (None, [], [None], [{}], [{"width": 129, "height": 151}],
+                          [{"width": 649, "height": 788}], [{"width": 1180, "height": 419}]):
+                with self.subTest(boundary=boundary, sizes=sizes):
+                    result = assess({**self.mac_report(), key: sizes})
+                    self.assertEqual(result["failures"], [f"mac_window_at_{boundary}"])
+            multiple = self.mac_report()
+            multiple[f"visible_window_count_at_{boundary}"] = 2
+            multiple[key].insert(0, {"width": 129, "height": 151})
+            self.assertTrue(assess(multiple)["passed"])
+            multiple[f"visible_window_count_at_{boundary}"] = 0
+            self.assertFalse(assess(multiple)["passed"])
+
+    def test_mac_dashboard_and_cpu_must_both_qualify(self):
+        for version in ("4.2.1", "5.0.0"):
+            def assess(data, hidden=False, frontend="gui"):
+                return resource_verdict(data, version, frontend=frontend, darwin=True, hidden=hidden)
+
+            for hidden in (False, True):
+                report = self.mac_report(total=1.5, hidden=hidden)
+                self.assertTrue(assess(report, hidden)["passed"])
+                for boundary in ("start", "end"):
+                    with self.subTest(version=version, hidden=hidden, boundary=boundary):
+                        count = f"visible_window_count_at_{boundary}"
+                        sizes = f"visible_window_sizes_at_{boundary}"
+                        for invalid in ({count: None}, {count: True}, {sizes: None},
+                                        {sizes: [{"width": 129, "height": 151}]},
+                                        {sizes: [{"width": 650, "height": 419}]}):
+                            self.assertEqual(assess({**report, **invalid}, hidden)["failures"],
+                                             [f"mac_window_at_{boundary}"])
+                        broken = {**report, sizes: None, "startup_elapsed": 0}
+                        self.assertCountEqual(assess(broken, hidden)["failures"],
+                                              ["incomplete_or_inconsistent_mac_cpu_windows",
+                                               f"mac_window_at_{boundary}"])
+            terminal = {k: v for k, v in report.items() if not k.startswith("visible_window_")}
+            self.assertTrue(assess(terminal, frontend="tui")["passed"])
+
     def test_darwin_release_assessment_requires_complete_physical_footprint(self):
-        valid = {**self.report(), "cpu_percent_one_core": 1, "rss_mib_max": 140,
-                 "footprint_mib_max": 55, "footprint_unavailable_reads": 0, "footprint_gate": True}
+        valid = self.mac_report()
         def assess(value):
             return resource_verdict(value, "4.2.0", frontend="gui", darwin=True)["passed"]
         self.assertTrue(assess(valid))

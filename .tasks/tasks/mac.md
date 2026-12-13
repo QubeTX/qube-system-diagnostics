@@ -14,6 +14,10 @@ The documented physical checklist passes on at least one real Mac.
 
 ## Verification
 
+- 2026-12-13 — Tested 27d67a6 on the M6 in both modes at 950 and 1180 points, including compact returns at 650 × 420. All 180 clicks, 80 shortcuts and 80 live updates passed with a 14.565 ms longest page switch. The installed and proposed terminals completed 216 combined visits across three sizes. [PR #21](https://github.com/QubeTX/qube-system-diagnostics/pull/21) supplied the dashboard check. Both CPU timing and real dashboard dimensions must now qualify. Verify both Mac architectures on the combined source.
+
+- 2026-12-13 — Rechecked installed e271148 using the macOS accessibility tree. All eight cards exposed labels and current values. Fan speed showed 30% and 0% at different times. The fan card opened Thermals and Fan 1 filtered the inventory to Fans. Command-7 and Command-F focused the Processes search and filtering found the GUI and collectors. Command-1 returned to Overview. Settings displayed the menu bar and background options enabled and login disabled. No startup settings changed. Test spoken feedback separately.
+
 - 2026-12-13 — The explicit M6 inventory test failed twice on e9546dc. Five mounted kernel images were unrecognized. Checking both IOKit classes kept one real disk with all 17 media present. Median health scan time fell from 26.697 ms to 5.811 ms in ten pairs. Both physical tests, six disk classification cases, 233 root tests, 20 engine tests, native and automation builds and their self-tests passed. The rebuilt Mac showed 95 temperature readings with sources, a fan reading and drive health. The compact test retained the filter across 72 quick returns. Verify both hosted Mac builds.
 
 - 2026-12-13 — The [full navigation check](https://github.com/QubeTX/qube-system-diagnostics/actions/runs/49098449559) on 8977dfe passed after an Apple Silicon repeat. The M6 kept all four terminal collectors at both boundaries of the 45-second running interval and restored the terminal cleanly. Hidden app CPU reached 0.473% from launch and 0.174% after startup. Peak RSS was 101.19 MiB and physical footprint 21.52 MiB. All 75 local tests and 17 version checks passed. Check the Mac reports against [ADR 0030](../../docs/adr/0030-mac-terminal-cpu.md) and verify the packaged executable identities before closing this cycle.
@@ -90,15 +94,19 @@ The documented physical checklist passes on at least one real Mac.
 - [x] Read-only installed 4.1.0 baseline on macOS 27.2.1 with 12 logical CPUs and 40 temperature channels.
 - [ ] M6 collector accuracy, full GUI and TUI parity, resource and latency targets, and exact-candidate CI.
 - [ ] Physical install/update/uninstall lifecycle passes
-- [ ] Verify the published crate and public release, public installer checksums and stable routes. Update the installed Mac CLI and application from those released bytes and launch both.
+- [x] Verify the published crate and public release, public installer checksums and stable routes. Update the installed Mac CLI and application from those released bytes and launch both.
 - [ ] GUI interaction and status-item behavior pass
 - [ ] Notarization/Gatekeeper first-run experience is clean
 
 ## Status
 
-The M6 SSD scan now matches the physical inventory with mounted disk images. Verify the classifier on both Mac architectures and keep the Intel timing failures open.
+The physical M6 passed both foreground windows, keyboard focus and exports on 27d67a6. Check the hosted windows and resource reports with the merged dashboard size test. Keep hands-on PKG and VoiceOver steps separate.
 
 ## Activity
+
+- 2026-12-13 — Tested 27d67a6 on the M6 in both modes at 950 and 1180 points, including compact returns at 650 × 420. All 180 clicks, 80 shortcuts and 80 live updates passed with a 14.565 ms longest page switch. The installed and proposed terminals completed 216 combined visits across three sizes. [PR #21](https://github.com/QubeTX/qube-system-diagnostics/pull/21) supplied the dashboard check. Both CPU timing and real dashboard dimensions must now qualify. Verify both Mac architectures on the combined source.
+
+- 2026-12-13 — Rechecked installed e271148 using the macOS accessibility tree. All eight cards exposed labels and current values. Fan speed showed 30% and 0% at different times. The fan card opened Thermals and Fan 1 filtered the inventory to Fans. Command-7 and Command-F focused the Processes search and filtering found the GUI and collectors. Command-1 returned to Overview. Settings displayed the menu bar and background options enabled and login disabled. No startup settings changed. Test spoken feedback separately.
 
 - 2026-12-13 — The explicit M6 inventory test failed twice on e9546dc. Five mounted kernel images were unrecognized. Checking both IOKit classes kept one real disk with all 17 media present. Median health scan time fell from 26.697 ms to 5.811 ms in ten pairs. Both physical tests, six disk classification cases, 233 root tests, 20 engine tests, native and automation builds and their self-tests passed. The rebuilt Mac showed 95 temperature readings with sources, a fan reading and drive health. The compact test retained the filter across 72 quick returns. Verify both hosted Mac builds.
 

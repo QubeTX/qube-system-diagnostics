@@ -44,6 +44,22 @@ footprint to 302 MiB. Startup costs can still grow independently of running
 CPU. Report them alongside each decision and track increases in
 [#r17](../../.tasks/tasks/r17.md).
 
+## Dashboard visibility
+
+A foreground app measurement needs an on-screen dashboard at the start
+and end of the running interval. Record the bounds even on failure. Count
+a normal window owned by the app only if it reaches the dashboard minimum
+of 650 × 420 points. A smaller window can coexist with the dashboard.
+Hidden measurements require no visible normal windows. Apply both checks
+to saved Mac GUI reports as well. Keep the existing window count test
+for the legacy comparison app. Terminal measurements have no app window.
+
+An [earlier M6 run](https://github.com/QubeTX/qube-system-diagnostics/pull/21)
+recorded just a 129 × 151 point window. Its CPU reading cannot establish
+the cost of displaying the dashboard. The next run showed the dashboard at
+1180 × 788 points. This check protects the measurement without increasing
+the CPU or memory limits.
+
 ## Verification
 
 Read CPU for the parent, live descendants and already reaped children from

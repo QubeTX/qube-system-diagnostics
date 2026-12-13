@@ -43,6 +43,23 @@ def finite(value):
     return type(value) in (int, float) and math.isfinite(value) and value >= 0
 
 
+def mac_window_matches(report, boundary, hidden):
+    """A small auxiliary window alone cannot establish that the dashboard was visible."""
+    count = report.get(f"visible_window_count_at_{boundary}")
+    sizes = report.get(f"visible_window_sizes_at_{boundary}")
+    if type(count) is not int or not isinstance(sizes, list):
+        return False
+    if hidden:
+        return count == 0 and not sizes
+    # AppKit's minimum frame size in gui-macos/Application.swift, in points.
+    return count >= len(sizes) and any(
+        isinstance(size, dict)
+        and type(size.get("width")) is int and size["width"] >= 650
+        and type(size.get("height")) is int and size["height"] >= 420
+        for size in sizes
+    )
+
+
 def mac_cpu_windows_valid(report, seconds, goal):
     """Recompute all three readings. Only running CPU decides the release limit."""
     startup, launch, elapsed = (report.get(k) for k in
@@ -88,6 +105,10 @@ def resource_verdict(report, version, *, frontend, hidden=False, windows=False, 
     failures = []
 
     if darwin:
+        if frontend == "gui":
+            for boundary in ("start", "end"):
+                if not mac_window_matches(report, boundary, hidden):
+                    failures.append(f"mac_window_at_{boundary}")
         if release_margin_enabled(version) and version != "4.2.0":
             if not mac_cpu_windows_valid(report, seconds, goals["cpu_percent_one_core"]):
                 failures.append("incomplete_or_inconsistent_mac_cpu_windows")

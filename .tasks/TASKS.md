@@ -12,9 +12,9 @@
 ## To-Do
 
 ## Active
-- [ ] **Restore original CPU and memory budgets after v4** - All 18 measurements passed the standing release limits on e9546dc. Recheck with the native SSD scan on the branch. (owner codex) #r17
-- [ ] **Qualify Apple Silicon and ship the native macOS interface** - The M6 SSD scan now matches the physical inventory with mounted disk images. Verify the classifier on both Mac architectures and keep the Intel timing failures open. (owner codex) #mac
-- [ ] **Restore original frame and input targets after v4** - The Intel Mac missed page and live update limits in both window sizes. Trace the cost of drawing and submitting each page before changing the requirements. (owner codex) #r16
+- [ ] **Restore original CPU and memory budgets after v4** - Require the real Mac dashboard at both checkpoints. Recheck the six targets with the standing 45-second CPU rule and the shared visibility test. (owner codex) #r17
+- [ ] **Qualify Apple Silicon and ship the native macOS interface** - The physical M6 passed both foreground windows, keyboard focus and exports on 27d67a6. Check the hosted windows and resource reports with the merged dashboard size test. Keep hands-on PKG and VoiceOver steps separate. (owner codex) #mac
+- [ ] **Restore original frame and input targets after v4** - Mac controls passed on the M6. Resolve the varying Intel and Apple Silicon delays on 27d67a6. Check delivery and display against a separate process on fresh machines. (owner codex) #r16
 - [ ] **Replace SD-300 app/tray identity and fix Windows icon delivery** - PUBLIC in v3.1.3 with selected artwork, embedded Win32 identity, cross-platform packages, and update/uninstall proof; only the operator-visible Windows taskbar/Alt+Tab/tray appearance check remains (ms #v3n) (owner codex) #n7k
   - [x] Reconstruct the current artwork and Windows icon-delivery failure
     > Confirmed the managed updater installed icon.png; the executable resource and IMAGE_ICON runtime paths are the failures.
