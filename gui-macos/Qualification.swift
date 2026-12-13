@@ -67,9 +67,11 @@
     private var now: Double { ProcessInfo.processInfo.systemUptime }
     private func settle() {
       let begin = now
+      let layoutCPU = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
       lastSettleStarted = begin
       window.contentView?.layoutSubtreeIfNeeded()
       let laidOut = now
+      phases["layoutMainCPU"] = Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - layoutCPU) / 1000
       window.displayIfNeeded()
       let drawn = now
       let commitCPU = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)

@@ -75,12 +75,31 @@ private final class MetricButton: NSButton {
     super.viewDidChangeEffectiveAppearance()
     needsDisplay = true
   }
+  #if QUALIFICATION
+    var symbolLookup = 0.0
+    var symbolAssignment = 0.0
+  #endif
   func display(_ value: Metric) {
+    #if QUALIFICATION
+      symbolLookup = 0
+      symbolAssignment = 0
+    #endif
     guard metric != value else { return }
     needsDisplay = true
     let previous = metric
     if previous?.symbol != value.symbol {
-      icon.image = NSImage(systemSymbolName: value.symbol, accessibilityDescription: nil)
+      #if QUALIFICATION
+        let started = ProcessInfo.processInfo.systemUptime
+      #endif
+      let image = NSImage(systemSymbolName: value.symbol, accessibilityDescription: nil)
+      #if QUALIFICATION
+        let fetched = ProcessInfo.processInfo.systemUptime
+      #endif
+      icon.image = image
+      #if QUALIFICATION
+        symbolLookup = (fetched - started) * 1_000_000
+        symbolAssignment = (ProcessInfo.processInfo.systemUptime - fetched) * 1_000_000
+      #endif
     }
     metric = value
     if previous?.label != value.label {
@@ -153,6 +172,13 @@ final class MetricGrid: NSView {
     let rows = (visibleCount + columns - 1) / columns
     return CGFloat(rows) * heightPerRow + CGFloat(max(0, rows - 1)) * gap
   }
+  #if QUALIFICATION
+    func profile() -> [String: Double] {
+      let live = buttons.prefix(visibleCount)
+      return ["symbolLookup": live.reduce(0) { $0 + $1.symbolLookup },
+              "symbolAssignment": live.reduce(0) { $0 + $1.symbolAssignment }]
+    }
+  #endif
   func show(_ values: [Metric]) {
     if visibleCount != values.count {
       // Keep a small set of existing controls in the window across section changes.

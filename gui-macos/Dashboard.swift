@@ -284,12 +284,21 @@ final class Dashboard: NSViewController, NSSearchFieldDelegate, NSMenuDelegate, 
       }
     #endif
     if prior.metrics != page.metrics || prior.title != page.title { metrics.show(page.metrics) }
+    #if QUALIFICATION
+      if navigated {
+        navigationPresentation = metrics.profile()
+        record("metricGrid")
+      }
+    #endif
     updateGroups()
     if prior.title.isEmpty || prior.title != page.title
       || (model.section == .thermals && prior.rows.count != page.rows.count)
     {
       updateDetailVisibility(layout: false)
     }
+    #if QUALIFICATION
+      record("disclosure")
+    #endif
     if prior.summary != page.summary || prior.title != page.title {
       summary.stringValue = page.summary
       summary.isHidden = page.summary.isEmpty
