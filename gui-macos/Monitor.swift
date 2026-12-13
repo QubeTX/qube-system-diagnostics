@@ -166,6 +166,7 @@ final class MonitorModel {
     private(set) var navigationSampleRequestedAt = 0.0
     private(set) var navigationAppliedAt = 0.0
     private(set) var lastNavigationPhases: [String: Double] = [:]
+    var pagePresented: (() -> Void)?
     var processFrameReady: ((Double, Double, Double) -> Void)?
   #endif
   private var running = false
@@ -275,6 +276,7 @@ final class MonitorModel {
                     "apply": (self.navigationAppliedAt - applying) * 1_000_000,
                   ]
                 }
+                self.pagePresented?()
                 if section == .processes && !refresh && !navigated {
                   processAppliedAt = ProcessInfo.processInfo.systemUptime
                 }

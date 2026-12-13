@@ -116,10 +116,52 @@
         && controls.filter(\.isHidden).allSatisfy { !$0.isEnabled }
     }
 
-    private let spaced = ProcessInfo.processInfo.environment["SD300_SPACED"] == "1"
+    // Observe the same AppKit update that populated the page. A polling timer can
+    // run after unrelated events and attribute their work to this click.
+    private func awaitPage(
+      _ section: Section, table: NSTableView, keyboard: Bool, start: Double, workStart: Double
+    ) async throws -> Timing {
+      func ready() -> Bool {
+        guard model.section == section, model.page.title == section.title,
+          table.selectedRow == section.rawValue else { return false }
+        if section.hasSummary {
+          guard let disclosure: NSButton = view("reading-disclosure", in: window.contentView),
+            !disclosure.isHiddenOrHasHiddenAncestor else { return false }
+          if model.page.metrics.isEmpty { return true }
+          guard let grid: MetricGrid = view("summary-metrics", in: window.contentView) else { return false }
+          return !grid.isHiddenOrHasHiddenAncestor
+            && grid.subviews.filter { !$0.isHiddenOrHasHiddenAncestor }.count == model.page.metrics.count
+        }
+        guard let readings: NSTableView = view("readings", in: window.contentView) else { return false }
+        return !readings.isHiddenOrHasHiddenAncestor && readings.numberOfRows == model.page.rows.count
+          && (section != .processes || !model.page.rows.isEmpty)
+      }
+      func presented() -> Timing {
+        settle()
+        return Timing(since: start, workStart: workStart)
+      }
+      if ready() { return presented() }
+      return try await withCheckedThrowingContinuation { continuation in
+        let timeout = Timer.scheduledTimer(withTimeInterval: 5, repeats: false) { [weak self] _ in
+          MainActor.assumeIsolated {
+            guard let self = self, self.model.pagePresented != nil else { return }
+            self.model.pagePresented = nil
+            let route = keyboard ? "keyboard" : "pointer"
+            continuation.resume(throwing: MonitorError(
+              "\(route) did not present \(section.title). Sidebar row \(table.selectedRow), "
+              + "page \(self.model.page.title), rows \(self.model.page.rows.count)."))
+          }
+        }
+        model.pagePresented = { [self] in
+          guard ready() else { return }
+          model.pagePresented = nil
+          timeout.invalidate()
+          continuation.resume(returning: presented())
+        }
+      }
+    }
+
     private func select(_ section: Section, keyboard: Bool) async throws -> Timing {
-      if spaced { try await Task.sleep(nanoseconds: 80_000_000) }
-      NavigationProbe.marks = [:]
       guard let table: NSTableView = view("sections", in: window.contentView) else {
         throw MonitorError("Section sidebar missing.")
       }
@@ -128,7 +170,6 @@
         throw MonitorError("Lost keyboard focus before navigating to \(section.title) because \(reason).")
       }
       let previousSection = model.section
-      let threadStart = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
       let start = now
       let workStart = MainLoopWork.shared.seconds
       if keyboard {
@@ -152,41 +193,16 @@
           else { throw MonitorError("Cannot create input event.") }
           return e
         }
-        NavigationProbe.mark("eventBuilt", start)
         NSApp.postEvent(try event(.leftMouseUp), atStart: true)
-        NavigationProbe.mark("posted", start)
         window.sendEvent(try event(.leftMouseDown))
       }
       let dispatched = now
-      let center = table.convert(
-        NSPoint(
-          x: table.rect(ofRow: section.rawValue).midX, y: table.rect(ofRow: section.rawValue).midY),
-        to: nil)
-      let hit = window.contentView.flatMap { $0.hitTest($0.convert(center, from: nil)) }
-      try await until(
-        "target=\(String(describing: hit.map { type(of:$0) })), sidebar=\(NSStringFromRect(table.frame)). Navigation did not present \(section.title) via \(keyboard ? "keyboard" : "pointer"), sidebar row=\(table.selectedRow), section rect=\(NSStringFromRect(table.rect(ofRow:section.rawValue))), visible=\(NSStringFromRect(table.visibleRect))."
-      ) {
-        guard self.model.section == section, self.model.page.title == section.title,
-          table.selectedRow == section.rawValue
-        else { return false }
-        if section.hasSummary {
-          guard
-            let disclosure: NSButton = self.view("reading-disclosure", in: self.window.contentView),
-            !disclosure.isHiddenOrHasHiddenAncestor
-          else { return false }
-          if !self.model.page.metrics.isEmpty {
-            guard let grid: MetricGrid = self.view("summary-metrics", in: self.window.contentView),
-              !grid.isHiddenOrHasHiddenAncestor,
-              grid.subviews.filter({ !$0.isHiddenOrHasHiddenAncestor }).count == self.model.page.metrics.count
-            else { return false }
-          }
-          return true
-        }
-        let readings: NSTableView? = self.view("readings", in: self.window.contentView)
-        return readings?.numberOfRows == self.model.page.rows.count
+      var sample = try await awaitPage(
+        section, table: table, keyboard: keyboard, start: start, workStart: workStart)
+      guard NSApp.isActive && window.isKeyWindow else {
+        throw MonitorError("The app lost focus during navigation to " + section.title)
       }
-      var sample = Timing(since: start, workStart: workStart)
-      let threadElapsed = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - threadStart
+      if section == .processes { try checkProcessCells() }
       if section.hasSummary && !model.page.metrics.isEmpty {
         guard let grid: MetricGrid = view("summary-metrics", in: window.contentView),
           visibleMetrics(grid, matching: model.page.metrics)
@@ -201,8 +217,6 @@
         }
       }
       sample.phases = phases.merging(model.lastNavigationPhases) { current, _ in current }
-      sample.phases.merge(NavigationProbe.marks) { current, _ in current }
-      sample.phases["mainThreadCPU"] = Double(threadElapsed) / 1000
       if let dashboard = window.contentViewController as? Dashboard {
         sample.phases.merge(dashboard.navigationPresentation) { current, _ in current }
       }
@@ -591,7 +605,7 @@
             var keyboard: [Timing] = []
             var refresh: [Timing] = []
             let order = Array(Section.allCases.dropFirst()) + [.overview]
-            for _ in 0..<2 {
+            for _ in 0..<3 {
               for section in order { nav.append(try await select(section, keyboard: false)) }
             }
             try record(nav, "navigation", width, mode)

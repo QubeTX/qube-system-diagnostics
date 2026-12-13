@@ -1,14 +1,5 @@
 import AppKit
 
-#if QUALIFICATION
-enum NavigationProbe {
-  static var marks: [String:Double] = [:]
-  static func mark(_ label: String, _ start: Double) {
-    marks[label] = (ProcessInfo.processInfo.systemUptime - start) * 1_000_000
-  }
-}
-#endif
-
 /// Sidebar rows are navigation targets. Their icon and label share one hit area.
 private final class NavigationTable: NSTableView {
   override func hitTest(_ point: NSPoint) -> NSView? {
@@ -16,9 +7,6 @@ private final class NavigationTable: NSTableView {
     return self
   }
   override func mouseDown(with event: NSEvent) {
-    #if QUALIFICATION
-      NavigationProbe.mark("mouseDown", event.timestamp)
-    #endif
     let index = row(at: convert(event.locationInWindow, from: nil))
     guard index >= 0, event.clickCount == 1,
       event.modifierFlags.intersection([.command, .shift, .control, .option]).isEmpty
@@ -26,17 +14,8 @@ private final class NavigationTable: NSTableView {
       super.mouseDown(with: event)
       return
     }
-    #if QUALIFICATION
-      NavigationProbe.mark("hit", event.timestamp)
-    #endif
     window?.makeFirstResponder(self)
-    #if QUALIFICATION
-      NavigationProbe.mark("focused", event.timestamp)
-    #endif
     selectRowIndexes(IndexSet(integer: index), byExtendingSelection: false)
-    #if QUALIFICATION
-      NavigationProbe.mark("selected", event.timestamp)
-    #endif
   }
 }
 

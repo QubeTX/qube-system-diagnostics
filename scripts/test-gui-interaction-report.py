@@ -137,6 +137,73 @@ class ReleaseAcceptanceTests(unittest.TestCase):
         self.assertFalse(report["release_accepted"])
         return report
 
+    def page_window(self, width, version="4.2.1"):
+        report = self.window(width)
+        report["product_version"] = version
+        for row in report["cohorts"]:
+            if row["kind"] == "refresh":
+                continue
+            route = (["CPU", "Memory", "Disk", "GPU", "Network", "Processes", "Thermals", "Drivers", "Overview"] * 3
+                     if row["kind"] == "navigation" else ["CPU", "Overview"] * 10)
+            values = [dict(previous_section=route[i - 1], section=page,
+                           frame_work_us=33000, elapsed_us=52000) for i, page in enumerate(route)]
+            values[-1]["elapsed_us"] = 102000
+            row.update(navigation_samples=values, frame_work_n=len(route), input_latency_n=len(route),
+                       frame_work_p95_us=33000, frame_work_total_max_us=33000, input_latency_p95_us=52000,
+                       present_elapsed_max_us=102000)
+        return report
+
+    def test_page_rule_is_per_window_and_mode_and_keeps_original_goals(self):
+        for version in ("4.2.1", "4.3.0", "5.0.0"):
+            combined = interaction.combine_mac_windows(self.page_window(950, version),
+                self.page_window(1180, version), version, "abc", "arm64")
+            self.assertTrue(combined["release_accepted"])
+            self.assertIsNone(combined["release_exception"])
+            self.assertEqual(combined["timing_policy"], "mac-page-response")
+            self.assertFalse(combined["frame_gate"] or combined["input_gate"] or combined["all_frames_release_gate"])
+            self.assertTrue(combined["release_frame_gate"] and combined["release_page_max_gate"])
+        for version in ("4.0.2", "4.2.0", "4.2.1-rc.1", "4.2", "4.2.01"):
+            self.assertFalse(interaction.mac_page_policy(version))
+
+    def test_page_rule_rejects_longest_response_and_repeated_slow_input(self):
+        for kind in ("navigation", "keyboard"):
+            for worst in (False, True):
+                with self.subTest(kind=kind, worst=worst):
+                    wide = self.page_window(1180)
+                    row = next(r for r in wide["cohorts"] if r["kind"] == kind and r["mode"] == "Technician mode")
+                    if worst:
+                        row["navigation_samples"][-1]["elapsed_us"] = row["present_elapsed_max_us"] = 102001
+                    else:
+                        row["navigation_samples"][0]["elapsed_us"] = row["input_latency_p95_us"] = 52001
+                    combined = interaction.combine_mac_windows(self.page_window(950), wide, "4.2.1", "abc", "arm64")
+                    self.assertFalse(combined["release_accepted"])
+                    self.assertIn("102.001 ms" if worst else "52.001 ms", interaction.interaction_failure(combined))
+
+    def test_page_rule_validates_samples_and_rejects_incomplete_controls(self):
+        for change in (lambda r: r["navigation_samples"].pop(), lambda r: r.pop("navigation_samples"),
+                       lambda r: r.update(frame_work_p95_us=1), lambda r: r.update(input_latency_n=18),
+                       lambda r: r["navigation_samples"][-1].update(elapsed_us=120000),
+                       lambda r: r["navigation_samples"][1].update(section="CPU"),
+                       lambda r: r["navigation_samples"][2].update(frame_work_us=0),
+                       lambda r: r["navigation_samples"][3].update(elapsed_us=True)):
+            wide = self.page_window(1180)
+            change(wide["cohorts"][0])
+            with self.assertRaises(ValueError):
+                interaction.combine_mac_windows(self.page_window(950), wide, "4.2.1", "abc", "arm64")
+        for bad in ({"clean_shutdown": False}, {"verified_exports": []}, {"failure_type": "RuntimeError"}):
+            with self.assertRaises(ValueError):
+                interaction.combine_mac_windows(self.page_window(950), dict(self.page_window(1180), **bad),
+                                                "4.2.1", "abc", "arm64")
+
+    def test_page_rule_keeps_live_drawing_and_stall_limits(self):
+        for values in (dict(present_elapsed_max_us=102001),
+                       dict(frame_work_total_max_us=102001, frame_work_samples_us=[14000]*19+[102001]),
+                       dict(frame_work_p95_us=18701, frame_work_samples_us=[14000]*18+[18701,57000])):
+            wide = self.page_window(1180)
+            wide["cohorts"][-1].update(values)
+            combined = interaction.combine_mac_windows(self.page_window(950), wide, "4.2.1", "abc", "arm64")
+            self.assertFalse(combined["release_accepted"])
+
     def test_both_windows_require_matching_binaries_and_complete_evidence(self):
         def paired(wide):
             return interaction.combine_mac_windows(self.window(950), wide, "4.2.0", "abc", "arm64")

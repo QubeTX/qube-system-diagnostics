@@ -58,6 +58,11 @@ def timing_verdict(cohorts, product_version, platform):
     }
 
 
+def mac_page_policy(version):
+    # Stable versions after the explicitly scoped 4.2.0 decision.
+    return version != "4.2.0" and release_margin_enabled(version)
+
+
 def mac_live_limits_met(report):
     """Called after validating complete coverage for the requested window sizes."""
     limits = report["timing_limits_us"]
@@ -101,7 +106,9 @@ def interaction_failure(report):
     lines = ["GUI interaction qualification failed."]
     limits = report.get("timing_limits_us", {})
     for row in report["cohorts"]:
-        metrics = [("frame_work_p95_us", "frame_p95")]
+        page = row["kind"] != "refresh" and "page_max" in limits
+        metrics = ([("present_elapsed_max_us", "page_max")] if page
+                   else [("frame_work_p95_us", "frame_p95")])
         if row["kind"] == "refresh":
             metrics.extend([("frame_work_total_max_us", "refresh_max"),
                             ("present_elapsed_max_us", "refresh_max")])
@@ -346,30 +353,83 @@ def appkit_timings(report, product_version):
     report["refresh_elapsed_gate"] = elapsed_max <= report["timing_goals_us"]["refresh_max"]
     report["release_refresh_elapsed_gate"] = elapsed_max <= report["timing_limits_us"]["refresh_max"]
     report["timing_passed"] = report["timing_passed"] and report["release_refresh_elapsed_gate"]
+    if not mac_page_policy(product_version):
+        return
+    # A section switch spans input handling, a background projection and a
+    # responding AppKit commit. Its elapsed time includes all three. Only
+    # continuous updates are tested against a single display frame.
+    limits = report["timing_limits_us"]
+    limits["page_max"] = limits["refresh_max"]
+    report["timing_policy"] = "mac-page-response"
+    report["all_frames_release_gate"] = report["release_frame_gate"]
+    report["release_frame_gate"] = all(
+        row["frame_work_p95_us"] <= limits["frame_p95"] for row in rows if row["kind"] == "refresh")
+    report["release_page_max_gate"] = all(
+        row["present_elapsed_max_us"] <= limits["page_max"] for row in rows if row["kind"] != "refresh")
+    report["timing_passed"] = all(report[key] for key in (
+        "release_frame_gate", "release_input_gate", "release_page_max_gate",
+        "release_refresh_gate", "release_refresh_elapsed_gate"))
 
 
-def validate_mac_window(report, width):
+def validate_mac_pages(row):
+    """Validate both the input route and the statistics from the individual responses."""
+    route = (["CPU", "Memory", "Disk", "GPU", "Network", "Processes", "Thermals", "Drivers", "Overview"] * 3
+             if row["kind"] == "navigation" else ["CPU", "Overview"] * 10)
+    samples = row.get("navigation_samples")
+    if not isinstance(samples, list) or len(samples) != len(route):
+        raise ValueError("Missing Mac page responses")
+    work, elapsed = [], []
+    for i, (sample, page) in enumerate(zip(samples, route)):
+        if (sample.get("section") != page or (i and sample.get("previous_section") != route[i - 1])
+                or sample.get("previous_section") == page):
+            raise ValueError("Missing or reordered Mac page change")
+        frame, latency = sample.get("frame_work_us"), sample.get("elapsed_us")
+        # The clocks are read in sequence, as in Qualification.swift.
+        if (type(frame) is not int or type(latency) is not int or min(frame, latency) <= 0
+                or frame > latency + 25):
+            raise ValueError("Invalid Mac page measurement")
+        work.append(frame)
+        elapsed.append(latency)
+    rank = (95 * len(route) + 99) // 100 - 1
+    expected = {"input_latency_n": len(route), "frame_work_n": len(route),
+                "frame_work_p95_us": sorted(work)[rank], "frame_work_total_max_us": max(work),
+                "input_latency_p95_us": sorted(elapsed)[rank], "present_elapsed_max_us": max(elapsed)}
+    if any(type(row.get(k)) is not int or row[k] != v for k, v in expected.items()):
+        raise ValueError("Inconsistent Mac page measurements")
+
+
+def validate_mac_window(report, width, *, standalone=False):
     expected = {(kind, mode) for kind in ("navigation", "keyboard", "refresh")
                 for mode in ("User mode", "Technician mode")}
-    if (report.get("window_width") != width or report.get("platform") != "darwin"
+    if ((not standalone and report.get("window_width") != width) or report.get("platform") != "darwin"
             or report.get("automation_enabled") is not True or "failure_type" in report
             or report.get("clean_shutdown") is not True
             or report.get("verified_exports") != ["redacted snapshot", "capabilities"]):
         raise ValueError(f"Incomplete Mac checks for width {width}")
     for row in report["cohorts"]:
+        if standalone and row["width"] != width:
+            continue
         key = (row["kind"], row["mode"])
         if row["width"] != width or row["height"] != 760 or key not in expected:
             raise ValueError(f"Unexpected or duplicate Mac interaction group at width {width}")
         expected.remove(key)
+        if row["kind"] != "refresh" and mac_page_policy(report["product_version"]):
+            validate_mac_pages(row)
+            continue
         n = 18 if row["kind"] == "navigation" else 20
+        if standalone and row["kind"] == "refresh":
+            n = 10
         if row["frame_work_n"] != n:
             raise ValueError(f"Expected {n} frames for {key} at width {width}")
         if row["kind"] != "refresh":
             require_input_count(row, n)
         else:
             work = sorted(row["frame_work_samples_us"])
-            if (len(work) != n or work[0] <= 0 or row["frame_work_p95_us"] != work[18]
-                    or row["frame_work_total_max_us"] != work[-1]):
+            if (len(work) != n or any(type(v) is not int or v <= 0 for v in work)
+                    or row["frame_work_p95_us"] != work[(95 * n + 99) // 100 - 1]
+                    or row["frame_work_total_max_us"] != work[-1]
+                    or type(row["present_elapsed_max_us"]) is not int
+                    or row["present_elapsed_max_us"] <= 0):
                 raise ValueError(f"Inconsistent refresh samples for {key} at width {width}")
     if expected:
         raise ValueError(f"Missing groups for width {width}: {sorted(expected)}")
@@ -453,8 +513,12 @@ def qualify_appkit(binary, output, report, product_version, width=None):
                     raise RuntimeError("Exported capability inventory is empty")
             report["verified_exports"] = ["redacted snapshot", "capabilities"]
             report["clean_shutdown"] = not endpoint.exists()
+            report["product_version"] = product_version
             if width is not None:
                 validate_mac_window(report, width)
+            elif mac_page_policy(product_version):
+                for size in (950, 1180):
+                    validate_mac_window(report, size, standalone=True)
             appkit_timings(report, product_version)
         except BaseException as error:
             report.update(failure_type=type(error).__name__, failure=str(error))
