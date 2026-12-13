@@ -1,346 +1,171 @@
-name: Trace Intel Mac click delivery and terminal decoding
+name: Time a standalone native window with no monitor or collectors
 on:
   push:
     branches: [codex/sd300-421-navigation-trace]
 permissions:
   contents: read
-  actions: read
-env:
-  CARGO_TERM_COLOR: never
-  RUSTFLAGS: "-D warnings"
 jobs:
-  build:
-    name: Add timestamps to the test build only
-    runs-on: macos-15-intel
-    timeout-minutes: 18
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          ref: b7d85f1f4dbf43dfa18ae9a46ee7decd00e7ac0b
-          persist-credentials: false
-      - uses: actions/setup-node@v6
-        with:
-          node-version: 24
-      - uses: actions/download-artifact@v6
-        with:
-          run-id: 49113781667
-          name: interaction-build-macos-x86_64
-          github-token: ${{ github.token }}
-          path: target/interaction
-      - name: Build trace with the same CLI and native wrapper
-        shell: bash
-        env:
-          SD300_GUI_QUALIFICATION_AUTOMATION: "1"
-        run: |
-          set -euo pipefail
-          test "$(uname -m)" = x86_64
-          (cd target/interaction && tar -xf appkit.tar revision sd300 libsd300_engine.dylib)
-          test "$(cat target/interaction/revision)" = "9e8ffb3a38a762a64eb761a70ec82cc5e78032a9"
-          echo "46c76a9b4ef9c363fdfc7be6408b998fbbcaafdfab4ef2eeb94786435a632281  target/interaction/sd300" | shasum -a 256 -c
-          git apply - <<'PATCH'
-          --- a/gui-macos/Sidebar.swift
-          +++ b/gui-macos/Sidebar.swift
-          @@ -1,21 +1,56 @@
-           import AppKit
-           
-          +#if QUALIFICATION
-          +  @MainActor final class SidebarTrace {
-          +    static var active = false
-          +    static var wall: UInt64 = 0
-          +    static var cpu: UInt64 = 0
-          +    static var samples = [String: Double]()
-          +    static func begin() {
-          +      active = true
-          +      samples.removeAll(keepingCapacity: true)
-          +      wall = clock_gettime_nsec_np(CLOCK_UPTIME_RAW)
-          +      cpu = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
-          +    }
-          +    static func mark(_ label: String) {
-          +      guard active else { return }
-          +      let now = clock_gettime_nsec_np(CLOCK_UPTIME_RAW)
-          +      let nowCPU = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
-          +      samples["event." + label, default: 0] += Double(now - wall) / 1000
-          +      samples["eventCPU." + label, default: 0] += Double(nowCPU - cpu) / 1000
-          +      wall = now
-          +      cpu = nowCPU
-          +    }
-          +  }
-          +#endif
-          +
-           /// Sidebar rows are navigation targets. Their icon and label share one hit area.
-           private final class NavigationTable: NSTableView {
-             #if QUALIFICATION
-               private(set) var presses = 0
-               private(set) var releases = 0
-               override func mouseUp(with event: NSEvent) {
-          +      SidebarTrace.mark("beforeMouseUp")
-                 releases += 1
-                 super.mouseUp(with: event)
-          +      SidebarTrace.mark("superMouseUp")
-               }
-             #endif
-           
-             override func hitTest(_ point: NSPoint) -> NSView? {
-          +    #if QUALIFICATION
-          +      SidebarTrace.mark("beforeHitTest")
-          +    #endif
-               guard super.hitTest(point) != nil else { return nil }
-          +    #if QUALIFICATION
-          +      SidebarTrace.mark("nativeHitTest")
-          +    #endif
-               return self
-             }
-             override func mouseDown(with event: NSEvent) {
-          +    #if QUALIFICATION
-          +      SidebarTrace.mark("beforeMouseDown")
-          +    #endif
-               let index = row(at: convert(event.locationInWindow, from: nil))
-               guard index >= 0, event.clickCount == 1,
-                 event.modifierFlags.intersection([.command, .shift, .control, .option]).isEmpty
-          @@ -26,8 +61,17 @@
-               #if QUALIFICATION
-                 presses += 1
-               #endif
-          +    #if QUALIFICATION
-          +      SidebarTrace.mark("locateRow")
-          +    #endif
-               window?.makeFirstResponder(self)
-          +    #if QUALIFICATION
-          +      SidebarTrace.mark("firstResponder")
-          +    #endif
-               selectRowIndexes(IndexSet(integer: index), byExtendingSelection: false)
-          +    #if QUALIFICATION
-          +      SidebarTrace.mark("completeSelection")
-          +    #endif
-             }
-           }
-           
-          @@ -83,7 +127,13 @@
-               guard let table = note.object as? NSTableView,
-                 let section = Section(rawValue: table.selectedRow)
-               else { return }
-          +    #if QUALIFICATION
-          +      SidebarTrace.mark("beforeDelegate")
-          +    #endif
-               navigate(section)
-          +    #if QUALIFICATION
-          +      SidebarTrace.mark("delegate")
-          +    #endif
-             }
-             func makeView() -> NSScrollView {
-               let table = NavigationTable()
-          --- a/gui-macos/Qualification.swift
-          +++ b/gui-macos/Qualification.swift
-          @@ -177,6 +177,7 @@
-                   else { throw MonitorError("Section keyboard shortcut failed.") }
-                   NSApp.sendEvent(e)
-                 } else {
-          +        SidebarTrace.begin()
-                   let rect = table.rect(ofRow: section.rawValue)
-                   let point = table.convert(NSPoint(x: rect.midX, y: rect.midY), to: nil)
-                   func event(_ type: NSEvent.EventType) throws -> NSEvent {
-          @@ -193,8 +194,16 @@
-                   guard let completed = SectionSidebar.completedClicks(in: table) else {
-                     throw MonitorError("The previous sidebar click did not finish.")
-                   }
-          -        window.sendEvent(try event(.leftMouseDown))
-          -        window.sendEvent(try event(.leftMouseUp))
-          +        let down = try event(.leftMouseDown)
-          +        SidebarTrace.mark("makeMouseDown")
-          +        window.sendEvent(down)
-          +        SidebarTrace.mark("finishMouseDown")
-          +        let up = try event(.leftMouseUp)
-          +        SidebarTrace.mark("makeMouseUp")
-          +        window.sendEvent(up)
-          +        SidebarTrace.mark("finishMouseUp")
-          +        SidebarTrace.active = false
-          +        phases.merge(SidebarTrace.samples) { first, _ in first }
-                   guard SectionSidebar.completedClicks(in: table) == completed + 1, table.selectedRow == section.rawValue
-                   else { throw MonitorError("Incomplete click on " + section.title) }
-                 }
-          PATCH
-          rustup toolchain install 1.95 --profile minimal
-          bash scripts/build-native-gui.sh macos-x86_64
-          bin=target/native-gui-stage/macos-x86_64-automation/app/zig-out/bin
-          cp "$bin/sd300-gui" target/interaction/
-          (cd target/interaction && shasum -a 256 sd300 sd300-gui libsd300_engine.dylib && tar cf ../trace.tar sd300 sd300-gui libsd300_engine.dylib)
-      - uses: actions/upload-artifact@v6
-        with:
-          name: timed-dispatch
-          path: target/trace.tar
-          if-no-files-found: error
-
-  trace:
-    name: Intel sidebar at ${{ matrix.width }} points
-    needs: build
+  reference:
+    name: AppKit reference (${{ matrix.host }}, ${{ matrix.width }})
+    timeout-minutes: 5
+    runs-on: ${{ matrix.host }}
     strategy:
       fail-fast: false
       matrix:
+        host: [macos-15-intel, macos-15]
         width: [950, 1180]
-    runs-on: macos-15-intel
-    timeout-minutes: 8
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: b7d85f1f4dbf43dfa18ae9a46ee7decd00e7ac0b
+          ref: c512d4d60c38091bedfd6155d476c7731b9fd0ad
           persist-credentials: false
-      - uses: actions/setup-python@v6
-        with:
-          python-version: '3.12'
-      - uses: actions/download-artifact@v6
-        with:
-          name: timed-dispatch
-          path: target
-      - name: Verify the test tools
+          sparse-checkout: scripts
+      - name: Build an isolated native window
+        shell: bash
         run: |
-          set -euo pipefail
-          python -m pip install --disable-pip-version-check 'psutil==7.2.2' 'pyte==0.8.2'
-          xcrun swiftc -warnings-as-errors scripts/with-macos-test-display.swift -o target/with-display
-          (cd target && tar xf trace.tar && shasum -a 256 sd300 sd300-gui libsd300_engine.dylib)
-      - name: Trace the press, responder, selection and release
+          set -eu
+          xcrun swiftc -warnings-as-errors scripts/with-macos-test-display.swift -o with-display
+          cat >native-display.m <<'OBJC'
+          #import <AppKit/AppKit.h>
+          #import <QuartzCore/QuartzCore.h>
+          #include <time.h>
+          #include <stdint.h>
+
+          // Standalone AppKit reference. No SD-300 code, event injection or profiling.
+          // Only our own window is changed. Every row follows a synchronous submission.
+          static uint64_t cpu(void) { return clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID); }
+          static uint64_t wall(void) { return clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW); }
+          __attribute__((noinline)) static uint64_t series(uint64_t x) {
+              for (uint64_t n=0; n<140000; ++n) { x ^= x<<13; x ^= x>>7; x ^= x<<17; }
+              return x;
+          }
+          static void check(BOOL ok, const char *message) {
+              if (!ok) {fprintf(stderr,"%s\n",message);exit(1);}
+          }
+          static NSWindow *win;
+          static NSMutableArray<NSTextField *> *labels;
+          static NSMutableArray<NSLevelIndicator *> *bars;
+          static NSButton *button;
+          static NSInteger width;
+          static NSUInteger steps;
+          static uint64_t nonce = 124643;
+          static void submit(void) {
+              [win.contentView layoutSubtreeIfNeeded];
+              [win displayIfNeeded];
+              [CATransaction flush];
+          }
+          static void probe(NSUInteger index, NSInteger group, BOOL change) {
+              @autoreleasepool {
+                  check(NSApp.active && win.keyWindow && win.visible && !win.miniaturized,"window lost focus");
+                  check(NSWidth(win.contentView.bounds)==width && NSHeight(win.contentView.bounds)==760 &&
+                        NSContainsRect(win.screen.visibleFrame,win.frame),"unexpected window geometry");
+                  uint64_t start=wall(),begin=cpu();
+                  if (change) {
+                      button.title=(index%2) ? @"Show details" : @"Hide details";
+                      for (int i=0;i<6;++i) {
+                          NSInteger level=(index*37+i*11)%101;
+                          labels[i].stringValue=[NSString stringWithFormat:@"Reading %d    %ld%%",i+1,(long)level];
+                          bars[i].doubleValue=level;
+                      }
+                  }
+                  uint64_t applied=wall(),cpuApplied=cpu();
+                  submit();
+                  uint64_t drawn=wall(),cpuDrawn=cpu();
+                  nonce=series(nonce);
+                  uint64_t end=wall(),cpuEnd=cpu();
+                  printf("%ld,%zu,%d,%llu,%llu,%llu,%llu,%llu,%llu,%llu\n",(long)group,(size_t)index,(int)change,
+                      drawn-start,cpuDrawn-begin,applied-start,cpuApplied-begin,end-drawn,cpuEnd-cpuDrawn,nonce);
+              }
+          }
+          static void burst(void) {
+              for (int i=0;i<45;++i) probe(++steps,0,YES);
+              for (int i=0;i<20;++i) probe(++steps,1,YES);
+          }
+          static void next(void) {
+              static int update;
+              if (++update <= 20) {
+                  probe(++steps,2,YES);
+                  probe(++steps,3,NO);
+                  dispatch_after(dispatch_time(DISPATCH_TIME_NOW,NSEC_PER_SEC),dispatch_get_main_queue(),^{next();});
+              } else {
+                  burst();
+                  check(steps==170,"incomplete");
+                  fprintf(stderr,"Recorded %zu changes and %d unchanged displays. Content %ld x 760.\n",(size_t)steps-20,20,(long)width);
+                  [win orderOut:nil];
+                  fflush(stdout);
+                  [NSApp terminate:nil];
+              }
+          }
+          static void start(void) {
+              [win makeKeyAndOrderFront:nil];
+              [NSApp activateIgnoringOtherApps:YES];
+              submit();
+              dispatch_after(dispatch_time(DISPATCH_TIME_NOW,15*NSEC_PER_SEC),dispatch_get_main_queue(),^{
+                  burst();
+                  next();
+              });
+          }
+          int main(int argc,const char **argv){
+              @autoreleasepool {
+                  width=(argc==2)?atoi(argv[1]):0;
+                  check(width==950 || width==1180,"supply 950 or 1180");
+                  [NSApplication sharedApplication];
+                  [NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
+                  win=[[NSWindow alloc] initWithContentRect:NSMakeRect(0,0,width,760)
+                      styleMask:NSWindowStyleMaskTitled|NSWindowStyleMaskClosable|NSWindowStyleMaskResizable
+                      backing:NSBackingStoreBuffered defer:NO];
+                  [win center];
+                  win.releasedWhenClosed=NO;
+                  win.title=@"Native display timing check";
+                  labels=[NSMutableArray new];bars=[NSMutableArray new];
+                  NSTextField *title=[NSTextField labelWithString:@"AppKit performance check"];
+                  title.frame=NSMakeRect(44,664,width-88,48);
+                  title.font=[NSFont boldSystemFontOfSize:26];
+                  [win.contentView addSubview:title];
+                  NSTextField *description=[NSTextField labelWithString:@"Sample values only. This window closes automatically after the check."];
+                  description.frame=NSMakeRect(44,622,width-88,24);
+                  [win.contentView addSubview:description];
+                  for (int i=0;i<6;++i) {
+                      CGFloat w=(width-128)/2, x=44+(i%2)*(w+40), y=525-(i/2)*165;
+                      NSTextField *label=[NSTextField labelWithString:[NSString stringWithFormat:@"Reading %d",i+1]];
+                      label.frame=NSMakeRect(x,y,w,34);
+                      label.font=[NSFont monospacedDigitSystemFontOfSize:20 weight:NSFontWeightMedium];
+                      NSLevelIndicator *bar=[[NSLevelIndicator alloc] initWithFrame:NSMakeRect(x,y-34,w,14)];
+                      bar.levelIndicatorStyle=NSLevelIndicatorStyleContinuousCapacity;
+                      bar.maxValue=100;bar.warningValue=110;bar.criticalValue=120;bar.doubleValue=50;
+                      [win.contentView addSubview:label];[labels addObject:label];
+                      [win.contentView addSubview:bar];[bars addObject:bar];
+                  }
+                  button=[NSButton buttonWithTitle:@"Show details" target:nil action:nil];
+                  button.frame=NSMakeRect(38,52,147,30);[win.contentView addSubview:button];
+                  puts("group,index,change,wall_ns,cpu_ns,apply_ns,apply_cpu_ns,reference_ns,reference_cpu_ns,checksum");
+                  dispatch_async(dispatch_get_main_queue(),^{ start(); });
+                  [NSApp run];
+              }
+              return 0;
+          }
+          OBJC
+          clang -Wno-deprecated-declarations -Werror -fobjc-arc -O2 -framework AppKit -framework QuartzCore native-display.m -o native-display
+          mkdir -p Probe.app/Contents/MacOS
+          mv native-display Probe.app/Contents/MacOS/native-display
+          plutil -create xml1 Probe.app/Contents/Info.plist
+          plutil -insert CFBundleIdentifier -string dev.qubetx.sd300.display-reference Probe.app/Contents/Info.plist
+          plutil -insert CFBundleExecutable -string native-display Probe.app/Contents/Info.plist
+          plutil -insert CFBundlePackageType -string APPL Probe.app/Contents/Info.plist
+          codesign --force -s - Probe.app
+      - name: Record 150 control changes and 20 unchanged frames
         timeout-minutes: 2
         env:
           SD300_RUNNER_ENVIRONMENT: ${{ runner.environment }}
         run: |
-          target/with-display python scripts/qualify-gui-interaction.py target/sd300-gui \
-            --mac-width ${{ matrix.width }} --revision "$GITHUB_SHA" \
-            --output target/dispatch.json
-      - name: Compare full-screen polling with waiting for the Help panel
-        if: always()
-        run: |
-          set -euo pipefail
-          test -x target/sd300
-          cp scripts/qualify-tui-pty.py target/standard.py
-          git apply - <<'PATCH'
-          --- a/scripts/qualify-tui-pty.py
-          +++ b/scripts/qualify-tui-pty.py
-          @@ -39,6 +39,25 @@
-                   return (corners in (("╭", "╮"), ("+", "+"))
-                           and all(row[i].data == char for i, char in enumerate(" " + label + " ", 1)))
-           
-          +    def help_matches(self, opening):
-          +        # The centered 64 × 24 overlay can span several PTY reads. Check
-          +        # both edges, the exact title and the bottom before accepting it.
-          +        # On close, a partial erase must not count as a restored page.
-          +        if self.columns < 64 or self.lines < 24:
-          +            return False
-          +        top, left = (self.lines - 24) // 2, (self.columns - 64) // 2
-          +        header = self.buffer[top]
-          +        bottom = self.buffer[top + 23]
-          +        corners = (header[left].data, header[left+63].data,
-          +                   bottom[left].data, bottom[left+63].data)
-          +        title = "".join(header[x].data for x in range(left+21, left+43))
-          +        if opening:
-          +            return (corners in (("╭", "╮", "╰", "╯"), ("+", "+", "+", "+"))
-          +                    and " Help " in title and " Keybindings " in title)
-          +        return ("Keybindings" not in title and corners[0] not in ("╭", "+")
-          +                and corners[1] not in ("╮", "+") and corners[2] not in ("╰", "+")
-          +                and corners[3] not in ("╯", "+"))
-          +
-               def write_process_input(self, data):
-                   # A real terminal answers device-status/cursor queries. Ignoring them
-                   # manufactures startup timeouts (and can break Unix terminal setup).
-          @@ -166,12 +185,15 @@
-                   self.actions = self.actions[-8:]
-           
-               def section(self, keys, label, description, timeout=5):
-          -        # Check the decoded heading on each update. Do not rebuild thousands
-          +        return self.measure_change(keys, lambda: self.screen.shows_section(label), description, timeout)
-          +
-          +    def measure_change(self, keys, ready, description, timeout=5):
-          +        # Check the decoded controls on each update. Do not rebuild thousands
-                   # of unrelated cells while holding the lock needed by the PTY reader.
-                   self.record_action(description)
-                   with self.lock:
-          -            if self.screen.shows_section(label):
-          -                raise AssertionError("Already on the requested page: " + description)
-          +            if ready():
-          +                raise AssertionError("Already on the requested screen: " + description)
-                       before = self.characters_received
-                       cpu_before = self.decode_cpu_ns
-                       start = time.perf_counter()
-          @@ -179,7 +201,7 @@
-                       while True:
-                           if self.reader_error:
-                               raise RuntimeError("Terminal decoder failed: " + self.reader_error)
-          -                if self.characters_received > before and self.screen.shows_section(label):
-          +                if self.characters_received > before and ready():
-                               # Decoder CPU can overlap elapsed time. Never subtract it.
-                               return {"input_ms": (time.perf_counter() - start) * 1000,
-                                       "decoder_cpu_ms": (self.decode_cpu_ns - cpu_before) / 1_000_000,
-          @@ -303,10 +325,13 @@
-                       terminal.action("\x1b", lambda lines: "Network companion" not in "\n".join(lines), "decline speed test")
-                       terminal.action("E", contains("Export this session"), "export explanation")
-                       terminal.action("\x1b", lambda lines: "Export this session" not in "\n".join(lines), "close export without writing")
-          -            latencies = []
-          +            help_inputs = []
-                       for _ in range(30):
-          -                latencies.append(terminal.action("?", contains("Keybindings"), "help input"))
-          -                latencies.append(terminal.action("?", lambda lines: "Keybindings" not in "\n".join(lines), "close help"))
-          +                for opening in (True, False):
-          +                    timing = terminal.measure_change("?", lambda: terminal.screen.help_matches(opening),
-          +                                                     "open help" if opening else "close help")
-          +                    help_inputs.append({"opening": opening, **timing})
-          +            latencies = [t["input_ms"] for t in help_inputs]
-                       # Input must survive arrival alongside SIGWINCH; do not insert a
-                       # settling sleep or resend keys to hide a readiness race.
-                       resize_times = []
-          @@ -348,7 +373,8 @@
-                           "startup_chooser_ms":startup_ms,"ascii":args.ascii,"sections":results,"input_samples":len(latencies),
-                           "terminal_setup_ms":(terminal.launched_at-start)*1000,
-                           "input_p95_ms":latencies[int(.95*(len(latencies)-1))],"input_max_ms":max(latencies),"terminal_restored":restored,
-          -                "input_method":"Key write to decoded terminal state, includes PTY transport and 2 ms observer polling",
-          +                "input_method":"Key write to decoded Help title and corners, including transport and decoding",
-          +                "help_inputs":help_inputs, "resize_input_max_ms":max(t["input_ms"] for t in resize_times),
-                           "section_input_method":"Key write to newly decoded bordered section heading at the requested width",
-                           "section_input_p95_ms":section_times[math.ceil(.95 * len(section_times)) - 1],
-                           "section_input_max_ms":section_times[-1], "resize_inputs":resize_times,
-          --- a/scripts/test-qualify-tui-pty.py
-          +++ b/scripts/test-qualify-tui-pty.py
-          @@ -45,6 +45,28 @@
-                           self.term.screen.resize(lines=height, columns=width + 1)
-                           self.assertFalse(self.term.screen.shows_section("Drivers"))
-           
-          +    def test_help_requires_both_edges_and_close_finishes_erasing(self):
-          +        self.term.screen.resize(lines=40, columns=140)
-          +        self.feed("\x1b[4;1HKeybindings")
-          +        self.assertTrue(self.term.screen.help_matches(False))
-          +        self.assertFalse(self.term.screen.help_matches(True))
-          +        for left, right, lower, other in (("╭", "╮", "╰", "╯"), ("+", "+", "+", "+")):
-          +            self.feed("\x1b[9;39H"+left + " "*21 + " Help ? Keybindings " + " "*21 + right)
-          +            self.assertFalse(self.term.screen.help_matches(True))
-          +            self.assertFalse(self.term.screen.help_matches(False))
-          +            self.feed("\x1b[32;39H"+lower + " "*62 + other)
-          +            self.assertTrue(self.term.screen.help_matches(True))
-          +            self.feed("\x1b[9;1H\x1b[2K")
-          +            self.assertFalse(self.term.screen.help_matches(False))
-          +            self.feed("\x1b[32;1H\x1b[2K")
-          +            self.assertTrue(self.term.screen.help_matches(False))
-          +
-          +    def test_help_waits_for_a_real_change(self):
-          +        self.term.write.side_effect = lambda _: self.feed("\x1b[4;1HKeybindings")
-          +        with self.assertRaisesRegex(AssertionError, "Timed out"):
-          +            self.term.measure_change("?", lambda: self.term.screen.help_matches(True), "help", timeout=.01)
-          +        self.term.write.assert_called_once_with("?")
-          +
-               def test_shrinking_does_not_turn_a_reading_into_the_cpu_page(self):
-                   self.term.screen.resize(lines=40, columns=140)
-                   self.feed("\x1b[19;1H│" + " " * 44 + "CPU 10%")
-          PATCH
-          python scripts/test-qualify-tui-pty.py
-          order="standard event"
-          if [[ '${{ matrix.width }}' = '1180' ]]; then order="event standard"; fi
-          for kind in $order; do
-            script=scripts/qualify-tui-pty.py
-            if [[ "$kind" = standard ]]; then script=target/standard.py; fi
-            python "$script" target/sd300 --output "target/$kind.json" >/dev/null
-          done
+          set -eu
+          uname -m
+          ./with-display "$PWD/Probe.app/Contents/MacOS/native-display" '${{ matrix.width }}' > frames.csv
+          grep -Ec '^[0-3],[0-9]+,' frames.csv | grep -x 170
       - uses: actions/upload-artifact@v6
         if: always()
         with:
-          name: dispatch-${{ matrix.width }}
-          path: |
-            target/dispatch.json
-            target/standard.json
-            target/event.json
+          name: reference-${{ matrix.host }}-${{ matrix.width }}
+          path: frames.csv
           if-no-files-found: error
+          retention-days: 7
