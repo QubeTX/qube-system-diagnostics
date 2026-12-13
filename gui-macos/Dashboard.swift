@@ -261,6 +261,10 @@ final class Dashboard: NSViewController, NSSearchFieldDelegate, NSMenuDelegate, 
   private func showSection(_ section: Section) {
     detailsOpen = false
     sensorGroup = nil
+    // A completed section change clears the model selection. Clear the same
+    // row in the shared table, even when the next section hides its readings.
+    // AppKit does not send a new selection event for an already selected row.
+    if table.selectedRow >= 0 { table.deselectAll(nil) }
     model.inspectedID = nil
     if viewport.contentView.bounds.origin != .zero { viewport.documentView?.scroll(.zero) }
     titleField.stringValue = section.title

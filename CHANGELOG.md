@@ -4,6 +4,7 @@ All notable changes to SD-300 will be documented in this file.
 
 ## 4.2.1
 
+- Clear the AppKit inventory highlight when a section change commits, so selecting the same process on a new visit updates the model. Preserve selection and filtering during canceled switches. Require an empty selection on exit and check the same process identity after each click and shortcut at both compact sizes.
 - Verify a new bordered page heading at the requested terminal width for every numeric and mouse transition. Prevent stale CPU rows from passing on resize and count the initial Overview shortcut only on a real return visit. Preserve UTF-8 across partial PTY reads. Report all 30 resize transitions and section p95, maximum, decoded character counts and decoder CPU separately from the existing Help timings. Run five observer regressions across the native CI matrix.
 - Require the full Mac content area and on-screen frame in every interaction group. Use a temporary display mode only on undersized GitHub-hosted desktops. Validate both 650 × 420 content and the actual minimum frame, preserve both reports and reject clipped or incomplete results.
 - Require a Mac dashboard at least 650 × 420 points at the start and end of each visible resource measurement. Save the observed dimensions on failure and reject incomplete reports during assessment. Retain the older comparison app’s visibility check. Verify the window and CPU checks together, including a missing dashboard and corrupt launch time in the same report.

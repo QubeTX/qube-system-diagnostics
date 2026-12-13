@@ -209,6 +209,10 @@
         let inventory: NSTableView = view("readings", in: window.contentView),
         window.makeFirstResponder(search), let editor = search.currentEditor()
       else { throw MonitorError("Could not focus the compact Processes filter.") }
+      let size = "\(Int(window.frame.width)) × \(Int(window.frame.height))"
+      guard inventory.selectedRow == -1, model.selected == nil else {
+        throw MonitorError("Processes reopened with a stale selection at \(size).")
+      }
       let query = String(ProcessInfo.processInfo.processIdentifier)
       let prefix = "pid:" + query + ":"
       editor.insertText(query)
@@ -220,6 +224,9 @@
       }
       let selected = model.page.rows[index].id
       inventory.selectRowIndexes(IndexSet(integer: index), byExtendingSelection: false)
+      guard inventory.selectedRow == index, model.selected == selected else {
+        throw MonitorError("Selecting the filtered process did not update the model at \(size).")
+      }
       for keyboard in [false, true] {
         try sendInput(.memory, table: table, keyboard: false, start: now)
         guard model.settings.last_section == Section.memory.rawValue else {
@@ -235,9 +242,19 @@
             && self.model.page.title == Section.processes.title
             && table.selectedRow == Section.processes.rawValue
         }
-        guard model.filter == query, search.stringValue == query, model.selected == selected,
-          inventory.selectedRow >= 0, window.isKeyWindow, NSApp.isActive else {
-          throw MonitorError("The compact return lost focus, selection or the process filter.")
+        let action = "Processes return by \(source) at \(size)"
+        guard window.isKeyWindow, NSApp.isActive else {
+          throw MonitorError(action + " lost keyboard focus.")
+        }
+        guard model.filter == query, search.stringValue == query else {
+          throw MonitorError(action + " cleared the filter.")
+        }
+        guard model.selected == selected else {
+          throw MonitorError(action + " lost the selected process in the model.")
+        }
+        guard model.page.rows.indices.contains(inventory.selectedRow),
+          model.page.rows[inventory.selectedRow].id == selected else {
+          throw MonitorError(action + " highlighted the wrong process in the table.")
         }
         try checkProcessCells()
       }
@@ -834,6 +851,10 @@
         try await checkRapidReturn(sidebar)
         // minSize is the entire frame. Its content is shorter by the title bar.
         _ = try await select(.memory, keyboard: true)
+        guard let table: NSTableView = view("readings", in: window.contentView),
+          table.selectedRow == -1, model.selected == nil else {
+          throw MonitorError("Leaving Processes for Memory kept the old process highlighted.")
+        }
         window.setFrame(NSRect(origin: window.frame.origin, size: window.minSize), display: true)
         settle()
         let minimum = try measuredWindow(650, 420, frame: true)

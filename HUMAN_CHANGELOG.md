@@ -6,6 +6,7 @@ The newest section describes the monitoring update and the evidence behind it.
 
 ## Less background work while monitoring
 
+- On Mac, you can leave Processes and select the same process when you return. Its highlight and Inspector now agree.
 - On Mac, Disk and Network can open without waiting for extra icons to load. Processes and Drivers skip work for a button those pages never show.
 - On a Mac, you can switch away from Processes and immediately come back. The sidebar follows your last click or shortcut and keeps your place when you change your mind.
 - On Linux, the process list shows each process once. Work done by its threads still counts toward its processor use.
