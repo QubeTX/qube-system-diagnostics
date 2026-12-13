@@ -277,20 +277,10 @@ impl SystemSnapshot {
         self.sys.refresh_cpu_all();
         self.sys.refresh_memory();
         #[cfg(not(any(windows, target_os = "macos")))]
-        self.sys.refresh_processes_specifics(
-            ProcessesToUpdate::All,
-            true,
-            sysinfo::ProcessRefreshKind::nothing()
-                .with_cpu()
-                .with_memory(),
-        );
+        self.refresh_process_inventory();
 
         self.cpu = cpu::collect(&self.sys);
-        let modules = std::mem::take(&mut self.memory.modules);
-        let module_status = self.memory.module_status.clone();
-        self.memory = memory::collect(&self.sys);
-        self.memory.modules = modules;
-        self.memory.module_status = module_status;
+        memory::refresh_usage(&mut self.memory, &self.sys);
         let adapters = std::mem::take(&mut self.network.adapters);
         let adapter_status = self.network.adapter_status.clone();
         self.network = self.network_sampler.collect(&mut self.networks);
@@ -330,11 +320,7 @@ impl SystemSnapshot {
         self.sys.refresh_memory();
 
         self.cpu = cpu::collect(&self.sys);
-        let modules = std::mem::take(&mut self.memory.modules);
-        let module_status = self.memory.module_status.clone();
-        self.memory = memory::collect(&self.sys);
-        self.memory.modules = modules;
-        self.memory.module_status = module_status;
+        memory::refresh_usage(&mut self.memory, &self.sys);
         let adapters = std::mem::take(&mut self.network.adapters);
         let adapter_status = self.network.adapter_status.clone();
         self.network = self.network_sampler.collect(&mut self.networks);
@@ -381,14 +367,24 @@ impl SystemSnapshot {
             self.sys.refresh_memory();
             self.cpu.total_usage = self.sys.global_cpu_usage();
             memory::refresh_usage(&mut self.memory, &self.sys);
-            self.sys.refresh_processes_specifics(
-                ProcessesToUpdate::All,
-                true,
-                ProcessRefreshKind::nothing().with_cpu().with_memory(),
-            );
+            self.refresh_process_inventory();
             self.processes = processes::collect_limited(&self.sys, usize::MAX, sort);
             self.mark_process_baselines();
         }
+    }
+
+    #[cfg(not(any(windows, target_os = "macos")))]
+    fn refresh_process_inventory(&mut self) {
+        // sysinfo includes /proc/<pid>/task by default even with nothing().
+        // The process counters already include the work of all its threads.
+        self.sys.refresh_processes_specifics(
+            ProcessesToUpdate::All,
+            true,
+            ProcessRefreshKind::nothing()
+                .without_tasks()
+                .with_cpu()
+                .with_memory(),
+        );
     }
 
     #[cfg(not(any(windows, target_os = "macos")))]
@@ -421,12 +417,13 @@ impl SystemSnapshot {
         self.sys.refresh_cpu_usage();
         self.sys.refresh_memory();
 
-        self.cpu = cpu::collect(&self.sys);
-        let modules = std::mem::take(&mut self.memory.modules);
-        let module_status = self.memory.module_status.clone();
-        self.memory = memory::collect(&self.sys);
-        self.memory.modules = modules;
-        self.memory.module_status = module_status;
+        if self.cpu.thread_count != self.sys.cpus().len() || self.cpu.cpu_model.is_empty() {
+            self.cpu = cpu::collect(&self.sys);
+        }
+        self.cpu.total_usage = self.sys.global_cpu_usage();
+        self.cpu.per_core_usage.clear();
+        self.cpu.per_core_frequency.clear();
+        memory::refresh_usage(&mut self.memory, &self.sys);
     }
 
     /// Refresh slow metrics (every 5s): disk, GPU, thermals
@@ -479,3 +476,29 @@ impl SystemSnapshot {
 
 #[cfg(any(windows, target_os = "linux"))]
 mod nvml;
+
+#[cfg(all(test, target_os = "linux"))]
+#[test]
+fn both_process_views_include_the_process_once_without_its_worker_threads() {
+    let pid = std::process::id();
+    let thread = std::fs::read_link("/proc/thread-self").unwrap();
+    let tid: u32 = thread
+        .file_name()
+        .unwrap()
+        .to_str()
+        .unwrap()
+        .parse()
+        .unwrap();
+    assert_ne!(pid, tid);
+    let mut snapshot = SystemSnapshot::default();
+    for gui in [false, true] {
+        if gui {
+            snapshot.refresh_processes_gui(crate::types::ProcessSortKey::Cpu);
+        } else {
+            snapshot.refresh_fast();
+        }
+        let rows = &snapshot.processes.list;
+        assert_eq!(rows.iter().filter(|row| row.pid == pid).count(), 1);
+        assert!(!rows.iter().any(|row| row.pid == tid));
+    }
+}

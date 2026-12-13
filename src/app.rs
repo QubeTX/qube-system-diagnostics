@@ -168,7 +168,10 @@ impl App {
         let updates = std::sync::Arc::new(tokio::sync::Notify::new());
         self.monitor = Some(Monitor::start_notifying(
             Profile::Full,
-            Some(updates.clone()),
+            Some(std::sync::Arc::new({
+                let updates = updates.clone();
+                move || updates.notify_one()
+            })),
         ));
         let mut next_poll = Instant::now();
         let mut next_age = next_poll;

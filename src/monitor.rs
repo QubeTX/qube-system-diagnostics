@@ -120,7 +120,7 @@ struct Shared {
     sort: AtomicU8,
     retry: [AtomicBool; 8],
     slots: [Mutex<Option<Update>>; 8],
-    updates: Option<Arc<tokio::sync::Notify>>,
+    updates: Option<Arc<dyn Fn() + Send + Sync>>,
     wakers: [Mutex<Option<thread::Thread>>; 8],
     inventory: InventoryGate,
 }
@@ -175,10 +175,9 @@ impl Monitor {
         Self::start_notifying(profile, None)
     }
 
-    pub(crate) fn start_notifying(
-        profile: Profile,
-        updates: Option<Arc<tokio::sync::Notify>>,
-    ) -> Self {
+    /// Notify the owning frontend after replacing a lane's pending value.
+    /// The callback runs on the provider thread and must only signal the consumer.
+    pub fn start_notifying(profile: Profile, updates: Option<Arc<dyn Fn() + Send + Sync>>) -> Self {
         let shared = Arc::new(Shared {
             stop: AtomicBool::new(false),
             profile: AtomicU8::new(profile as u8),
@@ -474,7 +473,7 @@ fn run_lane(shared: Arc<Shared>, lane: Lane) {
             sequence,
         });
         if let Some(updates) = &shared.updates {
-            updates.notify_one();
+            updates();
         }
         let delay = if failures == 0 {
             expected

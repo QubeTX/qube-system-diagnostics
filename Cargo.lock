@@ -1812,7 +1812,7 @@ dependencies = [
 
 [[package]]
 name = "tr300-tui"
-version = "4.2.0"
+version = "4.2.1"
 dependencies = [
  "assert_cmd",
  "cc",

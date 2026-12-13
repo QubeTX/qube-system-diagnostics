@@ -205,6 +205,36 @@ struct ProcessQuery {
     offset: usize,
 }
 
+/// One pending signal covers any number of latest-value publications or commands.
+/// Retain a wake that arrives between draining the slots and starting the wait.
+#[derive(Default)]
+struct Wake {
+    pending: Mutex<bool>,
+    ready: Condvar,
+}
+
+impl Wake {
+    fn signal(&self) {
+        *self.pending.lock().unwrap_or_else(|e| e.into_inner()) = true;
+        self.ready.notify_one();
+    }
+
+    fn wait(&self, active: bool) {
+        let pending = self.pending.lock().unwrap_or_else(|e| e.into_inner());
+        let mut pending = if active {
+            self.ready
+                .wait_timeout_while(pending, Duration::from_millis(50), |p| !*p)
+                .unwrap_or_else(|e| e.into_inner())
+                .0
+        } else {
+            self.ready
+                .wait_while(pending, |p| !*p)
+                .unwrap_or_else(|e| e.into_inner())
+        };
+        *pending = false;
+    }
+}
+
 struct Shared {
     stop: AtomicBool,
     running: AtomicBool,
@@ -222,8 +252,7 @@ struct Shared {
     companion_request: AtomicU8,
     companion_busy: AtomicBool,
     companion_cancel: AtomicBool,
-    wake_lock: Mutex<()>,
-    wake: Condvar,
+    wake: Arc<Wake>,
     topics: Mutex<[LatestTopic; TOPIC_COUNT]>,
     summary: Mutex<FastSummary>,
     tray_summary: Mutex<TraySummary>,
@@ -251,8 +280,7 @@ impl Default for Shared {
             companion_request: AtomicU8::new(0),
             companion_busy: AtomicBool::new(false),
             companion_cancel: AtomicBool::new(false),
-            wake_lock: Mutex::new(()),
-            wake: Condvar::new(),
+            wake: Arc::default(),
             topics: Mutex::new(std::array::from_fn(|_| LatestTopic::default())),
             summary: Mutex::new(FastSummary::default()),
             tray_summary: Mutex::new(TraySummary::default()),
@@ -292,7 +320,7 @@ impl Engine {
 
     fn stop(&self) -> i32 {
         self.shared.stop.store(true, Ordering::Release);
-        self.shared.wake.notify_all();
+        self.shared.wake.signal();
         let handle = match self.worker.lock() {
             Ok(mut worker) => worker.take(),
             Err(_) => return STATUS_INTERNAL_ERROR,
@@ -313,7 +341,7 @@ impl Engine {
 impl Drop for Engine {
     fn drop(&mut self) {
         self.shared.stop.store(true, Ordering::Release);
-        self.shared.wake.notify_all();
+        self.shared.wake.signal();
         if let Ok(worker) = self.worker.get_mut() {
             if let Some(handle) = worker.take() {
                 let _ = handle.join();
@@ -787,7 +815,8 @@ fn collect_loop(shared: &Shared) {
         PROFILE_PROCESSES => Profile::Processes,
         _ => Profile::Summary,
     };
-    let monitor = Monitor::start(profile());
+    let wake = Arc::clone(&shared.wake);
+    let monitor = Monitor::start_notifying(profile(), Some(Arc::new(move || wake.signal())));
     let mut companion = sd_300::companion::Controller::default();
     let mut optional_setup = sd_300::optional_tools::Controller::default();
     let mut storage_probe = sd_300::storage_probe::Controller::default();
@@ -964,7 +993,13 @@ fn collect_loop(shared: &Shared) {
             );
         }
         service_export_request(shared, &snapshot, &mut exporter);
-        wait_for_wake(shared, Duration::from_millis(50));
+        // Only these asynchronous actions lack a completion notification.
+        shared.wake.wait(
+            exporter.running()
+                || storage_probe.state.running
+                || companion.state.running
+                || optional_setup.state.running,
+        );
     }
     drop(companion);
     drop(optional_setup);
@@ -1013,17 +1048,6 @@ fn service_export_request(
         *destination = bytes;
     }
     shared.export_request.store(EXPORT_NONE, Ordering::Release);
-}
-
-fn wait_for_wake(shared: &Shared, timeout: Duration) {
-    let Ok(guard) = shared.wake_lock.lock() else {
-        thread::sleep(timeout.min(Duration::from_millis(250)));
-        return;
-    };
-    match shared.wake.wait_timeout(guard, timeout) {
-        Ok((_guard, _result)) => {}
-        Err(_) => thread::sleep(timeout.min(Duration::from_millis(250))),
-    }
 }
 
 fn set_error(shared: &Shared, message: &str) {
@@ -1214,7 +1238,7 @@ pub extern "C" fn sd300_engine_set_profile(handle: *mut c_void, profile: u32) ->
             _ => return STATUS_INVALID_ARGUMENT,
         };
         engine.shared.profile.store(profile, Ordering::Release);
-        engine.shared.wake.notify_all();
+        engine.shared.wake.signal();
         STATUS_OK
     }))
     .unwrap_or(STATUS_PANIC)
@@ -1235,7 +1259,7 @@ pub extern "C" fn sd300_engine_set_process_sort(handle: *mut c_void, sort: u32) 
             .shared
             .process_query_dirty
             .store(true, Ordering::Release);
-        engine.shared.wake.notify_all();
+        engine.shared.wake.signal();
         STATUS_OK
     }))
     .unwrap_or(STATUS_PANIC)
@@ -1275,7 +1299,7 @@ pub extern "C" fn sd300_engine_set_process_query(
             .shared
             .process_query_dirty
             .store(true, Ordering::Release);
-        engine.shared.wake.notify_all();
+        engine.shared.wake.signal();
         STATUS_OK
     }))
     .unwrap_or(STATUS_PANIC)
@@ -1326,7 +1350,7 @@ pub extern "C" fn sd300_engine_set_inventory_query(
             .shared
             .inventory_dirty
             .fetch_or(1 << index, Ordering::Release);
-        engine.shared.wake.notify_all();
+        engine.shared.wake.signal();
         STATUS_OK
     }))
     .unwrap_or(STATUS_PANIC)
@@ -1361,7 +1385,7 @@ pub extern "C" fn sd300_engine_request_companion(
                 Ordering::Release,
             );
         }
-        engine.shared.wake.notify_all();
+        engine.shared.wake.signal();
         STATUS_OK
     }))
     .unwrap_or(STATUS_PANIC)
@@ -1411,7 +1435,7 @@ pub extern "C" fn sd300_engine_request_storage_probe(
                 .lock()
                 .unwrap_or_else(|p| p.into_inner()) = Some((action as u8, value.into()));
         }
-        engine.shared.wake.notify_all();
+        engine.shared.wake.signal();
         STATUS_OK
     }))
     .unwrap_or(STATUS_PANIC)
@@ -1424,7 +1448,7 @@ pub extern "C" fn sd300_engine_request_driver_scan(handle: *mut c_void) -> i32 {
             return STATUS_INVALID_ARGUMENT;
         };
         engine.shared.driver_request.store(true, Ordering::Release);
-        engine.shared.wake.notify_all();
+        engine.shared.wake.signal();
         STATUS_OK
     }))
     .unwrap_or(STATUS_PANIC)
@@ -1458,7 +1482,7 @@ pub extern "C" fn sd300_engine_request_export(handle: *mut c_void, kind: u32) ->
         ) {
             *status = bytes;
         }
-        engine.shared.wake.notify_all();
+        engine.shared.wake.signal();
         STATUS_OK
     }))
     .unwrap_or(STATUS_PANIC)
@@ -1645,6 +1669,34 @@ mod tests {
     use std::time::Instant;
 
     #[test]
+    fn wake_coalesces_publications_before_wait_and_wakes_an_idle_consumer() {
+        let wake = Arc::new(Wake::default());
+        wake.signal();
+        wake.signal();
+        let (send, recv) = std::sync::mpsc::channel();
+        let consumer = Arc::clone(&wake);
+        let worker = thread::spawn(move || {
+            for _ in 0..2 {
+                consumer.wait(false);
+                send.send(()).unwrap();
+            }
+        });
+        recv.recv_timeout(Duration::from_secs(2)).unwrap();
+        assert!(recv.recv_timeout(Duration::from_millis(100)).is_err());
+        wake.signal();
+        recv.recv_timeout(Duration::from_secs(2)).unwrap();
+        worker.join().unwrap();
+    }
+
+    #[test]
+    fn active_actions_poll_even_without_a_provider_update() {
+        let wake = Wake::default();
+        let start = Instant::now();
+        wake.wait(true);
+        assert!(start.elapsed() >= Duration::from_millis(40));
+    }
+
+    #[test]
     fn collector_session_cancels_and_joins_on_shutdown() {
         let started = Instant::now();
         let monitor = sd_300::monitor::Monitor::start(sd_300::monitor::Profile::Overview);
@@ -1669,7 +1721,7 @@ mod tests {
             serde_json::from_slice(&buffer[..required - 1]).expect("valid metadata JSON");
         assert_eq!(metadata["abi_version"], ABI_VERSION);
         assert_eq!(metadata["schema_version"], SCHEMA_VERSION);
-        assert_eq!(metadata["product_version"], "4.2.0");
+        assert_eq!(metadata["product_version"], "4.2.1");
     }
 
     #[test]

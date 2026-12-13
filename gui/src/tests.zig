@@ -672,6 +672,26 @@ test "drivers view exposes a real asynchronous rescan action" {
     _ = try expectByText(tree.root, .button, "Scan again");
 }
 
+test "Overview formats the latest readings only on a visible Overview" {
+    var model = main.initialModel();
+    var fx = main.Effects.init(testing.allocator);
+    defer fx.deinit();
+    fx.executor = .fake;
+    model.fast_summary_seen = true;
+    model.cpu_percent = 37.5;
+    model.overview.cpu.value_buffer.set("previous");
+    model.active_section = 6;
+    main.update(&model, .toggle_overview_findings, &fx);
+    try testing.expectEqualStrings("previous", model.overview.cpu.value());
+    model.active_section = 0;
+    model.window_visible = false;
+    main.update(&model, .toggle_overview_findings, &fx);
+    try testing.expectEqualStrings("previous", model.overview.cpu.value());
+    model.window_visible = true;
+    main.update(&model, .toggle_overview_findings, &fx);
+    try testing.expectEqualStrings("37.5%", model.overview.cpu.value());
+}
+
 test "process pages expose every returned row before advancing" {
     var model = main.initialModel();
     model.active_section = 6;

@@ -120,58 +120,54 @@ struct EngineRow {
     utilization_percentage: f64,
 }
 
+// PDH returns one instance name per process and engine. Keep the LUID
+// numeric and borrow the engine tokens until the final per-adapter projection.
+fn engine_identity(name: &str) -> Option<((u32, u32), &str, &str)> {
+    let mut parts = name.split('_');
+    let hex = |v: &str| u32::from_str_radix(v.strip_prefix("0x")?, 16).ok();
+    let (mut adapter, mut physical, mut engine) = (None, None, None);
+    while let Some(part) = parts.next() {
+        match part {
+            "luid" => adapter = Some((hex(parts.next()?)?, hex(parts.next()?)?)),
+            "phys" => physical = parts.next(),
+            "eng" => engine = parts.next(),
+            _ => continue,
+        }
+        if let (Some(id), Some(device), Some(index)) = (adapter, physical, engine) {
+            return Some((id, device, index));
+        }
+    }
+    None
+}
+
 fn aggregate_engines(rows: &[EngineRow]) -> HashMap<String, f32> {
-    let mut engines = HashMap::<(String, String, String), f64>::new();
-    let mut seen = HashSet::new();
+    let mut engines = HashMap::new();
+    let mut seen = HashSet::with_capacity(rows.len());
     let mut incomplete = HashSet::new();
     for row in rows {
-        if !seen.insert(&row.name) {
+        if !seen.insert(row.name.as_str()) {
             continue;
         }
-        let parts = row.name.split('_').collect::<Vec<_>>();
-        let find = |key| parts.iter().position(|part| *part == key);
-        let (Some(luid), Some(physical), Some(engine)) = (find("luid"), find("phys"), find("eng"))
-        else {
+        let Some(key) = engine_identity(&row.name) else {
             continue;
         };
-        let hex = |index: usize| {
-            parts
-                .get(index)
-                .and_then(|v| v.strip_prefix("0x"))
-                .and_then(|v| u32::from_str_radix(v, 16).ok())
-        };
-        let (Some(high), Some(low), Some(physical), Some(engine)) = (
-            hex(luid + 1),
-            hex(luid + 2),
-            parts.get(physical + 1),
-            parts.get(engine + 1),
-        ) else {
-            continue;
-        };
-        if !row.utilization_percentage.is_finite()
-            || !(0.0..=100.0).contains(&row.utilization_percentage)
-        {
-            incomplete.insert(luid_key(high, low));
+        if !(0.0..=100.0).contains(&row.utilization_percentage) {
+            incomplete.insert(key.0);
             continue;
         }
-        let value = engines
-            .entry((
-                luid_key(high, low),
-                physical.to_string(),
-                engine.to_string(),
-            ))
-            .or_default();
-        *value += row.utilization_percentage;
+        *engines.entry(key).or_insert(0.0_f64) += row.utilization_percentage;
     }
-    let mut result = HashMap::<String, f32>::new();
-    for ((luid, _, _), value) in engines {
-        if incomplete.contains(&luid) {
-            continue;
+    let mut result = HashMap::new();
+    for ((id, _, _), value) in engines {
+        if !incomplete.contains(&id) {
+            let current = result.entry(id).or_insert(0.0_f32);
+            *current = current.max(value.min(100.0) as f32);
         }
-        let current = result.entry(luid).or_default();
-        *current = current.max(value.min(100.0) as f32);
     }
     result
+        .into_iter()
+        .map(|((high, low), value)| (luid_key(high, low), value))
+        .collect()
 }
 
 pub fn pnp_pci_address(id: &str) -> Option<String> {
@@ -276,6 +272,23 @@ fn apply_engine_rows(adapters: &mut [GpuAdapter], rows: &[EngineRow], source: &s
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn engine_identity_keeps_high_bits_and_physical_engines_separate() {
+        let rows =
+            [(1, 0, 11.25), (1, 1, 42.5), (2, 0, f64::NAN)].map(|(high, physical, value)| {
+                EngineRow {
+                    name: format!(
+                        "pid_1_luid_0x{high:08x}_0x0000000a_phys_{physical}_eng_0_engtype_3D"
+                    ),
+                    utilization_percentage: value,
+                }
+            });
+        let values = aggregate_engines(&rows);
+        assert_eq!(values.len(), 1);
+        assert_eq!(values[&luid_key(1, 10)], 42.5);
+        assert!(engine_identity("pid_1_luid_0x01_0x02_phys_1_eng").is_none());
+        assert!(engine_identity("pid_1_luid_0xzz_0x02_phys_1_eng_0").is_none());
+    }
     #[test]
     fn utilization_sums_processes_but_not_independent_engines_or_adapters() {
         let row = |pid, luid, engine, value| EngineRow {

@@ -2,6 +2,13 @@
 
 All notable changes to SD-300 will be documented in this file.
 
+## 4.2.1
+
+- Linux GUI and terminal process collection now skip per-thread task enumeration. Retain every process and its aggregate CPU and memory counters. A native test checks that both views retain the process and omit the worker thread.
+- Group Windows GPU samples with numeric adapter identities and borrowed physical device and engine identifiers. Preserve duplicate suppression, partial readings, fractional utilization and per-adapter busiest-engine selection.
+- Wake the GUI engine on a completed sample or command. Keep the 50 ms poll for pending actions and coalesce notifications under a condition variable. Preserve live sample intervals and module metadata, and skip per-core projection while hidden.
+- Format the Windows and Linux Overview once at the end of a visible update. Handle startup and GTK restore separately so newly visible cards show the latest data.
+
 ## 4.2.0
 
 - [Published 4.2.0](https://github.com/QubeTX/qube-system-diagnostics/releases/tag/v4.2.0) from e271148 after [exact-source CI](https://github.com/QubeTX/qube-system-diagnostics/actions/runs/48945807366) and [release qualification](https://github.com/QubeTX/qube-system-diagnostics/actions/runs/48950622675). Verified all 59 asset digests and the provenance, SPDX and source attestations for 26 subjects. The M6 managed update from 4.1.0 installed the published ARM64 CLI, universal app and engine. The terminal averaged 1.606% of a core. Overview used 2.452–2.759%, above the 2% goal and within the 3% release limit. Mac navigation remains covered by ADR 0027 for this release only.

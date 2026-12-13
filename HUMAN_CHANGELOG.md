@@ -4,6 +4,16 @@ A plain-English companion to [CHANGELOG.md](./CHANGELOG.md). It explains what ch
 
 The newest section describes the monitoring update and the evidence behind it.
 
+## Less background work while monitoring
+
+- On Linux, the process list shows each process once. Work done by its threads still counts toward its processor use.
+
+### Behind the scenes
+
+- Windows spends less effort grouping graphics activity from different apps, including on computers with two graphics cards.
+- The app waits for new readings and commands between updates. It skips extra processor details while hidden and keeps memory information up to date.
+- Windows and Linux prepare the Overview cards once when you need them. Switching back shows the latest readings.
+
 ## A native Mac monitor
 
 - On a Mac, Overview now shows how much storage is free, how busy the network is, how many processes are running and how the computer is cooling itself. Click a reading to see more. A shared chart lets you compare processor and memory use over time.

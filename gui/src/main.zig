@@ -603,7 +603,7 @@ pub const Model = struct {
 pub const Effects = native_sdk.Effects(Msg);
 
 pub fn update(model: *Model, msg: Msg, fx: *Effects) void {
-    defer model.overview.prepare(model);
+    defer prepareVisibleOverview(model);
     switch (msg) {
         .overview_columns => |count| model.overview_columns = count,
         .toggle_machine_details => model.machine_details_open = !model.machine_details_open,
@@ -853,6 +853,7 @@ pub fn initEffects(model: *Model, fx: *Effects) void {
     _ = applyWindowVisibility(model, startupPresentationActive(startup_should_show, window_visibility.mainWindowPresentationActive()));
     if (active_engine) |runtime| runtime.setView(model.window_visible, model.active_section) catch {};
     sampleEngine(model);
+    prepareVisibleOverview(model);
     scheduleRefresh(fx, model.window_visible);
     if (external_open_pending.swap(false, .acq_rel)) {
         update(model, .open_window, fx);
@@ -890,7 +891,10 @@ pub export fn sd300_model_visibility_changed() callconv(.c) void {
         const visible = window_visibility.mainWindowPresentationActive();
         if (applyWindowVisibility(&app_state.model, visible)) {
             scheduleRefresh(&app_state.effects, visible);
-            if (visible) sampleEngine(&app_state.model);
+            if (visible) {
+                sampleEngine(&app_state.model);
+                prepareVisibleOverview(&app_state.model);
+            }
         }
     }
 }
@@ -1226,8 +1230,13 @@ fn pollExport(model: *Model, fx: *Effects) void {
     }
 }
 
+// Prepare after the complete message, including any sample or section change.
+// Startup and GTK restore also sample outside update and prepare explicitly.
+fn prepareVisibleOverview(model: *Model) void {
+    if (model.window_visible and model.active_section == 0) model.overview.prepare(model);
+}
+
 fn sampleEngine(model: *Model) void {
-    defer model.overview.prepare(model);
     pollSettings(model);
     defer projectHistories(model);
     const runtime = active_engine orelse {
