@@ -141,8 +141,11 @@ class ReleaseAcceptanceTests(unittest.TestCase):
         report = self.window(width)
         report["product_version"] = version
         report["rapid_return_verified"] = True
+        report["startup"] = dict(overview_ready_us=800_000, interval_us=15_000_000)
         for row in report["cohorts"]:
             if row["kind"] == "refresh":
+                row["refresh_samples"] = [dict(frame_work_us=v, elapsed_us=v + 1000)
+                                          for v in row["frame_work_samples_us"]]
                 continue
             route = (["CPU", "Memory", "Disk", "GPU", "Network", "Processes", "Thermals", "Drivers", "Overview"] * 3
                      if row["kind"] == "navigation" else ["CPU", "Overview"] * 10)
@@ -184,6 +187,8 @@ class ReleaseAcceptanceTests(unittest.TestCase):
         for change in (lambda r: r["navigation_samples"].pop(), lambda r: r.pop("navigation_samples"),
                        lambda r: r.update(frame_work_p95_us=1), lambda r: r.update(input_latency_n=18),
                        lambda r: r["navigation_samples"][-1].update(elapsed_us=120000),
+                       lambda r: r["navigation_samples"][0].pop("previous_section"),
+                       lambda r: r["navigation_samples"].__setitem__(1, None),
                        lambda r: r["navigation_samples"][1].update(section="CPU"),
                        lambda r: r["navigation_samples"][2].update(frame_work_us=0),
                        lambda r: r["navigation_samples"][3].update(elapsed_us=True)):
@@ -197,12 +202,41 @@ class ReleaseAcceptanceTests(unittest.TestCase):
                 interaction.combine_mac_windows(self.page_window(950), dict(self.page_window(1180), **bad),
                                                 "4.2.1", "abc", "arm64")
 
+    def test_mac_startup_interval_is_checked_for_each_window(self):
+        compact, wide = self.page_window(950), self.page_window(1180)
+        wide["startup"]["overview_ready_us"] = 2_000_000
+        result = interaction.combine_mac_windows(compact, wide, "4.2.1", "abc", "arm64")
+        self.assertEqual(result["startup"], {"950": compact["startup"], "1180": wide["startup"]})
+        for bad in (None, {}, dict(overview_ready_us=1, interval_us=14_999_999),
+                    dict(overview_ready_us=True, interval_us=15_000_000),
+                    dict(overview_ready_us=15_000_001, interval_us=15_000_000)):
+            with self.assertRaises(ValueError):
+                interaction.combine_mac_windows(compact, dict(wide, startup=bad), "4.2.1", "abc", "arm64")
+
+    def test_combined_report_rechecks_elapsed_refresh_and_drawing_samples(self):
+        for change in (lambda row: row.pop("refresh_samples"),
+                       lambda row: row["refresh_samples"].pop(),
+                       lambda row: row["refresh_samples"][0].update(elapsed_us=True),
+                       lambda row: row["refresh_samples"][1].update(elapsed_us=102001),
+                       lambda row: row["refresh_samples"][2].update(frame_work_us=12000),
+                       lambda row: row["refresh_samples"][3].update(elapsed_us=100),
+                       lambda row: row.update(present_elapsed_max_us=57000)):
+            wide = self.page_window(1180)
+            change(wide["cohorts"][-1])
+            with self.assertRaises(ValueError):
+                interaction.combine_mac_windows(self.page_window(950), wide, "4.2.1", "abc", "arm64")
+
     def test_page_rule_keeps_live_drawing_and_stall_limits(self):
         for values in (dict(present_elapsed_max_us=102001),
-                       dict(frame_work_total_max_us=102001, frame_work_samples_us=[14000]*19+[102001]),
+                       dict(frame_work_total_max_us=102001, frame_work_samples_us=[14000]*19+[102001],
+                            present_elapsed_max_us=103001),
                        dict(frame_work_p95_us=18701, frame_work_samples_us=[14000]*18+[18701,57000])):
             wide = self.page_window(1180)
-            wide["cohorts"][-1].update(values)
+            row = wide["cohorts"][-1]
+            row.update(values)
+            row["refresh_samples"] = [dict(frame_work_us=v, elapsed_us=v + 1000)
+                                      for v in row["frame_work_samples_us"]]
+            row["refresh_samples"][-1]["elapsed_us"] = row["present_elapsed_max_us"]
             combined = interaction.combine_mac_windows(self.page_window(950), wide, "4.2.1", "abc", "arm64")
             self.assertFalse(combined["release_accepted"])
 

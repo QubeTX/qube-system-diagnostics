@@ -6,7 +6,16 @@ private final class NavigationTable: NSTableView {
     guard super.hitTest(point) != nil else { return nil }
     return self
   }
+  #if QUALIFICATION
+    override func mouseUp(with event: NSEvent) {
+      SectionSidebar.mouseUpCount += 1
+      super.mouseUp(with: event)
+    }
+  #endif
   override func mouseDown(with event: NSEvent) {
+    #if QUALIFICATION
+      SectionSidebar.mouseDownCount += 1
+    #endif
     let index = row(at: convert(event.locationInWindow, from: nil))
     guard index >= 0, event.clickCount == 1,
       event.modifierFlags.intersection([.command, .shift, .control, .option]).isEmpty
@@ -46,6 +55,10 @@ private final class SectionCell: NSTableCellView {
 }
 
 final class SectionSidebar: NSObject, NSTableViewDelegate, NSTableViewDataSource {
+  #if QUALIFICATION
+    @MainActor static var mouseDownCount = 0
+    @MainActor static var mouseUpCount = 0
+  #endif
   var navigate: (Section) -> Void = { _ in }
   func numberOfRows(in tableView: NSTableView) -> Int { Section.allCases.count }
   func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView?

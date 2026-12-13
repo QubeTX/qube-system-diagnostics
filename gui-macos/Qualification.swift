@@ -58,6 +58,7 @@
     private var cohorts: [Object] = []
     private var phases: [String: Double] = [:]
     private var lastSettleStarted = 0.0
+    private let paired = ProcessInfo.processInfo.environment["SD300_INPUT_PAIR"] == "1"
     private let output: URL
     init(model: MonitorModel, window: NSWindow, output: URL) {
       self.model = model
@@ -187,8 +188,17 @@
           else { throw MonitorError("Cannot create input event.") }
           return e
         }
-        NSApp.postEvent(try event(.leftMouseUp), atStart: true)
-        window.sendEvent(try event(.leftMouseDown))
+        let down = try event(.leftMouseDown)
+        let up = try event(.leftMouseUp)
+        phases["unreleasedBefore"] = Double(SectionSidebar.mouseDownCount - SectionSidebar.mouseUpCount)
+        if !paired { NSApp.postEvent(up, atStart: true) }
+        let begin = now
+        let startCpu = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
+        window.sendEvent(down)
+        phases["mouseDown"] = (now - begin) * 1_000_000
+        phases["mouseDownCPU"] = Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - startCpu) / 1000
+        if paired { window.sendEvent(up) }
+        phases["unreleasedAfter"] = Double(SectionSidebar.mouseDownCount - SectionSidebar.mouseUpCount)
       }
     }
 
@@ -243,6 +253,9 @@
         let reason = NSApp.isActive ? "another window in the app became key" : "the app is inactive"
         throw MonitorError("Lost keyboard focus before navigating to \(section.title) because \(reason).")
       }
+      // A preceding Processes refresh has its own queue and control timings.
+      // Never carry those phases into the next click or shortcut.
+      phases = [:]
       let previousSection = model.section
       let start = now
       let workStart = MainLoopWork.shared.seconds
@@ -652,7 +665,8 @@
     func run() async {
       var evidence: Object = [:]
       do {
-        let phaseStart = now
+        let launch = now
+        evidence["paired_input"] = paired
         try checkThermalInventory()
         try checkHardwareSummaries()
         // Launch Services activates the same window that receives normal user input.
@@ -664,10 +678,21 @@
         try await until("Initial live processor and memory sample missing.", timeout: 25) {
           self.model.tooltip.contains("CPU ")
         }
-        if ProcessInfo.processInfo.environment["SD300_PROBE_STARTUP"] == "1" {
-          let remaining = phaseStart + 15.0 - now
-          if remaining > 0 { try await Task.sleep(nanoseconds: UInt64(remaining * 1_000_000_000)) }
+        let overviewReady = now
+        // Use the same launch interval as the running CPU check. Leave the app
+        // on Overview so the first use of every other page is still measured.
+        let remaining = launch + 15 - now
+        if remaining > 0 {
+          try await Task.sleep(nanoseconds: UInt64(ceil(remaining * 1_000_000_000)))
         }
+        guard NSApp.isActive, window.isKeyWindow, model.section == .overview,
+          let grid: MetricGrid = view("summary-metrics", in: window.contentView),
+          !model.page.metrics.isEmpty, visibleMetrics(grid, matching: model.page.metrics)
+        else { throw MonitorError("The initial Overview lost focus or its live readings.") }
+        evidence["startup"] = [
+          "overview_ready_us": Int(ceil((overviewReady - launch) * 1_000_000)),
+          "interval_us": Int(ceil((now - launch) * 1_000_000)),
+        ]
         guard let sidebar: NSTableView = view("sections", in: window.contentView),
           sidebar.accessibilityLabel() == "Diagnostic sections",
           sidebar.numberOfRows == Section.allCases.count,
