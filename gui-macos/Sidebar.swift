@@ -71,7 +71,7 @@ final class SectionSidebar: NSObject, NSTableViewDelegate, NSTableViewDataSource
     table.identifier = NSUserInterfaceItemIdentifier("sections")
     table.setAccessibilityLabel("Diagnostic sections")
     table.headerView = nil
-    table.style = .sourceList
+    table.style = .plain
     table.rowHeight = 30
     table.allowsEmptySelection = false
     table.columnAutoresizingStyle = .uniformColumnAutoresizingStyle
