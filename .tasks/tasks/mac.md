@@ -14,6 +14,8 @@ The documented physical checklist passes on at least one real Mac.
 
 ## Verification
 
+- 2026-12-13 — The [PR](https://github.com/QubeTX/qube-system-diagnostics/actions/runs/49170049244), [full run](https://github.com/QubeTX/qube-system-diagnostics/actions/runs/49170163507) and [Windows installers](https://github.com/QubeTX/qube-system-diagnostics/actions/runs/49170207990) passed on the tree for 40d94ca. The physical M6 passed 300 actions and five incomplete-bundle probes. On one earlier attempt the initial focus and live-data check ended before timing. The unchanged app passed with foreground verification. Its CLI and engine matched the files measured on 11d8e3f.
+
 - 2026-12-13 — On 11d8e3f, both Windows installer jobs passed in [49165815390](https://github.com/QubeTX/qube-system-diagnostics/actions/runs/49165815390). Verified Global and Corporate MSI and EXE, rollback, migration from 2.0.6 and the six package checksums. Each Windows build matched its own manifest. The Linux packages had 522 regular files, including 516 runtime inventory entries. The GNU packaged GUI and engine code matched the staged files used for timing. The musl artifact only contained the package and checksum.
 
 - 2026-12-13 — 11d8e3f, M6. A clean release build reproduced the measured CLI byte for byte (c58f336b3ce6). The real CLI and the installation check declined to launch with a missing, empty, directory or broken-link engine, or a missing executable. A complete bundle passed its live self-test. The scanner returned 95 sourced temperatures plus a 32.85 °C drive, a stopped fan, five storage volumes and 25 capabilities. Both schemas passed.
@@ -124,9 +126,11 @@ The documented physical checklist passes on at least one real Mac.
 
 ## Status
 
-The M6 and installer tests passed. Track release qualification and test the signed app update.
+The tested source is on main. Verify signed packages, the public repair path and the installed M6 copy.
 
 ## Activity
+
+- 2026-12-13 — Merged #20, #21 and #22 at 40d94ca. [Release](https://github.com/QubeTX/qube-system-diagnostics/actions/runs/49173585205) and [CI](https://github.com/QubeTX/qube-system-diagnostics/actions/runs/49173585166) started from that commit. Keep main unchanged until the tag is live. Recheck the repaired app in a disposable home, then verify both installed frontends.
 
 - 2026-12-13 — 11d8e3f, qualification-only Windows installers. The Windows handoff concerns 4086031, not the published package. Recheck the signed app and real update path on the M6 using the public files.
 

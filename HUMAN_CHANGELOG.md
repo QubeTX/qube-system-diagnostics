@@ -14,6 +14,7 @@ The newest section describes the monitoring update and the evidence behind it.
 
 ### Behind the scenes
 
+- The Mac, Windows and Linux builds passed their release checks. We kept the slower readings from startup and from shared test machines alongside the results from a physical Mac.
 - All four Windows installer options passed their checks. We also checked memory and processor use on every supported platform. On shared Macs, we now measure how often delays happen across a whole window while checking each page and mode. A single brief pause can pass, but repeated long pauses still fail. We keep the earlier results for comparison.
 - We tried opening and repairing several damaged copies on a Mac. The program recognized the missing files before opening the window. We also checked keyboard shortcuts, readings and resource use with the window open and hidden.
 - The Mac updater now checks for missing app files before it tries to open the app. This avoids a crash message while it repairs the installation.
