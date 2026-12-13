@@ -14,6 +14,8 @@ The documented physical checklist passes on at least one real Mac.
 
 ## Verification
 
+- 2026-12-13 — Rechecked installed e271148 using the macOS accessibility tree. All eight cards exposed labels and current values. Fan speed showed 30% and 0% at different times. The fan card opened Thermals and Fan 1 filtered the inventory to Fans. Command-7 and Command-F focused the Processes search and filtering found the GUI and collectors. Command-1 returned to Overview. Settings displayed the menu bar and background options enabled and login disabled. No startup settings changed. Test spoken feedback separately.
+
 - 2026-12-12 — Published e271148 from #19 after exact CI 48945807366 passed all 17 jobs. Windows 48946535003, macOS 48946535041 and Linux 48946534953 passed. Run 48950622675 published the crate and GitHub release and passed the public upgrade path. Verified 59 asset hashes, 26 signed subjects, the signed PKG and all 17 download links after site deployment 483df8b. Updated the M6 managed installation from 4.1.0. The CLI, app and engine matched the published files. Gatekeeper accepted the app and the engine self-test reported aarch64. Both GUI opens used one process. The installed terminal passed 36 section, mode and size checks in each of the standard and ASCII runs. Both restored the terminal. The live scan found 95 temperatures and a stopped fan at 0%. Native PKG lifecycle tests ran on both hosted Mac architectures.
 
 - 2026-12-12 — PR #18 merged as b3a32bb after all 17 jobs in 48938450926 passed. The isolated M6 installation passed update from 4.1.0, checksum rejection, repair, 36 terminal checks, sensor collection and uninstall. GitHub cancelled job 150527653731 before checkout in Release 48941414513 because macOS 14 ARM64 is unsupported. Verified the updated plan changes only that runner and rejects the old configuration.
@@ -80,15 +82,17 @@ The documented physical checklist passes on at least one real Mac.
 - [x] Read-only installed 4.1.0 baseline on macOS 27.2.1 with 12 logical CPUs and 40 temperature channels.
 - [ ] M6 collector accuracy, full GUI and TUI parity, resource and latency targets, and exact-candidate CI.
 - [ ] Physical install/update/uninstall lifecycle passes
-- [ ] Verify the published crate and public release, public installer checksums and stable routes. Update the installed Mac CLI and application from those released bytes and launch both.
+- [x] Verify the published crate and public release, public installer checksums and stable routes. Update the installed Mac CLI and application from those released bytes and launch both.
 - [ ] GUI interaction and status-item behavior pass
 - [ ] Notarization/Gatekeeper first-run experience is clean
 
 ## Status
 
-4.2.0 is live. Verified the public ARM64 CLI and universal app on the M6. Keep the remaining physical accessibility and PKG checks separate.
+The installed 4.2.0 app exposed all eight Overview controls on the M6. Keep the hands-on PKG and VoiceOver checks open.
 
 ## Activity
+
+- 2026-12-13 — Rechecked installed e271148 using the macOS accessibility tree. All eight cards exposed labels and current values. Fan speed showed 30% and 0% at different times. The fan card opened Thermals and Fan 1 filtered the inventory to Fans. Command-7 and Command-F focused the Processes search and filtering found the GUI and collectors. Command-1 returned to Overview. Settings displayed the menu bar and background options enabled and login disabled. No startup settings changed. Test spoken feedback separately.
 
 - 2026-12-12 — Published e271148 from #19 after exact CI 48945807366 passed all 17 jobs. Windows 48946535003, macOS 48946535041 and Linux 48946534953 passed. Run 48950622675 published the crate and GitHub release and passed the public upgrade path. Verified 59 asset hashes, 26 signed subjects, the signed PKG and all 17 download links after site deployment 483df8b. Updated the M6 managed installation from 4.1.0. The CLI, app and engine matched the published files. Gatekeeper accepted the app and the engine self-test reported aarch64. Both GUI opens used one process. The installed terminal passed 36 section, mode and size checks in each of the standard and ASCII runs. Both restored the terminal. The live scan found 95 temperatures and a stopped fan at 0%. Native PKG lifecycle tests ran on both hosted Mac architectures.
 

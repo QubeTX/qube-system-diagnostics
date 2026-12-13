@@ -2,6 +2,10 @@
 
 All notable changes to SD-300 will be documented in this file.
 
+## Unreleased
+
+- Require a Mac dashboard at least 650 × 420 points at the start and end of each visible resource measurement. Save the observed dimensions on failure and reject incomplete reports during assessment. Retain the older comparison app’s visibility check.
+
 ## 4.2.0
 
 - [Published 4.2.0](https://github.com/QubeTX/qube-system-diagnostics/releases/tag/v4.2.0) from e271148 after [exact-source CI](https://github.com/QubeTX/qube-system-diagnostics/actions/runs/48945807366) and [release qualification](https://github.com/QubeTX/qube-system-diagnostics/actions/runs/48950622675). Verified all 59 asset digests and the provenance, SPDX and source attestations for 26 subjects. The M6 managed update from 4.1.0 installed the published ARM64 CLI, universal app and engine. The terminal averaged 1.606% of a core. Overview used 2.452–2.759%, above the 2% goal and within the 3% release limit. Mac navigation remains covered by ADR 0027 for this release only.

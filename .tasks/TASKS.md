@@ -12,8 +12,8 @@
 ## To-Do
 
 ## Active
-- [ ] **Restore original CPU and memory budgets after v4** - Bring running Overview below the 2% goal and reduce Mac launch cost. The M6 terminal reached 1.606%. (owner codex) #r17
-- [ ] **Qualify Apple Silicon and ship the native macOS interface** - 4.2.0 is live. Verified the public ARM64 CLI and universal app on the M6. Keep the remaining physical accessibility and PKG checks separate. (owner codex) #mac
+- [ ] **Restore original CPU and memory budgets after v4** - Reject small auxiliary windows in Mac resource reports. Repeat compact Overview measurements against the original 2% goal. (owner codex) #r17
+- [ ] **Qualify Apple Silicon and ship the native macOS interface** - The installed 4.2.0 app exposed all eight Overview controls on the M6. Keep the hands-on PKG and VoiceOver checks open. (owner codex) #mac
 - [ ] **Restore original frame and input targets after v4** - Follow up on slow Mac page changes and variable Alpine navigation after the 4.2.0 release. (owner codex) #r16
 - [ ] **Replace SD-300 app/tray identity and fix Windows icon delivery** - PUBLIC in v3.1.3 with selected artwork, embedded Win32 identity, cross-platform packages, and update/uninstall proof; only the operator-visible Windows taskbar/Alt+Tab/tray appearance check remains (ms #v3n) (owner codex) #n7k
   - [x] Reconstruct the current artwork and Windows icon-delivery failure

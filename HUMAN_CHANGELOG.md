@@ -4,6 +4,12 @@ A plain-English companion to [CHANGELOG.md](./CHANGELOG.md). It explains what ch
 
 The newest section describes the monitoring update and the evidence behind it.
 
+## Upcoming changes
+
+### Behind the scenes
+
+- The Mac performance test now checks that a full monitor window is on screen. A tiny extra window could previously make the app appear to use less processing power.
+
 ## A native Mac monitor
 
 - On a Mac, Overview now shows how much storage is free, how busy the network is, how many processes are running and how the computer is cooling itself. Click a reading to see more. A shared chart lets you compare processor and memory use over time.

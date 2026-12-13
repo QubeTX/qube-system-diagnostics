@@ -8,6 +8,7 @@ import threading
 import time
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import patch
 import psutil
 from resource_metrics import sample_family, descriptor_summary, FamilyAttribution, linux_mapping_totals, remaining_family
 from sample_macos import ThreadInfo, native_thread_counters, sampled_thread_ids, thread_counters, thread_delta
@@ -34,6 +35,29 @@ class Process:
 
 
 class Metrics(unittest.TestCase):
+    def test_window_probe_keeps_bounds_on_failure_and_respects_legacy_and_linux(self):
+        check = runpy.run_path(str(Path(__file__).with_name("measure-gui-unix.py")))["check_visibility"]
+
+        def small_window(pid, bounds):
+            self.assertEqual(pid, 42)
+            bounds.append({"width": 129, "height": 151})
+            return 1
+
+        report = {"mode": "foreground"}
+        with patch.dict(check.__globals__, visible_windows=small_window):
+            with patch.object(sys, "platform", "darwin"):
+                with self.assertRaisesRegex(RuntimeError, "At start.*650.*420.*129.*151"):
+                    check(42, report, "start", hidden=False, legacy=False)
+                self.assertEqual(report["visible_window_count_at_start"], 1)
+                self.assertEqual(report["visible_window_sizes_at_start"], [{"width": 129, "height": 151}])
+                check(42, report, "end", hidden=False, legacy=True)
+            with patch.object(sys, "platform", "linux"):
+                report = {"mode": "foreground"}
+                check(42, report, "start", hidden=False, legacy=False)
+                self.assertNotIn("visible_window_sizes_at_start", report)
+                with self.assertRaisesRegex(RuntimeError, "At end"):
+                    check(42, {"mode": "hidden"}, "end", hidden=True, legacy=False)
+
     def test_native_thread_ids_and_nanosecond_counter_contract(self):
         self.assertEqual(c.sizeof(ThreadInfo), 112)
         self.assertEqual(sampled_thread_ids("    4281 Thread_68724: main\n 2 Thread_91\n 3 Thread_91\n junk Thread_12"), [91, 68724])

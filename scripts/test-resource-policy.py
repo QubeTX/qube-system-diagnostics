@@ -98,9 +98,37 @@ class ResourcePolicyTests(unittest.TestCase):
             report["terminal_restored"] = False
             self.assertFalse(resource_verdict(report, "4.0.0", frontend="tui", windows=windows)["passed"])
 
+    def mac_report(self, hidden=False):
+        report = dict(self.report(), cpu_percent_one_core=1, rss_mib_max=140,
+                      footprint_mib_max=55, footprint_unavailable_reads=0, footprint_gate=True)
+        for boundary in ("start", "end"):
+            report[f"visible_window_count_at_{boundary}"] = 0 if hidden else 1
+            report[f"visible_window_sizes_at_{boundary}"] = [] if hidden else [{"width": 650, "height": 420}]
+        return report
+
+    def test_mac_visible_window_requires_the_monitor_at_both_boundaries(self):
+        def assess(report, hidden=False):
+            return resource_verdict(report, "4.2.0", frontend="gui", darwin=True, hidden=hidden)
+        self.assertTrue(assess(self.mac_report())["passed"])
+        self.assertTrue(assess(self.mac_report(True), True)["passed"])
+        self.assertFalse(assess(self.mac_report(), True)["passed"])
+        self.assertFalse(assess(self.mac_report(True))["passed"])
+        for boundary in ("start", "end"):
+            key = f"visible_window_sizes_at_{boundary}"
+            for sizes in (None, [], [None], [{}], [{"width": 129, "height": 151}],
+                          [{"width": 649, "height": 788}], [{"width": 1180, "height": 419}]):
+                with self.subTest(boundary=boundary, sizes=sizes):
+                    result = assess({**self.mac_report(), key: sizes})
+                    self.assertEqual(result["failures"], [f"mac_window_at_{boundary}"])
+            multiple = self.mac_report()
+            multiple[f"visible_window_count_at_{boundary}"] = 2
+            multiple[key].insert(0, {"width": 129, "height": 151})
+            self.assertTrue(assess(multiple)["passed"])
+            multiple[f"visible_window_count_at_{boundary}"] = 0
+            self.assertFalse(assess(multiple)["passed"])
+
     def test_darwin_release_assessment_requires_complete_physical_footprint(self):
-        valid = {**self.report(), "cpu_percent_one_core": 1, "rss_mib_max": 140,
-                 "footprint_mib_max": 55, "footprint_unavailable_reads": 0, "footprint_gate": True}
+        valid = self.mac_report()
         def assess(value):
             return resource_verdict(value, "4.2.0", frontend="gui", darwin=True)["passed"]
         self.assertTrue(assess(valid))

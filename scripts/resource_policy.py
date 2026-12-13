@@ -36,6 +36,23 @@ def missing_tui_collectors(report, *, windows=False):
             if prefix + topic not in observed]
 
 
+def mac_window_matches(report, boundary, hidden):
+    """A small auxiliary window alone cannot establish that the dashboard was visible."""
+    count = report.get(f"visible_window_count_at_{boundary}")
+    sizes = report.get(f"visible_window_sizes_at_{boundary}")
+    if type(count) is not int or not isinstance(sizes, list):
+        return False
+    if hidden:
+        return count == 0 and not sizes
+    # AppKit's minimum frame size in gui-macos/Application.swift, in points.
+    return count >= len(sizes) and any(
+        isinstance(size, dict)
+        and type(size.get("width")) is int and size["width"] >= 650
+        and type(size.get("height")) is int and size["height"] >= 420
+        for size in sizes
+    )
+
+
 def resource_verdict(report, version, *, frontend, hidden=False, windows=False, darwin=False, seconds=45):
     if frontend not in ("tui", "gui") or (frontend == "tui" and hidden):
         raise ValueError("Invalid resource measurement mode")
@@ -60,6 +77,10 @@ def resource_verdict(report, version, *, frontend, hidden=False, windows=False, 
         return type(value) in (int, float) and math.isfinite(value) and value >= 0
 
     if darwin:
+        if frontend == "gui":
+            for boundary in ("start", "end"):
+                if not mac_window_matches(report, boundary, hidden):
+                    failures.append(f"mac_window_at_{boundary}")
         footprint = report.get("footprint_mib_max")
         if (not finite(footprint) or footprint == 0 or report.get("footprint_unavailable_reads") != 0
                 or report.get("footprint_gate") is not (footprint <= goals["footprint_mib_max"])):
