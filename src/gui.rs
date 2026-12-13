@@ -423,19 +423,22 @@ fn locate_from(
         }
     }
 
-    candidates
-        .into_iter()
-        .find(|path| path.is_file() || is_macos_app(path))
-}
+    #[cfg(target_os = "macos")]
+    {
+        // dyld loads the engine before even --self-test can run. Check the
+        // preferred bundle first so another copy cannot mask a broken install.
+        let app = candidates.into_iter().find(|path| path.is_dir())?;
+        let bin = app.join("Contents/MacOS");
+        let ready = ["sd300-gui", "libsd300_engine.dylib"].iter().all(|name| {
+            bin.join(name)
+                .metadata()
+                .is_ok_and(|file| file.is_file() && file.len() > 0)
+        });
+        ready.then_some(app)
+    }
 
-#[cfg(target_os = "macos")]
-fn is_macos_app(path: &Path) -> bool {
-    path.is_dir() && path.join("Contents/MacOS/sd300-gui").is_file()
-}
-
-#[cfg(not(target_os = "macos"))]
-fn is_macos_app(_path: &Path) -> bool {
-    false
+    #[cfg(not(target_os = "macos"))]
+    candidates.into_iter().find(|path| path.is_file())
 }
 
 /// Start the installed CLI's own update transaction as a detached coordinator
@@ -638,6 +641,31 @@ mod tests {
     fn absent_companion_is_not_mistaken_for_the_tui_binary() {
         let missing = PathBuf::from("definitely-not-an-sd300-install/bin/sd300");
         assert!(locate_from(Some(&missing), None, None, None).is_none());
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn incomplete_mac_bundle_is_not_launched_or_self_tested() {
+        let home = tempfile::tempdir().unwrap();
+        let app = home.path().join("Applications/SD-300.app");
+        let bin = app.join("Contents/MacOS");
+        let exe = bin.join("sd300-gui");
+        let engine = bin.join("libsd300_engine.dylib");
+        std::fs::create_dir_all(&bin).unwrap();
+        let discover = || locate_from(None, None, Some(home.path()), None);
+
+        std::fs::write(&exe, b"executable").unwrap();
+        assert_eq!(discover(), None, "missing engine");
+        std::fs::create_dir(&engine).unwrap();
+        assert_eq!(discover(), None, "engine path is a directory");
+        std::fs::remove_dir(&engine).unwrap();
+        std::fs::write(&engine, b"").unwrap();
+        assert_eq!(discover(), None, "empty engine");
+        std::fs::write(&engine, b"engine").unwrap();
+        assert_eq!(discover(), Some(app.clone()));
+        assert_eq!(self_test_executable(&app), exe);
+        std::fs::remove_file(&exe).unwrap();
+        assert_eq!(discover(), None, "missing executable");
     }
 
     #[test]

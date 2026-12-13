@@ -14,6 +14,10 @@ The documented physical checklist passes on at least one real Mac.
 
 ## Verification
 
+- 2026-12-13 — A temporary 4.2.0 repair removed the engine and macOS recorded a missing-library abort before the app could enter its self-test. Repair restored the files. The regression test failed on ab7058f. With the fix, missing and empty engines, a directory in place of the library and a missing executable all prevented discovery. A separate launch marker confirmed neither Open nor the self-test ran. The complete app passed a live check.
+
+- 2026-12-13 — The M6 ran the release build of ab7058f. Verified 180 clicks, 80 shortcuts, 40 live redraws, both minimum sizes, rapid return, exports and shutdown. Slowest action 19.183 ms. All 252 ASCII and Unicode terminal actions passed. The scanner returned 95 temperatures plus SSD temperature, fan percentage and 25 capabilities. Both the drive comparison and duplicate sensor test passed.
+
 - 2026-12-13 — Followed [the Windows handoff](../../docs/agents/handoff/2026-12-13-001-sd300-mac-timing.md) and checked the c512d4d M6 trace against the current product sources. The first populated Processes display took 11.19 ms. The median across 19 returns was 3.37 ms. Forty live updates took a median 7.13 ms. The executable, engine and CLI hashes still match.
 
 - 2026-12-13 — [Mac verification record](https://github.com/QubeTX/qube-system-diagnostics/commit/eb82d0b) reports passing local M6 controls and compact navigation. Checked the remote history. PR #22 includes 5d7269a from PR #20, and eb82d0b adds records to f3e3e3d without changing the app. The Windows installation remains the earlier 4.2.1 candidate.
@@ -116,9 +120,13 @@ The documented physical checklist passes on at least one real Mac.
 
 ## Status
 
-Qualify the combined Mac and PC changes from PR #22 for 4.2.1. The M6 keeps its physical limits.
+Verify Mac repair without launching an incomplete bundle, then check the published app and CLI.
 
 ## Activity
+
+- 2026-12-13 — The [previous candidate](https://github.com/QubeTX/qube-system-diagnostics/actions/runs/49162392407) passed but the temporary installation exposed a real repair bug. Repeat all required checks on the fix. Exercise the public repair in an isolated home and compare crash reports.
+
+- 2026-12-13 — ab7058f on the physical Mac passed after isolating the foreground window. Earlier launches lost focus before sampling. The next check compares the published CLI, app and engine with their downloads.
 
 - 2026-12-13 — Verify the new physical run, then confirm the signed public package and both installed frontends after publication. Earlier AppKit checks in eb82d0b and PC records in fdb5854 are retained.
 
