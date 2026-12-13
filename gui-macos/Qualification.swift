@@ -116,7 +116,10 @@
         && controls.filter(\.isHidden).allSatisfy { !$0.isEnabled }
     }
 
+    private let spaced = ProcessInfo.processInfo.environment["SD300_SPACED"] == "1"
     private func select(_ section: Section, keyboard: Bool) async throws -> Timing {
+      if spaced { try await Task.sleep(nanoseconds: 80_000_000) }
+      NavigationProbe.marks = [:]
       guard let table: NSTableView = view("sections", in: window.contentView) else {
         throw MonitorError("Section sidebar missing.")
       }
@@ -125,6 +128,7 @@
         throw MonitorError("Lost keyboard focus before navigating to \(section.title) because \(reason).")
       }
       let previousSection = model.section
+      let threadStart = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
       let start = now
       let workStart = MainLoopWork.shared.seconds
       if keyboard {
@@ -148,7 +152,9 @@
           else { throw MonitorError("Cannot create input event.") }
           return e
         }
+        NavigationProbe.mark("eventBuilt", start)
         NSApp.postEvent(try event(.leftMouseUp), atStart: true)
+        NavigationProbe.mark("posted", start)
         window.sendEvent(try event(.leftMouseDown))
       }
       let dispatched = now
@@ -180,6 +186,7 @@
         return readings?.numberOfRows == self.model.page.rows.count
       }
       var sample = Timing(since: start, workStart: workStart)
+      let threadElapsed = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - threadStart
       if section.hasSummary && !model.page.metrics.isEmpty {
         guard let grid: MetricGrid = view("summary-metrics", in: window.contentView),
           visibleMetrics(grid, matching: model.page.metrics)
@@ -194,6 +201,8 @@
         }
       }
       sample.phases = phases.merging(model.lastNavigationPhases) { current, _ in current }
+      sample.phases.merge(NavigationProbe.marks) { current, _ in current }
+      sample.phases["mainThreadCPU"] = Double(threadElapsed) / 1000
       if let dashboard = window.contentViewController as? Dashboard {
         sample.phases.merge(dashboard.navigationPresentation) { current, _ in current }
       }
@@ -249,7 +258,7 @@
         row["slowest_section"] = section.title
         row["slowest_phases_us"] = slowest.phases.mapValues { Int(ceil($0)) }
       }
-      if kind == "navigation" {
+      if kind != "refresh" {
         row["navigation_samples"] = values.map { sample -> Object in
           ["previous_section": sample.previousSection?.title ?? "", "section": sample.section?.title ?? "", "elapsed_us": Int(ceil(sample.elapsed)),
            "frame_work_us": Int(ceil(sample.work)),
