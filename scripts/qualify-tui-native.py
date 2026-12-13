@@ -32,7 +32,8 @@ for ascii_mode in (False, True):
         print(errors[-8192:], file=sys.stderr)
         raise SystemExit(child.returncode)
     report = json.loads(path.read_text(encoding="utf-8"))
-    print(json.dumps({key: report[key] for key in ("sha256", "platform", "ascii", "startup_chooser_ms", "input_p95_ms", "input_max_ms", "terminal_restored")}))
+    print(json.dumps({key: report[key] for key in ("sha256", "platform", "ascii", "startup_chooser_ms",
+        "section_input_p95_ms", "section_input_max_ms", "input_p95_ms", "input_max_ms", "terminal_restored")}))
 profile = subprocess.run(["target/release/examples/profile-monitor" + suffix, "15"], capture_output=True, timeout=60)
 if profile.returncode:
     print(profile.stderr.decode("utf-8", "replace")[-8192:], file=sys.stderr)

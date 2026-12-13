@@ -1,0 +1,103 @@
+"""Regressions for the native terminal decoder and real page changes."""
+import codecs
+import importlib.util
+import os
+from pathlib import Path
+import threading
+import unittest
+from unittest.mock import Mock, patch
+
+import pyte
+
+spec = importlib.util.spec_from_file_location("sd300_pty", Path(__file__).with_name("qualify-tui-pty.py"))
+pty = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(pty)
+
+
+class PageTests(unittest.TestCase):
+    def setUp(self):
+        self.term = pty.Terminal.__new__(pty.Terminal)
+        self.term.screen = pty.InteractiveScreen(lambda reply: None)
+        self.term.stream = pyte.Stream(self.term.screen)
+        self.term.lock = threading.Condition()
+        self.term.reader_error = None
+        self.term.characters_received = 0
+        self.term.decode_cpu_ns = 0
+        self.term.actions = []
+        self.term.write = Mock()
+
+    def feed(self, chunk):
+        with self.term.lock:
+            self.term.stream.feed(chunk)
+            self.term.characters_received += len(chunk)
+            self.term.lock.notify_all()
+
+    def test_check_exact_title_and_right_edge(self):
+        for left, line, right in [("╭", "─", "╮"), ("+", "-", "+")]:
+            for width, height in ((80, 24), (140, 40)):
+                self.term.screen.resize(lines=height, columns=width)
+                for label in pty.SECTIONS:
+                    self.feed("\x1b[3;1H\x1b[2K" + left + " " + label + " " + line * (width-len(label)-4))
+                    self.assertFalse(self.term.screen.shows_section(label))
+                    self.feed(right)
+                    self.assertTrue(self.term.screen.shows_section(label))
+                    self.assertFalse(self.term.screen.shows_section(label[:-1]))
+                self.term.screen.resize(lines=height, columns=width + 1)
+                self.assertFalse(self.term.screen.shows_section("Drivers"))
+
+    def test_shrinking_does_not_turn_a_reading_into_the_cpu_page(self):
+        self.term.screen.resize(lines=40, columns=140)
+        self.feed("\x1b[19;1H│" + " " * 44 + "CPU 10%")
+        self.term.screen.resize(lines=24, columns=80)
+        self.assertIn("CPU", self.term.lines()[2])
+        self.assertFalse(self.term.screen.shows_section("CPU"))
+        self.term.write.side_effect = lambda _: self.feed("\x1b[24;1Hnew reading")
+        with self.assertRaisesRegex(AssertionError, "Timed out"):
+            self.term.section("2", "CPU", "resize CPU", timeout=.01)
+        self.term.write.assert_called_once_with("2")
+
+    def test_already_visible_page_is_not_a_measurement(self):
+        self.feed("\x1b[3;1H+ Overview " + "-" * 68 + "+")
+        with self.assertRaisesRegex(AssertionError, "Already on"):
+            self.term.section("1", "Overview", "default overview", timeout=.01)
+        self.term.write.assert_not_called()
+
+    def test_wait_for_the_reader_without_polling_or_resending(self):
+        # The first read is an unrelated update. The next two finish the heading.
+        key_sent = threading.Event()
+        self.term.write.side_effect = lambda _: key_sent.set()
+
+        def reply():
+            if key_sent.wait(1):
+                self.feed("\x1b[3;1H│ CPU")
+                self.feed("\x1b[3;1H╭ CPU ")
+                self.feed("─" * 73 + "╮")
+
+        reader = threading.Thread(target=reply)
+        reader.start()
+        try:
+            timing = self.term.section("2", "CPU", "CPU", timeout=1)
+            self.assertGreater(timing["input_ms"], 0)
+            self.assertGreater(timing["decoded_chars"], 0)
+            self.assertEqual(timing["decoder_cpu_ms"], 0)
+        finally:
+            reader.join(2)
+        self.assertFalse(reader.is_alive())
+        self.term.write.assert_called_once_with("2")
+
+    @unittest.skipIf(os.name == "nt", "ConPTY already returns Unicode")
+    def test_split_utf8_sequence_is_not_end_of_file(self):
+        self.term.decoder = codecs.getincrementaldecoder("utf-8")("replace")
+        self.term.fd = -1
+        self.term.closed = False
+        self.term.tail = ""
+        data = ("╭ CPU " + "─" * 73 + "╮").encode("utf-8")
+        with patch.object(pty.os, "read", side_effect=[b"\x1b[3;1H", data[:1], data[1:2], data[2:], b""]):
+            self.term.read()
+        self.assertIsNone(self.term.reader_error)
+        self.assertGreaterEqual(self.term.decode_cpu_ns, 0)
+        self.assertTrue(self.term.screen.shows_section("CPU"))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -12,6 +12,7 @@ The newest section describes the monitoring update and the evidence behind it.
 
 ### Behind the scenes
 
+- The terminal tests now check that each shortcut opens the right page, even as the window changes size. They also show how much time the test itself spends reading the screen.
 - The Mac tests check how much room the controls actually have. They now catch windows cut off by the edge of the screen and try switching back to Processes at the smallest size the app allows.
 - The Mac performance test now checks that a full monitor window is on screen. A tiny extra window could previously make the app appear to use less processing power.
 - Mac drive health checks can stay fast when you have disk images open. We also check that the monitor still looks for unfamiliar drives.
