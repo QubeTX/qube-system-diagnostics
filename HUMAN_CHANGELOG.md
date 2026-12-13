@@ -10,6 +10,7 @@ The newest section describes the monitoring update and the evidence behind it.
 
 ### Behind the scenes
 
+- We recorded where the Mac app slowed down so the next investigation can compare opening the process list with watching it update.
 - Windows spends less effort grouping graphics activity from different apps, including on computers with two graphics cards.
 - The app waits for new readings and commands between updates. It skips extra processor details while hidden and keeps memory information up to date.
 - Windows and Linux prepare the Overview cards once when you need them. Switching back shows the latest readings.

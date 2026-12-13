@@ -4,6 +4,7 @@ All notable changes to SD-300 will be documented in this file.
 
 ## 4.2.1
 
+- Added a [Mac timing handoff](docs/agents/handoff/2026-12-13-001-sd300-mac-timing.md) for PR #22. The same app, collector and engine hashes within each architecture produced different failing window sizes across the two hosted runs. The handoff separates first display, return visits and live updates.
 - Linux GUI and terminal process collection now skip per-thread task enumeration. Retain every process and its aggregate CPU and memory counters. A native test checks that both views retain the process and omit the worker thread.
 - Group Windows GPU samples with numeric adapter identities and borrowed physical device and engine identifiers. Preserve duplicate suppression, partial readings, fractional utilization and per-adapter busiest-engine selection.
 - Wake the GUI engine on a completed sample or command. Keep the 50 ms poll for pending actions and coalesce notifications under a condition variable. Preserve live sample intervals and module metadata, and skip per-core projection while hidden.

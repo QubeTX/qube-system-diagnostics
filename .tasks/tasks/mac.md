@@ -14,6 +14,8 @@ The documented physical checklist passes on at least one real Mac.
 
 ## Verification
 
+- 2026-12-13 — [Mac verification record](https://github.com/QubeTX/qube-system-diagnostics/commit/eb82d0b) reports passing local M6 controls and compact navigation. Checked the remote history. PR #22 includes 5d7269a from PR #20, and eb82d0b adds records to f3e3e3d without changing the app. The Windows installation remains the earlier 4.2.1 candidate.
+
 - 2026-12-12 — Published e271148 from #19 after exact CI 48945807366 passed all 17 jobs. Windows 48946535003, macOS 48946535041 and Linux 48946534953 passed. Run 48950622675 published the crate and GitHub release and passed the public upgrade path. Verified 59 asset hashes, 26 signed subjects, the signed PKG and all 17 download links after site deployment 483df8b. Updated the M6 managed installation from 4.1.0. The CLI, app and engine matched the published files. Gatekeeper accepted the app and the engine self-test reported aarch64. Both GUI opens used one process. The installed terminal passed 36 section, mode and size checks in each of the standard and ASCII runs. Both restored the terminal. The live scan found 95 temperatures and a stopped fan at 0%. Native PKG lifecycle tests ran on both hosted Mac architectures.
 
 - 2026-12-12 — PR #18 merged as b3a32bb after all 17 jobs in 48938450926 passed. The isolated M6 installation passed update from 4.1.0, checksum rejection, repair, 36 terminal checks, sensor collection and uninstall. GitHub cancelled job 150527653731 before checkout in Release 48941414513 because macOS 14 ARM64 is unsupported. Verified the updated plan changes only that runner and rejects the old configuration.
@@ -86,9 +88,11 @@ The documented physical checklist passes on at least one real Mac.
 
 ## Status
 
-4.2.0 is live. Verified the public ARM64 CLI and universal app on the M6. Keep the remaining physical accessibility and PKG checks separate.
+4.2.0 is live. The M6 passed the new interaction check. Follow #r16 for the hosted timing failures on PR #22.
 
 ## Activity
+
+- 2026-12-13 — Linked [the Mac investigation](../../docs/agents/handoff/2026-12-13-001-sd300-mac-timing.md) to #r16. Compare the existing hosted reports with a foreground trace on the M6. Physical accessibility and package checks remain separate. (agent: codex)
 
 - 2026-12-12 — Published e271148 from #19 after exact CI 48945807366 passed all 17 jobs. Windows 48946535003, macOS 48946535041 and Linux 48946534953 passed. Run 48950622675 published the crate and GitHub release and passed the public upgrade path. Verified 59 asset hashes, 26 signed subjects, the signed PKG and all 17 download links after site deployment 483df8b. Updated the M6 managed installation from 4.1.0. The CLI, app and engine matched the published files. Gatekeeper accepted the app and the engine self-test reported aarch64. Both GUI opens used one process. The installed terminal passed 36 section, mode and size checks in each of the standard and ASCII runs. Both restored the terminal. The live scan found 95 temperatures and a stopped fan at 0%. Native PKG lifecycle tests ran on both hosted Mac architectures.
 

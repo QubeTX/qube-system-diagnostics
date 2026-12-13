@@ -13,8 +13,8 @@
 
 ## Active
 - [ ] **Restore original CPU and memory budgets after v4** - Windows candidate installed and verified. Keep the original engineering goals open on all six platforms. (owner codex) #r17
-- [ ] **Qualify Apple Silicon and ship the native macOS interface** - 4.2.0 is live. Verified the public ARM64 CLI and universal app on the M6. Keep the remaining physical accessibility and PKG checks separate. (owner codex) #mac
-- [ ] **Restore original frame and input targets after v4** - 4.2.1 remains unpublished. Windows and all three Linux targets passed. Mac page-change times still block PR #20. (owner codex) #r16
+- [ ] **Qualify Apple Silicon and ship the native macOS interface** - 4.2.0 is live. The M6 passed the new interaction check. Follow #r16 for the hosted timing failures on PR #22. (owner codex) #mac
+- [ ] **Restore original frame and input targets after v4** - Hosted Mac page changes and live Processes updates still block 4.2.1. Continue from PR #22 on the Mac. (owner codex) #r16
 - [ ] **Replace SD-300 app/tray identity and fix Windows icon delivery** - PUBLIC in v3.1.3 with selected artwork, embedded Win32 identity, cross-platform packages, and update/uninstall proof; only the operator-visible Windows taskbar/Alt+Tab/tray appearance check remains (ms #v3n) (owner codex) #n7k
   - [x] Reconstruct the current artwork and Windows icon-delivery failure
     > Confirmed the managed updater installed icon.png; the executable resource and IMAGE_ICON runtime paths are the failures.
