@@ -82,6 +82,7 @@ jobs:
           rustup toolchain install 1.95 --profile minimal
           bash scripts/build-native-gui.sh "$target"
           cp target/interaction/sd300 "$bin/"
+          cp target/interaction/libsd300_engine.dylib "$bin/"
           cmp target/interaction/libsd300_engine.dylib "$bin/libsd300_engine.dylib"
           xcrun clang -O2 -Wall -Wextra -Werror probe.c -o "$bin/beat"
           cd "$bin"
