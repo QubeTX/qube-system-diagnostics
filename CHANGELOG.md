@@ -10,6 +10,7 @@ All notable changes to SD-300 will be documented in this file.
 - Format the Windows and Linux Overview once at the end of a visible update. Handle startup and GTK restore separately so newly visible cards show the latest data.
 - Keep the native Mac reading table on a uniform background. In [four window checks](https://github.com/QubeTX/qube-system-diagnostics/actions/runs/49079851940), both Apple Silicon sizes spent under 4 ms in the first Drivers commit, down from over 250 ms. Full navigation still missed its limit. Keep all timing checks in force.
 - Verified all four [Windows installer routes](https://github.com/QubeTX/qube-system-diagnostics/actions/runs/49076124080) and the managed Windows installation of the candidate. [Resource checks](https://github.com/QubeTX/qube-system-diagnostics/actions/runs/49076126845) passed on all six targets. Repeated whole-app CPU measurements on the Windows laptop varied. Linux testing on WSL2 with 256 extra threads showed no duplicate thread rows and lower terminal CPU.
+- In [PR #20 qualification](https://github.com/QubeTX/qube-system-diagnostics/actions/runs/49080190217), all six native builds and Windows and Linux timing checks passed. Mac Drivers opened in 14.794–31.881 ms. Mac page changes elsewhere still failed the 18.7 ms frame and 52 ms input limits. Keyboard input and ordinary refresh met their respective limits. Public release remains pending.
 
 ## 4.2.0
 
