@@ -11,9 +11,9 @@
 ## To-Do
 
 ## Active
-- [ ] **Restore original CPU and memory budgets after v4** - All 18 full tests passed on 40d94ca. Keep first-launch costs and short Linux measurements separate. (owner codex) #r17
-- [ ] **Qualify Apple Silicon and ship the native macOS interface** - The tested source is on main. Verify signed packages, the public repair path and the installed M6 copy. (owner codex) #mac
-- [ ] **Restore original frame and input targets after v4** - Pre-release input tests passed on 40d94ca. Retain the hosted Apple silicon live draw above the physical limit. (owner codex) #r16
+- [ ] **Restore original CPU and memory budgets after v4** - 4.2.1 passed all resource limits. Installed terminal CPU was 1.610%. Keep the original goals visible for the Intel and Linux app. (owner codex) #r17
+- [ ] **Qualify Apple Silicon and ship the native macOS interface** - 4.2.1 is public and installed on the M6. The missing-engine repair now completes without a crash. Keep the separate accessibility and login checks open. (owner codex) #mac
+- [ ] **Restore original frame and input targets after v4** - 4.2.1 passed the release checks. Investigate intermittent hosted Intel page delays and Apple silicon redraws above physical goals. (owner codex) #r16
 - [ ] **Replace SD-300 app/tray identity and fix Windows icon delivery** - PUBLIC in v3.1.3 with selected artwork, embedded Win32 identity, cross-platform packages, and update/uninstall proof; only the operator-visible Windows taskbar/Alt+Tab/tray appearance check remains (ms #v3n) (owner codex) #n7k
   - [x] Reconstruct the current artwork and Windows icon-delivery failure
     > Confirmed the managed updater installed icon.png; the executable resource and IMAGE_ICON runtime paths are the failures.

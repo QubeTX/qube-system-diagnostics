@@ -14,6 +14,8 @@ The documented physical checklist passes on at least one real Mac.
 
 ## Verification
 
+- 2026-12-13 — [4.2.1](https://github.com/QubeTX/qube-system-diagnostics/releases/tag/v4.2.1) at 40d94ca passed [the publishing workflow](https://github.com/QubeTX/qube-system-diagnostics/actions/runs/49177810853) and [both Mac package tests](https://github.com/QubeTX/qube-system-diagnostics/actions/runs/49176273140). Verified 59 public files, all 26 signed subjects and the 417 files in the source archive. All 164 crate files matched the dry run. A separate Cargo install produced an ARM64 sd300. All 19 stable download routes matched. The original temporary 4.2.0 repair at 15:19:13 Central triggered DYLD before the self-test. I removed the engine again in a separate fresh 4.2.1 home. The CLI returned code 2 and a repair instruction. Update restored all three executable hashes. Uninstall kept an export and left the personal install untouched. No new crash report appeared.
+
 - 2026-12-13 — The [PR](https://github.com/QubeTX/qube-system-diagnostics/actions/runs/49170049244), [full run](https://github.com/QubeTX/qube-system-diagnostics/actions/runs/49170163507) and [Windows installers](https://github.com/QubeTX/qube-system-diagnostics/actions/runs/49170207990) passed on the tree for 40d94ca. The physical M6 passed 300 actions and five incomplete-bundle probes. On one earlier attempt the initial focus and live-data check ended before timing. The unchanged app passed with foreground verification. Its CLI and engine matched the files measured on 11d8e3f.
 
 - 2026-12-13 — On 11d8e3f, both Windows installer jobs passed in [49165815390](https://github.com/QubeTX/qube-system-diagnostics/actions/runs/49165815390). Verified Global and Corporate MSI and EXE, rollback, migration from 2.0.6 and the six package checksums. Each Windows build matched its own manifest. The Linux packages had 522 regular files, including 516 runtime inventory entries. The GNU packaged GUI and engine code matched the staged files used for timing. The musl artifact only contained the package and checksum.
@@ -126,9 +128,11 @@ The documented physical checklist passes on at least one real Mac.
 
 ## Status
 
-The tested source is on main. Verify signed packages, the public repair path and the installed M6 copy.
+4.2.1 is public and installed on the M6. The missing-engine repair now completes without a crash. Keep the separate accessibility and login checks open.
 
 ## Activity
+
+- 2026-12-13 — After a GitHub upload failure on both Macs, a [fresh run](https://github.com/QubeTX/qube-system-diagnostics/actions/runs/49176273140) verified the draft and completed on the same SHA. The normal shell update moved the M6 from 4.2.0 to 4.2.1 with unchanged preferences. A second check reported current. Gatekeeper accepted the signed, notarized app and PKG. The shell-resolved CLI and all 42 app files matched public downloads. Two Open calls reused a visible native process and its engine. After unlock, the installed app exposed nine sections and eight Overview readings including storage, networking and cooling. The snapshot returned 95 temperatures, a fan at 0%, and the internal SSD at 29.85 °C. [Site update](https://github.com/QubeTX/qube-machine-report-homepage/pull/42) 5b48905 is live. Ten guide pages, seven installer links, both scripts, and all three platform switches and copy buttons passed desktop and phone checks. Keep the existing shell owner. Track optional physical PKG, VoiceOver and login checks separately.
 
 - 2026-12-13 — Merged #20, #21 and #22 at 40d94ca. [Release](https://github.com/QubeTX/qube-system-diagnostics/actions/runs/49173585205) and [CI](https://github.com/QubeTX/qube-system-diagnostics/actions/runs/49173585166) started from that commit. Keep main unchanged until the tag is live. Recheck the repaired app in a disposable home, then verify both installed frontends.
 
