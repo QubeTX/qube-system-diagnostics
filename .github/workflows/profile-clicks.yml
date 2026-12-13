@@ -1,143 +1,147 @@
-name: Compare terminal cells with the same Intel Mac output
+name: Compare fixed work around each Intel Mac transaction
 on:
   push:
     branches: [codex/sd300-421-navigation-trace]
 permissions:
   contents: read
   actions: read
+env:
+  CARGO_TERM_COLOR: never
+  RUSTFLAGS: "-D warnings"
 jobs:
-  replay:
-    name: Verify ${{ matrix.style }} with two decoders
+  build:
+    name: Instrument the Intel qualification build
     runs-on: macos-15-intel
-    timeout-minutes: 4
-    strategy:
-      fail-fast: false
-      matrix:
-        style: [ascii, unicode]
+    timeout-minutes: 18
     steps:
       - uses: actions/checkout@v6
         with:
           ref: c512d4d60c38091bedfd6155d476c7731b9fd0ad
           persist-credentials: false
-          sparse-checkout: scripts
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v6
+        with:
+          run-id: 49118149595
+          name: interaction-build-macos-x86_64
+          github-token: ${{ github.token }}
+          path: target/interaction
+      - name: Build trace with the same CLI and native wrapper
+        shell: bash
+        env:
+          SD300_GUI_QUALIFICATION_AUTOMATION: "1"
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = x86_64
+          (cd target/interaction && tar -xf appkit.tar revision sd300 libsd300_engine.dylib)
+          test "$(cat target/interaction/revision)" = "3bb0df4991e167a6f127a5cbd1a874ef76d1e02f"
+          echo "46c76a9b4ef9c363fdfc7be6408b998fbbcaafdfab4ef2eeb94786435a632281  target/interaction/sd300" | shasum -a 256 -c
+          git apply - <<'PATCH'
+          --- a/gui-macos/Qualification.swift
+          +++ b/gui-macos/Qualification.swift
+          @@ -66,6 +66,25 @@
+                 self.output = output
+               }
+               private var now: Double { ProcessInfo.processInfo.systemUptime }
+          +    // Diagnostic branch only. The same operations run just outside each
+          +    // reported interval. Never adjust, filter or scale a product timing.
+          +    private var fixedSeed: UInt64 = 124643
+          +    @inline(never) private func fixedReference(_ prefix: String) {
+          +      var value = fixedSeed
+          +      let begin = clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW)
+          +      let cpu = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
+          +      for _ in 0..<140_000 {
+          +        value ^= value << 13
+          +        value ^= value >> 7
+          +        value ^= value << 17
+          +      }
+          +      let cpuEnd = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
+          +      let end = clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW)
+          +      fixedSeed = value
+          +      phases[prefix + "cpu"] = Double(cpuEnd - cpu) / 1000
+          +      phases[prefix + "wall"] = Double(end - begin) / 1000
+          +      phases[prefix + "value"] = Double(value & 0xffffff)
+          +    }
+               private func settle() {
+                 let begin = now
+                 lastSettleStarted = begin
+          @@ -271,6 +290,7 @@
+                 // A preceding Processes refresh has its own queue and control timings.
+                 // Never carry those phases into the next click or shortcut.
+                 phases = [:]
+          +      fixedReference("before.")
+                 let previousSection = model.section
+                 let start = now
+                 let workStart = MainLoopWork.shared.seconds
+          @@ -296,6 +316,7 @@
+                         + "\(NSStringFromRect(grid?.bounds ?? .zero)), observed \(controls)")
+                   }
+                 }
+          +      fixedReference("after.")
+                 sample.phases = phases.merging(model.lastNavigationPhases) { current, _ in current }
+                 if let dashboard = window.contentViewController as? Dashboard {
+                   sample.phases.merge(dashboard.navigationPresentation) { current, _ in current }
+          @@ -337,6 +358,7 @@
+                     settle()
+                     var sample = Timing(since: start, workStart: workStart)
+                     phases["mainThreadCPU"] = Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - cpuStart) / 1000
+          +          fixedReference("after.")
+                     sample.section = .processes
+                     sample.phases = phases
+                     sample.phases["applyToSettle"] = (lastSettleStarted - applied) * 1_000_000
+          PATCH
+          rustup toolchain install 1.95 --profile minimal
+          bash scripts/build-native-gui.sh macos-x86_64
+          bin=target/native-gui-stage/macos-x86_64-automation/app/zig-out/bin
+          cp "$bin/sd300-gui" target/interaction/
+          (cd target/interaction && shasum -a 256 sd300 sd300-gui libsd300_engine.dylib && tar cf ../trace.tar sd300 sd300-gui libsd300_engine.dylib)
+      - uses: actions/upload-artifact@v6
+        with:
+          name: timed-control
+          path: target/trace.tar
+          if-no-files-found: error
+
+  trace:
+    name: Intel window at ${{ matrix.width }} points, pass ${{ matrix.order }}
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        width: [950, 1180]
+        order: [1, 2]
+    runs-on: macos-15-intel
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: c512d4d60c38091bedfd6155d476c7731b9fd0ad
+          persist-credentials: false
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
       - uses: actions/download-artifact@v6
         with:
-          run-id: 49113781667
-          name: interaction-build-macos-x86_64
-          github-token: ${{ github.token }}
-          path: build
-      - name: Verify the identical CLI and prepare reference
+          name: timed-control
+          path: target
+      - name: Verify the test tools
         run: |
-          set -eu
+          set -euo pipefail
           python -m pip install --disable-pip-version-check 'psutil==7.2.2' 'pyte==0.8.2'
-          (cd build && tar -xf appkit.tar revision sd300)
-          test "$(cat build/revision)" = "9e8ffb3a38a762a64eb761a70ec82cc5e78032a9"
-          echo '46c76a9b4ef9c363fdfc7be6408b998fbbcaafdfab4ef2eeb94786435a632281  build/sd300' | shasum -a 256 -c
-          cat > reusable <<'METHOD'
-              def draw(self, data):
-                  # pyte cells are immutable. Reuse a styled glyph only when replacing
-                  # ordinary single-column text inside one row. Let pyte handle wrapping,
-                  # insert mode, combining marks and wide or nonprinting characters.
-                  cursor = self.cursor
-                  end = cursor.x + len(data)
-                  if not data or end > self.columns or pyte.modes.IRM in self.mode:
-                      return super().draw(data)
-                  text = data.translate(self.g1_charset if self.charset else self.g0_charset)
-                  cells = [self._cell(cursor.attrs, char) for char in text]
-                  if None in cells:
-                      return super().draw(data)
-                  self.buffer[cursor.y].update(zip(range(cursor.x, end), cells))
-                  cursor.x = end
-                  self.dirty.add(cursor.y)
-
-              @staticmethod
-              @functools.lru_cache(maxsize=2048)
-              def _cell(style, char):
-                  if pyte.screens.wcwidth(char) == 1:
-                      return style._replace(data=char)
-                  return None
-          METHOD
-          python - <<'PY'
-          from pathlib import Path
-          script = Path("scripts/qualify-tui-pty.py")
-          src = script.read_text().replace('import codecs', 'import codecs\nimport functools')
-          assert src.count("    def shows_section")==1
-          script.write_text(src.replace("    def shows_section",Path('reusable').read_text()+'\n    def shows_section'))
-          PY
-          python scripts/test-qualify-tui-pty.py
-          cat > replay.py <<'PY'
-          # Run against a private PTY only. Replay in memory. Never save or print the display.
-          import importlib.util as i,time,json,pyte,sys,os
-          from pathlib import Path
-          module=Path(sys.argv[1])
-          res=Path(sys.argv[2])
-          args=sys.argv[3:]
-          spec=i.spec_from_file_location('pairedPyte',module)
-          m=i.module_from_spec(spec)
-          spec.loader.exec_module(m)
-          recorded=[]
-          original_feed=pyte.Stream.feed
-          original_resize=m.InteractiveScreen.resize
-          def feed(self,v):
-              recorded.append(v)
-              original_feed(self,v)
-          def resize(self,lines=None,columns=None):
-              recorded.append((lines,columns))
-              original_resize(self,lines,columns)
-          pyte.Stream.feed=feed
-          m.InteractiveScreen.resize=resize
-          sys.argv=['run.py',*args]
-          save_out=sys.stdout
-          with open(os.devnull,'w') as f:
-              sys.stdout=f
-              m.main()
-          sys.stdout=save_out
-          pyte.Stream.feed=original_feed
-          m.InteractiveScreen.resize=original_resize
-          class Orig(pyte.Screen):
-           def __init__(self,reply):
-              self.reply=reply
-              super().__init__(80,24)
-           def write_process_input(self,v):
-              self.reply(v)
-          def run_pair(reverse=False):
-           clocks=[0,0];replies=[[],[]]
-           screens=[Orig(replies[0].append),m.InteractiveScreen(replies[1].append)]
-           streams=[pyte.Stream(s)for s in screens]
-           count=0
-           for index,chunk in enumerate(recorded):
-            for k in ((1,0) if (index%2==1)^reverse else (0,1)):
-             b=time.thread_time_ns()
-             if isinstance(chunk,tuple):screens[k].resize(lines=chunk[0],columns=chunk[1])
-             else:streams[k].feed(chunk)
-             clocks[k]+=time.thread_time_ns()-b
-            x,y=screens
-            assert x.lines==y.lines and x.columns==y.columns and replies[0]==replies[1] and x.mode==y.mode
-            assert x.cursor.x==y.cursor.x and x.cursor.y==y.cursor.y and x.cursor.attrs==y.cursor.attrs
-            assert x.dirty==y.dirty and x.charset==y.charset and x.buffer==y.buffer and x.margins==y.margins
-            assert all(x.buffer[k].default==y.buffer[k].default for k in x.buffer)
-            count+=1
-           return [round(t/1e6,4) for t in clocks]
-          rows=[run_pair(k%2==1)for k in range(4)]
-          report={'operations':len(recorded),'styles':'ascii' if '--ascii' in args else 'unicode','characters':sum(len(q)for q in recorded if isinstance(q,str)),'resizes':sum(type(q)==tuple for q in recorded),'identical':True,'original_vs_cached_cpu_ms':rows}
-          res.write_text(json.dumps(report))
-          print(report)
-          PY
-      - name: Replay all output four times with alternating order in memory
+          xcrun swiftc -warnings-as-errors scripts/with-macos-test-display.swift -o target/with-display
+          (cd target && tar xf trace.tar && shasum -a 256 sd300 sd300-gui libsd300_engine.dylib)
+      - name: Measure fixed work outside the reported intervals
         timeout-minutes: 2
+        env:
+          SD300_RUNNER_ENVIRONMENT: ${{ runner.environment }}
         run: |
-          set -eu
-          flag=""
-          if [ "${{ matrix.style }}" = ascii ]; then flag=--ascii; fi
-          python replay.py scripts/qualify-tui-pty.py pair.json build/sd300 --output live.json $flag
+          target/with-display python scripts/qualify-gui-interaction.py target/sd300-gui \
+            --mac-width ${{ matrix.width }} --revision "$GITHUB_SHA" \
+            --output target/probe.json
       - uses: actions/upload-artifact@v6
+        if: always()
         with:
-          name: cells-${{ matrix.style }}
-          path: |
-            live.json
-            pair.json
+          name: probe-${{ matrix.width }}-${{ matrix.order }}
+          path: target/probe.json
           if-no-files-found: error
           retention-days: 7
