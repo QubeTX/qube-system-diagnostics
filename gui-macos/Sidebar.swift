@@ -2,6 +2,15 @@ import AppKit
 
 /// Sidebar rows are navigation targets. Their icon and label share one hit area.
 private final class NavigationTable: NSTableView {
+  #if QUALIFICATION
+    private(set) var presses = 0
+    private(set) var releases = 0
+    override func mouseUp(with event: NSEvent) {
+      releases += 1
+      super.mouseUp(with: event)
+    }
+  #endif
+
   override func hitTest(_ point: NSPoint) -> NSView? {
     guard super.hitTest(point) != nil else { return nil }
     return self
@@ -14,6 +23,9 @@ private final class NavigationTable: NSTableView {
       super.mouseDown(with: event)
       return
     }
+    #if QUALIFICATION
+      presses += 1
+    #endif
     window?.makeFirstResponder(self)
     selectRowIndexes(IndexSet(integer: index), byExtendingSelection: false)
   }
@@ -46,6 +58,15 @@ private final class SectionCell: NSTableCellView {
 }
 
 final class SectionSidebar: NSObject, NSTableViewDelegate, NSTableViewDataSource {
+  #if QUALIFICATION
+    @MainActor static func completedClicks(in table: NSTableView) -> Int? {
+      guard let sidebar = table as? NavigationTable, sidebar.presses == sidebar.releases else {
+        return nil
+      }
+      return sidebar.releases
+    }
+  #endif
+
   var navigate: (Section) -> Void = { _ in }
   func numberOfRows(in tableView: NSTableView) -> Int { Section.allCases.count }
   func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView?

@@ -14,6 +14,8 @@ The documented physical checklist passes on at least one real Mac.
 
 ## Verification
 
+- 2026-12-13 — On bbc9f02 the offscreen M6 check used both modes at 650 × 420. All 72 filtered returns, 36 regular destinations, five Overview links and six thermal groups passed. The 156 layout checks retained 95 temperature channels, one drive health reading and the fan. The fan showed 32% at 2,668 RPM under load. [Foreground Mac checks](https://github.com/QubeTX/qube-system-diagnostics/actions/runs/49094224082) passed both widths, both private exports and clean shutdown after the wide Apple Silicon timing repeat. Recheck the longer route with no change to the shipping build.
+
 - 2026-12-13 — [PR 22](https://github.com/QubeTX/qube-system-diagnostics/pull/22) at 5266b4d passed all 12 groups on the M6. At 650 × 420 both a click and Command-7 kept the filtered Processes selection. [CI](https://github.com/QubeTX/qube-system-diagnostics/actions/runs/49091026829) kept both returns, exports and clean shutdown on all four Mac windows. The local icon experiment passed the first 27 clicks before losing focus. A later attempt completed five groups before the window was minimized. Neither partial run qualified. Offscreen AppKit controls retained distinct receiving and sending arrows in light and dark mode. Check the final build on both Mac architectures.
 
 - 2026-12-13 — M6 with 5d7269a and a native regression check failed with “The return click to Processes was ignored.” Both mouse and shortcut returns passed at 650 × 420 after the fix. That run later lost focus under load. Another attempt timed out during live updates. Diagnostic 9eee861 in [49090921213](https://github.com/QubeTX/qube-system-diagnostics/actions/runs/49090921213) now checks the active process filter and selected row and reports refresh timeouts with the window and sampling state. Recheck the full run on a quiet M6.
@@ -90,9 +92,11 @@ The documented physical checklist passes on at least one real Mac.
 
 ## Status
 
-Both compact return paths passed on the M6 and all four hosted Mac windows. Verify the first visits after reducing icon work.
+The M6 preserved the selected process across 72 rapid returns. Check complete clicks before and after live updates on both hosted architectures.
 
 ## Activity
+
+- 2026-12-13 — On bbc9f02 the offscreen M6 check used both modes at 650 × 420. All 72 filtered returns, 36 regular destinations, five Overview links and six thermal groups passed. The 156 layout checks retained 95 temperature channels, one drive health reading and the fan. The fan showed 32% at 2,668 RPM under load. [Foreground Mac checks](https://github.com/QubeTX/qube-system-diagnostics/actions/runs/49094224082) passed both widths, both private exports and clean shutdown after the wide Apple Silicon timing repeat. Recheck the longer route with no change to the shipping build.
 
 - 2026-12-13 — [PR 22](https://github.com/QubeTX/qube-system-diagnostics/pull/22) at 5266b4d passed all 12 groups on the M6. At 650 × 420 both a click and Command-7 kept the filtered Processes selection. [CI](https://github.com/QubeTX/qube-system-diagnostics/actions/runs/49091026829) kept both returns, exports and clean shutdown on all four Mac windows. The local icon experiment passed the first 27 clicks before losing focus. A later attempt completed five groups before the window was minimized. Neither partial run qualified. Offscreen AppKit controls retained distinct receiving and sending arrows in light and dark mode. Check the final build on both Mac architectures.
 

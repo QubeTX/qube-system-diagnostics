@@ -392,18 +392,26 @@ def mac_samples(row, key, count):
     return work, elapsed
 
 
-def validate_mac_pages(row):
+def validate_mac_pages(row, *, standalone):
     """Validate both the input route and the statistics from the individual responses."""
     pointer = row["kind"] == "navigation"
-    route = (["CPU", "Memory", "Disk", "GPU", "Network", "Processes", "Thermals", "Drivers", "Overview"] * 3
-             if pointer else ["CPU", "Overview"] * 10)
+    pages = ["CPU", "Memory", "Disk", "GPU", "Network", "Processes", "Thermals", "Drivers", "Overview"]
+    route = pages * 5 if pointer else ["CPU", "Overview"] * 10
     work, elapsed = mac_samples(row, "navigation_samples", len(route))
-    # Later click groups start on the Processes page left by the refresh test.
-    first = ("Overview", "Processes") if pointer else ("Overview",)
+    # The standalone app tests both sizes in one window. Each hosted window has
+    # its own sidebar and starts numbering complete presses and releases at one.
+    group = 2 if standalone and row["width"] == 1180 else 0
+    if row["mode"] == "Technician mode":
+        group += 1
     for i, (sample, page) in enumerate(zip(row["navigation_samples"], route)):
-        previous = (route[i - 1],) if i else first
-        if sample.get("section") != page or sample.get("previous_section") not in previous:
+        # The fourth tour starts after the live Processes checks.
+        previous = "Processes" if pointer and i == 3 * len(pages) else route[i - 1]
+        if sample.get("section") != page or sample.get("previous_section") != previous:
             raise ValueError("Missing or reordered Mac page change")
+        if pointer:
+            click = sample.get("click_number")
+            if type(click) is not int or click != group * len(route) + i + 1:
+                raise ValueError("Missing or repeated Mac sidebar click")
     rank = (95 * len(route) + 99) // 100 - 1
     expected = {"input_latency_n": len(route), "frame_work_n": len(route),
                 "frame_work_p95_us": sorted(work)[rank], "frame_work_total_max_us": max(work),
@@ -444,7 +452,7 @@ def validate_mac_window(report, width, *, standalone=False):
             raise ValueError(f"Unexpected or duplicate Mac interaction group at width {width}")
         expected.remove(key)
         if row["kind"] != "refresh" and mac_page_policy(report["product_version"]):
-            validate_mac_pages(row)
+            validate_mac_pages(row, standalone=standalone)
             continue
         n = 18 if row["kind"] == "navigation" else 20
         if standalone and row["kind"] == "refresh":

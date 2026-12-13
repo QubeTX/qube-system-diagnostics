@@ -147,10 +147,16 @@ class ReleaseAcceptanceTests(unittest.TestCase):
                 row["refresh_samples"] = [dict(frame_work_us=v, elapsed_us=v + 1000)
                                           for v in row["frame_work_samples_us"]]
                 continue
-            route = (["CPU", "Memory", "Disk", "GPU", "Network", "Processes", "Thermals", "Drivers", "Overview"] * 3
+            route = (["CPU", "Memory", "Disk", "GPU", "Network", "Processes", "Thermals", "Drivers", "Overview"] * 5
                      if row["kind"] == "navigation" else ["CPU", "Overview"] * 10)
             values = [dict(previous_section=route[i - 1], section=page,
                            frame_work_us=33000, elapsed_us=52000) for i, page in enumerate(route)]
+            if row["kind"] == "navigation":
+                offset = 45 if row["mode"] == "Technician mode" else 0
+                for i, value in enumerate(values):
+                    value["click_number"] = offset + i + 1
+                values[27]["previous_section"] = "Processes"
+                values[-2]["elapsed_us"] = 91000
             values[-1]["elapsed_us"] = 102000
             row.update(navigation_samples=values, frame_work_n=len(route), input_latency_n=len(route),
                        frame_work_p95_us=33000, frame_work_total_max_us=33000, input_latency_p95_us=52000,
@@ -182,6 +188,49 @@ class ReleaseAcceptanceTests(unittest.TestCase):
                     combined = interaction.combine_mac_windows(self.page_window(950), wide, "4.2.1", "abc", "arm64")
                     self.assertFalse(combined["release_accepted"])
                     self.assertIn("102.001 ms" if worst else "52.001 ms", interaction.interaction_failure(combined))
+
+    def test_mac_clicks_must_include_both_sides_of_live_monitoring(self):
+        for change in (lambda r: r[27].update(previous_section="Overview"),
+                       lambda r: r[0].update(previous_section="Processes"),
+                       lambda r: r[26].pop("click_number"),
+                       lambda r: r[0].update(click_number=True),
+                       lambda r: r[29].update(click_number=29),
+                       lambda r: r.__delitem__(slice(27, None))):
+            compact = self.page_window(950)
+            change(compact["cohorts"][0]["navigation_samples"])
+            with self.assertRaises(ValueError):
+                interaction.combine_mac_windows(compact, self.page_window(1180), "4.2.1", "abc", "arm64")
+
+    def test_mac_click_tail_includes_every_first_visit(self):
+        compact = self.page_window(950)
+        row = compact["cohorts"][0]
+        self.assertEqual(row["input_latency_n"], 45)
+        # Two slow responses are inside the tail. The third makes the 43rd
+        # ordered click miss the limit, even if it is on the very first page.
+        for i in (0, 26, 27, 35):
+            bad = self.page_window(950)
+            row = bad["cohorts"][0]
+            row["navigation_samples"][i]["elapsed_us"] = row["input_latency_p95_us"] = 52001
+            result = interaction.combine_mac_windows(bad, self.page_window(1180), "4.2.1", "abc", "arm64")
+            self.assertFalse(result["release_accepted"])
+
+    def test_local_mac_windows_share_one_click_counter(self):
+        local = self.page_window(950)
+        local["cohorts"] += self.page_window(1180)["cohorts"]
+        for row in local["cohorts"]:
+            if row["kind"] == "refresh":
+                row["frame_work_n"] = 10
+                row["frame_work_samples_us"] = row["frame_work_samples_us"][-10:]
+                row["refresh_samples"] = row["refresh_samples"][-10:]
+                row["frame_work_p95_us"] = 57000
+        interaction.validate_mac_window(local, 950, standalone=True)
+        with self.assertRaisesRegex(ValueError, "sidebar click"):
+            interaction.validate_mac_window(local, 1180, standalone=True)
+        for row in local["cohorts"]:
+            if row["width"] == 1180 and row["kind"] == "navigation":
+                for sample in row["navigation_samples"]:
+                    sample["click_number"] += 90
+        interaction.validate_mac_window(local, 1180, standalone=True)
 
     def test_page_rule_validates_samples_and_rejects_incomplete_controls(self):
         for change in (lambda r: r["navigation_samples"].pop(), lambda r: r.pop("navigation_samples"),

@@ -54,12 +54,39 @@ Record main-thread CPU time separately to distinguish work from waits. The
 clock for a page or update continues through those waits. Check elapsed and
 drawing time against every recorded update when combining the reports.
 
+## Measuring early use and returning to a page
+
+The [PR check](https://github.com/QubeTX/qube-system-diagnostics/actions/runs/49094174178)
+and [direct check](https://github.com/QubeTX/qube-system-diagnostics/actions/runs/49094224082)
+used matching binaries. Across eight initial windows and two individual repeats,
+11 of 540 clicks exceeded 52 ms. All 11 came in the first mode. The worst was
+146.704 ms on Intel. It remains a failure. Do not pool windows or modes.
+
+The original three tours of nine pages measured only the burst before live
+monitoring. At 27 clicks the second slowest determined the 95th percentile.
+Keep those tours, then add two after the live Processes checks. Five tours are
+the smallest whole number of tours that have at least two observations above
+the 95th percentile rank. This measures early and later use without adding a
+second launch or another timed wait. The limits stay fixed. Two responses above
+52 ms out of 45 leave 95.6% within the limit. A third fails. Even one response
+above 102 ms fails, including the first visit.
+
+The native sidebar handles the press directly. Deliver the release to the same
+window and verify both before another click. A local offscreen test observed
+outstanding mouse releases with the old queued method. In the
+[foreground comparison](https://github.com/QubeTX/qube-system-diagnostics/actions/runs/49096544881)
+all four second launches passed and three first launches missed a limit, regardless
+of the order of the two input methods. No hosted click began with a release
+pending. Pairing the events checks correct delivery. It does not explain the
+hosted delays or justify dropping any first results.
+
 ## Verification
 
-Exercise the nine pages three times and twenty real shortcuts without discarding
-the first visit. Recompute the reported counts, maxima and nearest-rank percentiles
-from all the ordered responses. The 26th of 27 clicks and 19th of 20 shortcuts
-must each meet 52 ms. Measure on the callback that presents the controls instead
+Exercise all five tours and twenty shortcuts without discarding the first visit.
+Require continuous click numbers from the sidebar and the transition from
+Processes into the fourth tour. Recompute counts, maxima and nearest-rank
+percentiles from all the ordered responses. The 43rd of 45 clicks and 19th
+of 20 shortcuts must each meet 52 ms. Measure on the callback that presents the controls instead
 of polling every millisecond. Keep the original starting point and flush the
 pending drawing transaction before stopping the clock. Physical scanout is
 outside this measurement.

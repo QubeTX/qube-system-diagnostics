@@ -41,6 +41,7 @@
     let elapsed: Double
     let work: Double
     var phases: [String: Double] = [:]
+    var clickNumber: Int?
     var previousSection: Section?
     var section: Section?
     init(since start: Double, workStart: Double) {
@@ -187,8 +188,15 @@
           else { throw MonitorError("Cannot create input event.") }
           return e
         }
-        NSApp.postEvent(try event(.leftMouseUp), atStart: true)
+        // The sidebar selects on press without starting an AppKit tracking loop.
+        // Deliver the release to the same window before starting another click.
+        guard let completed = SectionSidebar.completedClicks(in: table) else {
+          throw MonitorError("The previous sidebar click did not finish.")
+        }
         window.sendEvent(try event(.leftMouseDown))
+        window.sendEvent(try event(.leftMouseUp))
+        guard SectionSidebar.completedClicks(in: table) == completed + 1, table.selectedRow == section.rawValue
+        else { throw MonitorError("Incomplete click on " + section.title) }
       }
     }
 
@@ -276,6 +284,7 @@
         sample.phases.merge(dashboard.navigationPresentation) { current, _ in current }
       }
       sample.phases["dispatch"] = (dispatched - start) * 1_000_000
+      if !keyboard { sample.clickNumber = SectionSidebar.completedClicks(in: table) }
       sample.previousSection = previousSection
       sample.section = section
       if model.navigationSampleRequestedAt >= start && model.navigationAppliedAt <= lastSettleStarted {
@@ -337,12 +346,14 @@
       }
       if kind != "refresh" {
         row["navigation_samples"] = values.map { sample -> Object in
-          ["previous_section": sample.previousSection?.title ?? "", "section": sample.section?.title ?? "", "elapsed_us": Int(ceil(sample.elapsed)),
-           "frame_work_us": Int(ceil(sample.work)),
-           "phase_us": sample.phases.mapValues { Int(ceil($0)) }]
+          var entry: Object = [
+            "previous_section": sample.previousSection?.title ?? "", "section": sample.section?.title ?? "",
+            "elapsed_us": Int(ceil(sample.elapsed)), "frame_work_us": Int(ceil(sample.work)),
+            "phase_us": sample.phases.mapValues { Int(ceil($0)) },
+          ]
+          if let click = sample.clickNumber { entry["click_number"] = click }
+          return entry
         }
-      }
-      if kind != "refresh" {
         row["input_latency_n"] = values.count
         row["input_latency_p95_us"] = Int(ceil(elapsed[rank]))
       }
@@ -711,7 +722,6 @@
             for _ in 0..<3 {
               for section in order { nav.append(try await select(section, keyboard: false)) }
             }
-            try record(nav, "navigation", width, mode)
             for i in 0..<20 {
               keyboard.append(
                 try await select(i.isMultiple(of: 2) ? .cpu : .overview, keyboard: true))
@@ -723,9 +733,14 @@
             }
             try record(refresh, "refresh", width, mode)
             try checkProcessCells()
+            // Include returning to the other pages after real process updates.
+            // Keep the first three tours and every individual response in the same group.
+            for _ in 0..<2 {
+              for section in order { nav.append(try await select(section, keyboard: false)) }
+            }
+            try record(nav, "navigation", width, mode)
           }
         }
-        _ = try await select(.overview, keyboard: true)
         if model.page.secondaryChart.contains(where: { $0.value != nil }) {
           guard let heading: NSTextField = view("history-heading", in: window.contentView),
             heading.stringValue.contains("● Memory"), !heading.isHiddenOrHasHiddenAncestor
