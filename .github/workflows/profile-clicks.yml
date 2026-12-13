@@ -1,171 +1,143 @@
-name: Time a standalone native window with no monitor or collectors
+name: Compare terminal cells with the same Intel Mac output
 on:
   push:
     branches: [codex/sd300-421-navigation-trace]
 permissions:
   contents: read
+  actions: read
 jobs:
-  reference:
-    name: AppKit reference (${{ matrix.host }}, ${{ matrix.width }})
-    timeout-minutes: 5
-    runs-on: ${{ matrix.host }}
+  replay:
+    name: Verify ${{ matrix.style }} with two decoders
+    runs-on: macos-15-intel
+    timeout-minutes: 4
     strategy:
       fail-fast: false
       matrix:
-        host: [macos-15-intel, macos-15]
-        width: [950, 1180]
+        style: [ascii, unicode]
     steps:
       - uses: actions/checkout@v6
         with:
           ref: c512d4d60c38091bedfd6155d476c7731b9fd0ad
           persist-credentials: false
           sparse-checkout: scripts
-      - name: Build an isolated native window
-        shell: bash
-        run: |
-          set -eu
-          xcrun swiftc -warnings-as-errors scripts/with-macos-test-display.swift -o with-display
-          cat >native-display.m <<'OBJC'
-          #import <AppKit/AppKit.h>
-          #import <QuartzCore/QuartzCore.h>
-          #include <time.h>
-          #include <stdint.h>
-
-          // Standalone AppKit reference. No SD-300 code, event injection or profiling.
-          // Only our own window is changed. Every row follows a synchronous submission.
-          static uint64_t cpu(void) { return clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID); }
-          static uint64_t wall(void) { return clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW); }
-          __attribute__((noinline)) static uint64_t series(uint64_t x) {
-              for (uint64_t n=0; n<140000; ++n) { x ^= x<<13; x ^= x>>7; x ^= x<<17; }
-              return x;
-          }
-          static void check(BOOL ok, const char *message) {
-              if (!ok) {fprintf(stderr,"%s\n",message);exit(1);}
-          }
-          static NSWindow *win;
-          static NSMutableArray<NSTextField *> *labels;
-          static NSMutableArray<NSLevelIndicator *> *bars;
-          static NSButton *button;
-          static NSInteger width;
-          static NSUInteger steps;
-          static uint64_t nonce = 124643;
-          static void submit(void) {
-              [win.contentView layoutSubtreeIfNeeded];
-              [win displayIfNeeded];
-              [CATransaction flush];
-          }
-          static void probe(NSUInteger index, NSInteger group, BOOL change) {
-              @autoreleasepool {
-                  check(NSApp.active && win.keyWindow && win.visible && !win.miniaturized,"window lost focus");
-                  check(NSWidth(win.contentView.bounds)==width && NSHeight(win.contentView.bounds)==760 &&
-                        NSContainsRect(win.screen.visibleFrame,win.frame),"unexpected window geometry");
-                  uint64_t start=wall(),begin=cpu();
-                  if (change) {
-                      button.title=(index%2) ? @"Show details" : @"Hide details";
-                      for (int i=0;i<6;++i) {
-                          NSInteger level=(index*37+i*11)%101;
-                          labels[i].stringValue=[NSString stringWithFormat:@"Reading %d    %ld%%",i+1,(long)level];
-                          bars[i].doubleValue=level;
-                      }
-                  }
-                  uint64_t applied=wall(),cpuApplied=cpu();
-                  submit();
-                  uint64_t drawn=wall(),cpuDrawn=cpu();
-                  nonce=series(nonce);
-                  uint64_t end=wall(),cpuEnd=cpu();
-                  printf("%ld,%zu,%d,%llu,%llu,%llu,%llu,%llu,%llu,%llu\n",(long)group,(size_t)index,(int)change,
-                      drawn-start,cpuDrawn-begin,applied-start,cpuApplied-begin,end-drawn,cpuEnd-cpuDrawn,nonce);
-              }
-          }
-          static void burst(void) {
-              for (int i=0;i<45;++i) probe(++steps,0,YES);
-              for (int i=0;i<20;++i) probe(++steps,1,YES);
-          }
-          static void next(void) {
-              static int update;
-              if (++update <= 20) {
-                  probe(++steps,2,YES);
-                  probe(++steps,3,NO);
-                  dispatch_after(dispatch_time(DISPATCH_TIME_NOW,NSEC_PER_SEC),dispatch_get_main_queue(),^{next();});
-              } else {
-                  burst();
-                  check(steps==170,"incomplete");
-                  fprintf(stderr,"Recorded %zu changes and %d unchanged displays. Content %ld x 760.\n",(size_t)steps-20,20,(long)width);
-                  [win orderOut:nil];
-                  fflush(stdout);
-                  [NSApp terminate:nil];
-              }
-          }
-          static void start(void) {
-              [win makeKeyAndOrderFront:nil];
-              [NSApp activateIgnoringOtherApps:YES];
-              submit();
-              dispatch_after(dispatch_time(DISPATCH_TIME_NOW,15*NSEC_PER_SEC),dispatch_get_main_queue(),^{
-                  burst();
-                  next();
-              });
-          }
-          int main(int argc,const char **argv){
-              @autoreleasepool {
-                  width=(argc==2)?atoi(argv[1]):0;
-                  check(width==950 || width==1180,"supply 950 or 1180");
-                  [NSApplication sharedApplication];
-                  [NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
-                  win=[[NSWindow alloc] initWithContentRect:NSMakeRect(0,0,width,760)
-                      styleMask:NSWindowStyleMaskTitled|NSWindowStyleMaskClosable|NSWindowStyleMaskResizable
-                      backing:NSBackingStoreBuffered defer:NO];
-                  [win center];
-                  win.releasedWhenClosed=NO;
-                  win.title=@"Native display timing check";
-                  labels=[NSMutableArray new];bars=[NSMutableArray new];
-                  NSTextField *title=[NSTextField labelWithString:@"AppKit performance check"];
-                  title.frame=NSMakeRect(44,664,width-88,48);
-                  title.font=[NSFont boldSystemFontOfSize:26];
-                  [win.contentView addSubview:title];
-                  NSTextField *description=[NSTextField labelWithString:@"Sample values only. This window closes automatically after the check."];
-                  description.frame=NSMakeRect(44,622,width-88,24);
-                  [win.contentView addSubview:description];
-                  for (int i=0;i<6;++i) {
-                      CGFloat w=(width-128)/2, x=44+(i%2)*(w+40), y=525-(i/2)*165;
-                      NSTextField *label=[NSTextField labelWithString:[NSString stringWithFormat:@"Reading %d",i+1]];
-                      label.frame=NSMakeRect(x,y,w,34);
-                      label.font=[NSFont monospacedDigitSystemFontOfSize:20 weight:NSFontWeightMedium];
-                      NSLevelIndicator *bar=[[NSLevelIndicator alloc] initWithFrame:NSMakeRect(x,y-34,w,14)];
-                      bar.levelIndicatorStyle=NSLevelIndicatorStyleContinuousCapacity;
-                      bar.maxValue=100;bar.warningValue=110;bar.criticalValue=120;bar.doubleValue=50;
-                      [win.contentView addSubview:label];[labels addObject:label];
-                      [win.contentView addSubview:bar];[bars addObject:bar];
-                  }
-                  button=[NSButton buttonWithTitle:@"Show details" target:nil action:nil];
-                  button.frame=NSMakeRect(38,52,147,30);[win.contentView addSubview:button];
-                  puts("group,index,change,wall_ns,cpu_ns,apply_ns,apply_cpu_ns,reference_ns,reference_cpu_ns,checksum");
-                  dispatch_async(dispatch_get_main_queue(),^{ start(); });
-                  [NSApp run];
-              }
-              return 0;
-          }
-          OBJC
-          clang -Wno-deprecated-declarations -Werror -fobjc-arc -O2 -framework AppKit -framework QuartzCore native-display.m -o native-display
-          mkdir -p Probe.app/Contents/MacOS
-          mv native-display Probe.app/Contents/MacOS/native-display
-          plutil -create xml1 Probe.app/Contents/Info.plist
-          plutil -insert CFBundleIdentifier -string dev.qubetx.sd300.display-reference Probe.app/Contents/Info.plist
-          plutil -insert CFBundleExecutable -string native-display Probe.app/Contents/Info.plist
-          plutil -insert CFBundlePackageType -string APPL Probe.app/Contents/Info.plist
-          codesign --force -s - Probe.app
-      - name: Record 150 control changes and 20 unchanged frames
-        timeout-minutes: 2
-        env:
-          SD300_RUNNER_ENVIRONMENT: ${{ runner.environment }}
-        run: |
-          set -eu
-          uname -m
-          ./with-display "$PWD/Probe.app/Contents/MacOS/native-display" '${{ matrix.width }}' > frames.csv
-          grep -Ec '^[0-3],[0-9]+,' frames.csv | grep -x 170
-      - uses: actions/upload-artifact@v6
-        if: always()
+      - uses: actions/setup-python@v6
         with:
-          name: reference-${{ matrix.host }}-${{ matrix.width }}
-          path: frames.csv
+          python-version: '3.12'
+      - uses: actions/download-artifact@v6
+        with:
+          run-id: 49113781667
+          name: interaction-build-macos-x86_64
+          github-token: ${{ github.token }}
+          path: build
+      - name: Verify the identical CLI and prepare reference
+        run: |
+          set -eu
+          python -m pip install --disable-pip-version-check 'psutil==7.2.2' 'pyte==0.8.2'
+          (cd build && tar -xf appkit.tar revision sd300)
+          test "$(cat build/revision)" = "9e8ffb3a38a762a64eb761a70ec82cc5e78032a9"
+          echo '46c76a9b4ef9c363fdfc7be6408b998fbbcaafdfab4ef2eeb94786435a632281  build/sd300' | shasum -a 256 -c
+          cat > reusable <<'METHOD'
+              def draw(self, data):
+                  # pyte cells are immutable. Reuse a styled glyph only when replacing
+                  # ordinary single-column text inside one row. Let pyte handle wrapping,
+                  # insert mode, combining marks and wide or nonprinting characters.
+                  cursor = self.cursor
+                  end = cursor.x + len(data)
+                  if not data or end > self.columns or pyte.modes.IRM in self.mode:
+                      return super().draw(data)
+                  text = data.translate(self.g1_charset if self.charset else self.g0_charset)
+                  cells = [self._cell(cursor.attrs, char) for char in text]
+                  if None in cells:
+                      return super().draw(data)
+                  self.buffer[cursor.y].update(zip(range(cursor.x, end), cells))
+                  cursor.x = end
+                  self.dirty.add(cursor.y)
+
+              @staticmethod
+              @functools.lru_cache(maxsize=2048)
+              def _cell(style, char):
+                  if pyte.screens.wcwidth(char) == 1:
+                      return style._replace(data=char)
+                  return None
+          METHOD
+          python - <<'PY'
+          from pathlib import Path
+          script = Path("scripts/qualify-tui-pty.py")
+          src = script.read_text().replace('import codecs', 'import codecs\nimport functools')
+          assert src.count("    def shows_section")==1
+          script.write_text(src.replace("    def shows_section",Path('reusable').read_text()+'\n    def shows_section'))
+          PY
+          python scripts/test-qualify-tui-pty.py
+          cat > replay.py <<'PY'
+          # Run against a private PTY only. Replay in memory. Never save or print the display.
+          import importlib.util as i,time,json,pyte,sys,os
+          from pathlib import Path
+          module=Path(sys.argv[1])
+          res=Path(sys.argv[2])
+          args=sys.argv[3:]
+          spec=i.spec_from_file_location('pairedPyte',module)
+          m=i.module_from_spec(spec)
+          spec.loader.exec_module(m)
+          recorded=[]
+          original_feed=pyte.Stream.feed
+          original_resize=m.InteractiveScreen.resize
+          def feed(self,v):
+              recorded.append(v)
+              original_feed(self,v)
+          def resize(self,lines=None,columns=None):
+              recorded.append((lines,columns))
+              original_resize(self,lines,columns)
+          pyte.Stream.feed=feed
+          m.InteractiveScreen.resize=resize
+          sys.argv=['run.py',*args]
+          save_out=sys.stdout
+          with open(os.devnull,'w') as f:
+              sys.stdout=f
+              m.main()
+          sys.stdout=save_out
+          pyte.Stream.feed=original_feed
+          m.InteractiveScreen.resize=original_resize
+          class Orig(pyte.Screen):
+           def __init__(self,reply):
+              self.reply=reply
+              super().__init__(80,24)
+           def write_process_input(self,v):
+              self.reply(v)
+          def run_pair(reverse=False):
+           clocks=[0,0];replies=[[],[]]
+           screens=[Orig(replies[0].append),m.InteractiveScreen(replies[1].append)]
+           streams=[pyte.Stream(s)for s in screens]
+           count=0
+           for index,chunk in enumerate(recorded):
+            for k in ((1,0) if (index%2==1)^reverse else (0,1)):
+             b=time.thread_time_ns()
+             if isinstance(chunk,tuple):screens[k].resize(lines=chunk[0],columns=chunk[1])
+             else:streams[k].feed(chunk)
+             clocks[k]+=time.thread_time_ns()-b
+            x,y=screens
+            assert x.lines==y.lines and x.columns==y.columns and replies[0]==replies[1] and x.mode==y.mode
+            assert x.cursor.x==y.cursor.x and x.cursor.y==y.cursor.y and x.cursor.attrs==y.cursor.attrs
+            assert x.dirty==y.dirty and x.charset==y.charset and x.buffer==y.buffer and x.margins==y.margins
+            assert all(x.buffer[k].default==y.buffer[k].default for k in x.buffer)
+            count+=1
+           return [round(t/1e6,4) for t in clocks]
+          rows=[run_pair(k%2==1)for k in range(4)]
+          report={'operations':len(recorded),'styles':'ascii' if '--ascii' in args else 'unicode','characters':sum(len(q)for q in recorded if isinstance(q,str)),'resizes':sum(type(q)==tuple for q in recorded),'identical':True,'original_vs_cached_cpu_ms':rows}
+          res.write_text(json.dumps(report))
+          print(report)
+          PY
+      - name: Replay all output four times with alternating order in memory
+        timeout-minutes: 2
+        run: |
+          set -eu
+          flag=""
+          if [ "${{ matrix.style }}" = ascii ]; then flag=--ascii; fi
+          python replay.py scripts/qualify-tui-pty.py pair.json build/sd300 --output live.json $flag
+      - uses: actions/upload-artifact@v6
+        with:
+          name: cells-${{ matrix.style }}
+          path: |
+            live.json
+            pair.json
           if-no-files-found: error
           retention-days: 7
