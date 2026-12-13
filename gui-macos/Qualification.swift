@@ -161,17 +161,7 @@
       }
     }
 
-    private func select(_ section: Section, keyboard: Bool) async throws -> Timing {
-      guard let table: NSTableView = view("sections", in: window.contentView) else {
-        throw MonitorError("Section sidebar missing.")
-      }
-      guard NSApp.isActive, window.isKeyWindow else {
-        let reason = NSApp.isActive ? "another window in the app became key" : "the app is inactive"
-        throw MonitorError("Lost keyboard focus before navigating to \(section.title) because \(reason).")
-      }
-      let previousSection = model.section
-      let start = now
-      let workStart = MainLoopWork.shared.seconds
+    private func sendInput(_ section: Section, table: NSTableView, keyboard: Bool, start: Double) throws {
       if keyboard {
         let digit = String(section.rawValue + 1)
         guard
@@ -196,6 +186,63 @@
         NSApp.postEvent(try event(.leftMouseUp), atStart: true)
         window.sendEvent(try event(.leftMouseDown))
       }
+    }
+
+    // Deliver both requests in a single turn, before any worker can present
+    // the intermediate section. The last choice must win, including a return
+    // to the page that is still on screen.
+    private func checkRapidReturn(_ table: NSTableView) async throws {
+      _ = try await select(.processes, keyboard: true)
+      guard let search: NSSearchField = view("reading-search", in: window.contentView),
+        let inventory: NSTableView = view("readings", in: window.contentView),
+        window.makeFirstResponder(search), let editor = search.currentEditor()
+      else { throw MonitorError("Could not focus the compact Processes filter.") }
+      let query = String(ProcessInfo.processInfo.processIdentifier)
+      let prefix = "pid:" + query + ":"
+      editor.insertText(query)
+      try await until("The compact Processes filter did not find this app.") {
+        self.model.filter == query && self.model.page.rows.contains { $0.id.hasPrefix(prefix) }
+      }
+      guard let index = model.page.rows.firstIndex(where: { $0.id.hasPrefix(prefix) }) else {
+        throw MonitorError("The monitor disappeared from its own process inventory.")
+      }
+      let selected = model.page.rows[index].id
+      inventory.selectRowIndexes(IndexSet(integer: index), byExtendingSelection: false)
+      for keyboard in [false, true] {
+        try sendInput(.memory, table: table, keyboard: false, start: now)
+        guard model.settings.last_section == Section.memory.rawValue else {
+          throw MonitorError("The sidebar did not request Memory.")
+        }
+        try sendInput(.processes, table: table, keyboard: keyboard, start: now)
+        let source = keyboard ? "shortcut" : "click"
+        guard model.settings.last_section == Section.processes.rawValue else {
+          throw MonitorError("The return \(source) to Processes was ignored.")
+        }
+        try await until("The return \(source) left the wrong page or sidebar selection.") {
+          self.model.presentationIdle && self.model.section == .processes
+            && self.model.page.title == Section.processes.title
+            && table.selectedRow == Section.processes.rawValue
+        }
+        guard model.filter == query, search.stringValue == query, model.selected == selected,
+          inventory.selectedRow >= 0, window.isKeyWindow, NSApp.isActive else {
+          throw MonitorError("The compact return lost focus, selection or the process filter.")
+        }
+        try checkProcessCells()
+      }
+    }
+
+    private func select(_ section: Section, keyboard: Bool) async throws -> Timing {
+      guard let table: NSTableView = view("sections", in: window.contentView) else {
+        throw MonitorError("Section sidebar missing.")
+      }
+      guard NSApp.isActive, window.isKeyWindow else {
+        let reason = NSApp.isActive ? "another window in the app became key" : "the app is inactive"
+        throw MonitorError("Lost keyboard focus before navigating to \(section.title) because \(reason).")
+      }
+      let previousSection = model.section
+      let start = now
+      let workStart = MainLoopWork.shared.seconds
+      try sendInput(section, table: table, keyboard: keyboard, start: start)
       let dispatched = now
       var sample = try await awaitPage(
         section, table: table, keyboard: keyboard, start: start, workStart: workStart)
@@ -239,12 +286,19 @@
           MainActor.assumeIsolated {
             guard let self = self, self.model.processFrameReady != nil else { return }
             self.model.processFrameReady = nil
-            continuation.resume(throwing: MonitorError("A distinct process refresh was not presented."))
+            continuation.resume(throwing: MonitorError(
+              "No distinct process refresh in six seconds. " + self.model.presentationState
+                + ", active=\(NSApp.isActive), key=\(self.window.isKeyWindow), "
+                + "visible=\(self.window.isVisible), minimized=\(self.window.isMiniaturized)"))
           }
         }
         model.processFrameReady = { [self] start, workStart, applied in
           model.processFrameReady = nil
           timeout.invalidate()
+          guard NSApp.isActive, window.isKeyWindow else {
+            continuation.resume(throwing: MonitorError("The window lost focus during Processes refresh."))
+            return
+          }
           phases = [:]
           settle()
           var sample = Timing(since: start, workStart: workStart)
@@ -682,6 +736,8 @@
         }
         window.setContentSize(NSSize(width: 650, height: 420))
         settle()
+        try await checkRapidReturn(sidebar)
+        evidence["rapid_return_verified"] = true
         for section in Section.allCases {
           _ = try await select(section, keyboard: false)
           try checkHeaderButtons()

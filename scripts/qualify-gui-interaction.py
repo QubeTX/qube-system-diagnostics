@@ -85,6 +85,9 @@ def apply_release_acceptance(report, product_version, platform):
     complete = len(cohorts) == len(expected) and {
         (row.get("kind"), row.get("width"), row.get("height"), row.get("mode"))
         for row in cohorts} == expected
+    if platform == "darwin" and mac_page_policy(product_version):
+        complete = (complete and report.get("rapid_return_verified") is True
+                    and report.get("verified_exports") == ["redacted snapshot", "capabilities"])
     report["passed"] = bool(complete and report.get("timing_passed") and report.get("clean_shutdown")
                             and "failure_type" not in report)
     release_exception = {"4.0.2": "ADR-0021-eula-4.0.2",
@@ -406,6 +409,8 @@ def validate_mac_window(report, width, *, standalone=False):
             or report.get("clean_shutdown") is not True
             or report.get("verified_exports") != ["redacted snapshot", "capabilities"]):
         raise ValueError(f"Incomplete Mac checks for width {width}")
+    if mac_page_policy(report["product_version"]) and report.get("rapid_return_verified") is not True:
+        raise ValueError(f"Missing compact Processes return check for width {width}")
     for row in report["cohorts"]:
         if standalone and row["width"] != width:
             continue
@@ -514,6 +519,7 @@ def qualify_appkit(binary, output, report, product_version, width=None):
             report["verified_exports"] = ["redacted snapshot", "capabilities"]
             report["clean_shutdown"] = not endpoint.exists()
             report["product_version"] = product_version
+            report["rapid_return_verified"] = result.get("rapid_return_verified") is True
             if width is not None:
                 validate_mac_window(report, width)
             elif mac_page_policy(product_version):

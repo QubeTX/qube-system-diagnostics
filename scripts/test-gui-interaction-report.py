@@ -140,6 +140,7 @@ class ReleaseAcceptanceTests(unittest.TestCase):
     def page_window(self, width, version="4.2.1"):
         report = self.window(width)
         report["product_version"] = version
+        report["rapid_return_verified"] = True
         for row in report["cohorts"]:
             if row["kind"] == "refresh":
                 continue
@@ -190,7 +191,8 @@ class ReleaseAcceptanceTests(unittest.TestCase):
             change(wide["cohorts"][0])
             with self.assertRaises(ValueError):
                 interaction.combine_mac_windows(self.page_window(950), wide, "4.2.1", "abc", "arm64")
-        for bad in ({"clean_shutdown": False}, {"verified_exports": []}, {"failure_type": "RuntimeError"}):
+        for bad in ({"clean_shutdown": False}, {"verified_exports": []}, {"failure_type": "RuntimeError"},
+                    {"rapid_return_verified": False}):
             with self.assertRaises(ValueError):
                 interaction.combine_mac_windows(self.page_window(950), dict(self.page_window(1180), **bad),
                                                 "4.2.1", "abc", "arm64")

@@ -141,6 +141,7 @@ final class MonitorModel {
   var mlab = false
   var processSort = 0
   var attentionOnly = false
+  var sectionRequested: ((Section) -> Void)?
   var pageDidChange: ((Page, Bool) -> Void)?
   var noticeDidChange: ((String) -> Void)?
   var tooltipDidChange: ((String) -> Void)?
@@ -166,6 +167,11 @@ final class MonitorModel {
     private(set) var navigationSampleRequestedAt = 0.0
     private(set) var navigationAppliedAt = 0.0
     private(set) var lastNavigationPhases: [String: Double] = [:]
+    var presentationIdle: Bool { !pending && !needsRefresh }
+    var presentationState: String {
+      "requested=\(requestedSection.title), shown=\(section.title), rows=\(page.rows.count), "
+        + "hidden=\(hidden), pending=\(pending), refresh=\(needsRefresh)"
+    }
     var pagePresented: (() -> Void)?
     var processFrameReady: ((Double, Double, Double) -> Void)?
   #endif
@@ -259,6 +265,12 @@ final class MonitorModel {
             #endif
             if let page = page, page != self.page || section != self.section {
               let navigated = section != self.section
+              if navigated {
+                self.filter = ""
+                self.attentionOnly = false
+                self.selected = nil
+                self.mlab = false
+              }
               self.section = section
               self.page = page
               #if QUALIFICATION
@@ -312,10 +324,9 @@ final class MonitorModel {
     guard value != requestedSection else { return }
     generation += 1
     requestedSection = value
-    filter = ""
-    attentionOnly = false
-    selected = nil
-    mlab = false
+    // A second input can arrive before the worker returns the first page.
+    // Follow the latest request immediately, even when it cancels a switch.
+    sectionRequested?(value)
     settings.last_section = value.rawValue
     // Coalesce repeated navigation. Preference writes fsync both the file and its
     // directory, so keep them off the path to the responding frame.
@@ -330,7 +341,12 @@ final class MonitorModel {
         }
       }
     }
-    query(offset: 0)
+    if value == section {
+      // The current page never left the screen. Preserve its query and selection.
+      invalidate()
+    } else {
+      query(offset: 0)
+    }
   }
   func change(_ change: (inout Preferences) -> Void) {
     var value = settings
@@ -359,9 +375,9 @@ final class MonitorModel {
   }
   func query(offset: Int) {
     let section = requestedSection
-    let search = filter
+    let search = section == self.section ? filter : ""
     let sort = processSort
-    let attention = attentionOnly
+    let attention = section == self.section && attentionOnly
     guard [.processes, .drivers, .network].contains(section) else {
       invalidate()
       return
