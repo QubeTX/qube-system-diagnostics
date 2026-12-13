@@ -1,4 +1,4 @@
-name: Measure Mac terminal and collector CPU
+name: Compare Mac terminal startup and running CPU
 on:
   push:
     branches: [codex/sd300-421-collector-cost]
@@ -36,17 +36,12 @@ jobs:
           test "$(uname -m)" = "${{ matrix.arch }}"
           test "$(./sd300 --version)" = "sd300 4.2.1"
           shasum -a 256 sd300
-      - name: Measure 45 seconds of monitoring including startup and shutdown
+      - name: Compare the first 45 seconds and seconds 15 through 60
         timeout-minutes: 2
-        run: |
-          python scripts/measure-tui-unix.py target/check/sd300 --seconds 45 --output target/check/terminal.json --revision 82be4e8dbde33d45391839a1089f5dbaa973a888
-      - name: Time each type of read-only collector separately
-        if: ${{ !cancelled() }}
-        timeout-minutes: 1
-        run: python scripts/collector-cost.py target/check/sd300 target/check/collector.json
+        run: python scripts/diagnose-startup.py target/check/sd300 --seconds 45 --output target/check/terminal.json --revision 82be4e8dbde33d45391839a1089f5dbaa973a888
       - uses: actions/upload-artifact@v6
         if: always()
         with:
-          name: cpu-collector-${{ matrix.arch }}
-          path: target/check/*.json
+          name: startup-tui-${{ matrix.arch }}
+          path: target/check/terminal.json
           if-no-files-found: error
