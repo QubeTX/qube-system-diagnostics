@@ -581,7 +581,7 @@
             var nav: [Timing] = []
             var keyboard: [Timing] = []
             var refresh: [Timing] = []
-            let order = Array(Section.allCases.dropFirst().reversed()) + [.overview]
+            let order = Array(Section.allCases.dropFirst()) + [.overview]
             for _ in 0..<2 {
               for section in order { nav.append(try await select(section, keyboard: false)) }
             }

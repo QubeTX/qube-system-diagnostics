@@ -418,6 +418,7 @@ def qualify_appkit(binary, output, report, product_version, width=None):
                 "CFBundleName": "SD-300 Qualification", "CFBundleVersion": product_version,
             }, info)
         proc = subprocess.Popen([str(executables / binary.name), "--qualify-interaction", str(evidence)], env=env)
+        subprocess.Popen(["sample", str(proc.pid), "5", "1", "-file", "target/appkit-sample.txt"])
         try:
             ready = Path(directory) / "window-ready"
             deadline = time.monotonic() + 25

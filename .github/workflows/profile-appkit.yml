@@ -55,4 +55,6 @@ jobs:
         with:
           name: window-${{ matrix.arch }}-${{ matrix.width }}
           if-no-files-found: error
-          path: target/window-*.json
+          path: |
+            target/window-*.json
+            target/appkit-sample.txt
