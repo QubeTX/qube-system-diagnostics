@@ -359,11 +359,11 @@ projections so a slow renderer cannot create work backlog. In a visible window,
 fast-topic samples must reach the GUI at least once per second after renderer
 optimization; hidden/tray mode may coalesce work to the summary data it needs.
 Release builds must pass Native SDK strict checks, lifecycle and compatibility
-matrices, path-leak
-scans and short performance checks. Each CPU and memory check samples
-45 seconds of terminal use, the visible app or the hidden app. The Mac and
-Windows apps start 15 seconds before the CPU check. The Mac report also
-shows CPU from launch and counts memory from launch. Reports show
+matrices, path-leak scans and short performance checks. Each CPU check
+measures 45 seconds of terminal use, the visible app or the hidden app.
+On Mac and Windows, each check allows 15 seconds for startup. The
+[Mac report](docs/adr/0030-mac-terminal-cpu.md) also shows CPU from launch
+and counts peak memory from launch. Linux measures from launch. Reports show
 the [original goals and release limits](docs/next-version-targets.md).
 On macOS, [page response checks](docs/adr/0029-mac-page-response.md) measure
 how long it takes to see the selected page. Live updates keep their own drawing limit.

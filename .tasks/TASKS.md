@@ -12,9 +12,9 @@
 ## To-Do
 
 ## Active
-- [ ] **Restore original CPU and memory budgets after v4** - All 18 resource checks passed. Keep the original CPU misses and watch startup costs on shared hosts. (owner codex) #r17
-- [ ] **Qualify Apple Silicon and ship the native macOS interface** - The M6 preserved the selected process across 72 rapid returns. Check complete clicks before and after live updates on both hosted architectures. (owner codex) #mac
-- [ ] **Restore original frame and input targets after v4** - Measure five tours per mode, including returns after live monitoring. Retain every 52 ms and 102 ms verdict. (owner codex) #r16
+- [ ] **Restore original CPU and memory budgets after v4** - The M6 terminal passed with 1.421% after startup and 1.523% from launch. Verify both intervals on the hosted Mac builds and all six targets. (owner codex) #r17
+- [ ] **Qualify Apple Silicon and ship the native macOS interface** - Verify the same startup and running CPU reports for both Mac interfaces while retaining every first visit and both window sizes. (owner codex) #mac
+- [ ] **Restore original frame and input targets after v4** - All twelve Mac page and live groups passed on 8977dfe after a repeat. Check both widths again on the source with the shared CPU measurements. (owner codex) #r16
 - [ ] **Replace SD-300 app/tray identity and fix Windows icon delivery** - PUBLIC in v3.1.3 with selected artwork, embedded Win32 identity, cross-platform packages, and update/uninstall proof; only the operator-visible Windows taskbar/Alt+Tab/tray appearance check remains (ms #v3n) (owner codex) #n7k
   - [x] Reconstruct the current artwork and Windows icon-delivery failure
     > Confirmed the managed updater installed icon.png; the executable resource and IMAGE_ICON runtime paths are the failures.

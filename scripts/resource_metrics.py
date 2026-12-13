@@ -3,7 +3,11 @@ import ctypes
 import errno
 import os
 import re
+import time
+from pathlib import Path
+
 import psutil
+from resource_policy import MAC_STARTUP_SECONDS
 
 
 def linux_mapping_totals(contents):
@@ -114,6 +118,64 @@ def mac_family_cpu_seconds(root):
 
     return ticks(root) * base[0] / base[1] / 1e9
 
+
+
+def topics(root, cli):
+    values = set()
+    for child in root.children(recursive=True):
+        try:
+            args = child.cmdline()
+            if len(args) == 3 and args[1] == "collect-server" and Path(child.exe()).resolve() == cli:
+                values.add(args[2])
+        except (psutil.NoSuchProcess, psutil.AccessDenied):
+            # A protected ping/helper can deny exe inspection. It never proves
+            # a collector's presence; required owned workers must still match.
+            pass
+    return values
+
+
+def prepare_mac_cpu(report):
+    report.update(warmup_seconds=MAC_STARTUP_SECONDS, cpu_method=(
+        "Mac family wait4 CPU including shutdown, minus Darwin live and reaped CPU at 15 seconds. "
+        "Launch-inclusive CPU reported separately. Memory includes launch."))
+
+
+def start_mac_cpu_window(report, root, begin):
+    """Take the startup reading once, keeping launch and running CPU in the same session."""
+    startup = mac_family_cpu_seconds(root)
+    now = time.monotonic()
+    if not (startup > 0 and now - begin >= MAC_STARTUP_SECONDS) or "startup_elapsed" in report:
+        raise RuntimeError("Invalid Mac startup measurement")
+    report.update(startup_cpu_seconds=startup, startup_elapsed=now - begin)
+    return startup, now
+
+
+def sample_mac_launch(report, root, begin, seconds):
+    """Record the equally long interval from launch without resetting the running clock."""
+    if "launch_window_seconds" in report or time.monotonic() - begin < seconds:
+        return
+    cpu = mac_family_cpu_seconds(root)
+    duration = time.monotonic() - begin
+    if "startup_cpu_seconds" not in report or cpu < report["startup_cpu_seconds"]:
+        raise RuntimeError("Incomplete or inconsistent Mac CPU counters")
+    report.update(launch_window_seconds=duration, launch_window_cpu_seconds=cpu,
+                  launch_window_cpu_percent=cpu * 100 / duration)
+
+
+def record_cpu(report, total, elapsed, startup=0.0):
+    """Include shutdown and all waited children. Keep the cold-start figures too."""
+    if not (0 <= startup <= total and elapsed > 0):
+        raise RuntimeError("Inconsistent family CPU accounting")
+    limit = 1 if report.get("mode") == "hidden" else 2
+    cpu = (total - startup) * 100 / elapsed
+    report.update(cpu_percent_one_core=cpu, cpu_gate=cpu <= limit)
+    if report.get("warmup_seconds") or "startup_elapsed" in report:
+        if (startup <= 0 or report.get("startup_elapsed", 0) < MAC_STARTUP_SECONDS
+                or "launch_window_cpu_percent" not in report):
+            raise RuntimeError("Incomplete Mac launch measurement")
+        report.update(total_waited_cpu_seconds=total,
+                      whole_run_cpu_percent=total * 100 / (elapsed + report["startup_elapsed"]),
+                      launch_window_cpu_gate=report["launch_window_cpu_percent"] <= limit)
 
 
 def sample_family(root, known, attribution=None):

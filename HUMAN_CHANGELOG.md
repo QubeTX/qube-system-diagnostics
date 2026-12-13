@@ -12,6 +12,7 @@ The newest section describes the monitoring update and the evidence behind it.
 
 ### Behind the scenes
 
+- We now show how much processor time the Mac terminal uses when it opens and once it settles. The check also makes sure the monitor keeps collecting readings.
 - The Mac check lets the app start on Overview and times the first visit to every other page. We check that the Mac shows incoming and outgoing traffic separately, even when one is idle. We also check each screen update against the test summary so a long pause cannot disappear from the report.
 - The Mac test checks that each click finishes and that pages still open quickly when you return after watching the process list update.
 - Mac tests now check how long it takes to see the page you asked for, including its readings. They also flag a single long pause and check that live updates stay smooth.

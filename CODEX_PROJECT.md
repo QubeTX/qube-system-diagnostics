@@ -148,14 +148,15 @@ Implementation remains on a `codex/` feature branch until the composite Windows
 MSI has been built and exercised; compiling its inputs alone is not sufficient.
 
 Use 45 seconds per terminal, visible app and hidden app measurement.
-Windows and Mac app checks allow 15 seconds for startup. Mac reports
-also show CPU and peak memory from launch. Release limits are 3% of one
+From 4.2.1, Windows and Mac app and terminal checks allow 15 seconds
+for startup. Mac reports also show CPU and peak memory from launch.
+Linux measures from launch. Release limits are 3% of one
 logical core in the foreground, 2% hidden, 152 MiB peak RSS and 302 MiB
 private memory or physical footprint. Drawing p95 is limited to 18.7 ms,
 input p95 to 52 ms and the longest ordinary refresh to 102 ms. From
 4.2.1, Mac page changes use input p95 and a 102 ms maximum per response.
 The Mac drawing limit applies to live updates. Keep original goals and
-results in reports. See ADRs 0027, 0028 and 0029.
+results in reports. See ADRs 0027, 0028, 0029 and 0030.
 One-second data collection remains live, and a visible GUI must present
 fast-topic samples at least once per second after renderer optimization;
 hidden/tray mode may coalesce to its required summaries. Presentation consumes

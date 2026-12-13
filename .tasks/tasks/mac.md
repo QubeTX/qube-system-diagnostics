@@ -14,6 +14,8 @@ The documented physical checklist passes on at least one real Mac.
 
 ## Verification
 
+- 2026-12-13 — The [full navigation check](https://github.com/QubeTX/qube-system-diagnostics/actions/runs/49098449559) on 8977dfe passed after an Apple Silicon repeat. The M6 kept all four terminal collectors at both boundaries of the 45-second running interval and restored the terminal cleanly. Hidden app CPU reached 0.473% from launch and 0.174% after startup. Peak RSS was 101.19 MiB and physical footprint 21.52 MiB. All 75 local tests and 17 version checks passed. Check the Mac reports against [ADR 0030](../../docs/adr/0030-mac-terminal-cpu.md) and verify the packaged executable identities before closing this cycle.
+
 - 2026-12-13 — On bbc9f02 the offscreen M6 check used both modes at 650 × 420. All 72 filtered returns, 36 regular destinations, five Overview links and six thermal groups passed. The 156 layout checks retained 95 temperature channels, one drive health reading and the fan. The fan showed 32% at 2,668 RPM under load. [Foreground Mac checks](https://github.com/QubeTX/qube-system-diagnostics/actions/runs/49094224082) passed both widths, both private exports and clean shutdown after the wide Apple Silicon timing repeat. Recheck the longer route with no change to the shipping build.
 
 - 2026-12-13 — [PR 22](https://github.com/QubeTX/qube-system-diagnostics/pull/22) at 5266b4d passed all 12 groups on the M6. At 650 × 420 both a click and Command-7 kept the filtered Processes selection. [CI](https://github.com/QubeTX/qube-system-diagnostics/actions/runs/49091026829) kept both returns, exports and clean shutdown on all four Mac windows. The local icon experiment passed the first 27 clicks before losing focus. A later attempt completed five groups before the window was minimized. Neither partial run qualified. Offscreen AppKit controls retained distinct receiving and sending arrows in light and dark mode. Check the final build on both Mac architectures.
@@ -92,9 +94,11 @@ The documented physical checklist passes on at least one real Mac.
 
 ## Status
 
-The M6 preserved the selected process across 72 rapid returns. Check complete clicks before and after live updates on both hosted architectures.
+Verify the same startup and running CPU reports for both Mac interfaces while retaining every first visit and both window sizes.
 
 ## Activity
+
+- 2026-12-13 — The [full navigation check](https://github.com/QubeTX/qube-system-diagnostics/actions/runs/49098449559) on 8977dfe passed after an Apple Silicon repeat. The M6 kept all four terminal collectors at both boundaries of the 45-second running interval and restored the terminal cleanly. Hidden app CPU reached 0.473% from launch and 0.174% after startup. Peak RSS was 101.19 MiB and physical footprint 21.52 MiB. All 75 local tests and 17 version checks passed. Check the Mac reports against [ADR 0030](../../docs/adr/0030-mac-terminal-cpu.md) and verify the packaged executable identities before closing this cycle.
 
 - 2026-12-13 — On bbc9f02 the offscreen M6 check used both modes at 650 × 420. All 72 filtered returns, 36 regular destinations, five Overview links and six thermal groups passed. The 156 layout checks retained 95 temperature channels, one drive health reading and the fan. The fan showed 32% at 2,668 RPM under load. [Foreground Mac checks](https://github.com/QubeTX/qube-system-diagnostics/actions/runs/49094224082) passed both widths, both private exports and clean shutdown after the wide Apple Silicon timing repeat. Recheck the longer route with no change to the shipping build.
 

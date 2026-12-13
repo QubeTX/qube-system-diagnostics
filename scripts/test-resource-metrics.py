@@ -1,4 +1,5 @@
 import unittest
+from unittest.mock import patch
 import runpy
 import ctypes as c
 import os
@@ -82,6 +83,52 @@ class Metrics(unittest.TestCase):
         self.assertIsNone(thread_counters(SimpleNamespace(threads=lambda: [SimpleNamespace(id=1, user_time=float("nan"), system_time=0)])))
         counters = thread_counters(SimpleNamespace(threads=lambda: [SimpleNamespace(id=9, user_time=.25, system_time=.5)]))
         self.assertEqual(counters, {9: .75})
+
+    def test_mac_monitor_and_terminal_share_one_session_and_clock(self):
+        from resource_metrics import prepare_mac_cpu, start_mac_cpu_window, sample_mac_launch, record_cpu
+        for script in ("measure-gui-unix.py", "measure-tui-unix.py"):
+            if script == "measure-tui-unix.py" and os.name == "nt":
+                continue
+            module = runpy.run_path(str(Path(__file__).with_name(script)))
+            for function in (prepare_mac_cpu, start_mac_cpu_window, sample_mac_launch, record_cpu):
+                self.assertIs(module[function.__name__], function)
+        report = {}
+        prepare_mac_cpu(report)
+        root = object()
+        with patch("resource_metrics.time.monotonic", side_effect=[115, 130, 145, 145]), \
+                patch("resource_metrics.mac_family_cpu_seconds", side_effect=[1.5, 1.8]) as read:
+            cpu, start = start_mac_cpu_window(report, root, 100)
+            self.assertEqual((cpu, start, report["startup_elapsed"]), (1.5, 115, 15))
+            sample_mac_launch(report, root, 100, 45)
+            self.assertNotIn("launch_window_seconds", report)
+            sample_mac_launch(report, root, 100, 45)
+            sample_mac_launch(report, root, 100, 45)
+            self.assertEqual(read.call_count, 2)
+        record_cpu(report, 2.4, 45, cpu)
+        self.assertEqual(report["launch_window_cpu_seconds"], 1.8)
+        self.assertEqual(report["launch_window_seconds"], 45)
+        self.assertEqual(report["launch_window_cpu_percent"], 4)
+        self.assertAlmostEqual(report["cpu_percent_one_core"], 2)
+        self.assertEqual(report["whole_run_cpu_percent"], 4)
+        self.assertTrue(report["cpu_gate"])
+        self.assertFalse(report["launch_window_cpu_gate"])
+
+    def test_mac_counters_must_be_present_in_order(self):
+        from resource_metrics import start_mac_cpu_window, sample_mac_launch, record_cpu
+        report = {"warmup_seconds": 15}
+        with self.assertRaises(RuntimeError):
+            record_cpu(report, 2, 45)
+        with patch("resource_metrics.time.monotonic", return_value=15), \
+                patch("resource_metrics.mac_family_cpu_seconds", return_value=1):
+            with self.assertRaises(RuntimeError):
+                start_mac_cpu_window(report, None, 1)
+            start_mac_cpu_window(report, None, 0)
+            with self.assertRaises(RuntimeError):
+                start_mac_cpu_window(report, None, 0)
+        with patch("resource_metrics.time.monotonic", return_value=45), \
+                patch("resource_metrics.mac_family_cpu_seconds", return_value=.9):
+            with self.assertRaises(RuntimeError):
+                sample_mac_launch(report, None, 0, 45)
 
     def test_mac_launch_and_running_cpu_are_both_retained(self):
         record = runpy.run_path(str(Path(__file__).with_name("measure-gui-unix.py")))["record_cpu"]

@@ -1,8 +1,8 @@
 """Measure release TUI resources on native Linux/macOS without a screen observer.
 
 CPU uses wait4's completed process-family accounting, including waited children.
-Startup and orderly shutdown CPU are included conservatively; RSS/fds are sums
-of live descendants every 250 ms, not the largest-child ru_maxrss statistic.
+Count shutdown everywhere and report Mac startup separately. RSS/fds are sums
+of live descendants every 250 ms from launch.
 Requires psutil==7.2.2. Run after builds and interaction observers have finished.
 """
 import argparse
@@ -23,8 +23,9 @@ import threading
 import time
 
 import psutil
-from resource_policy import assess_current_build, missing_tui_collectors
-from resource_metrics import sample_family, descriptor_summary, FamilyAttribution, remaining_family
+from resource_policy import MAC_STARTUP_SECONDS, assess_current_build, missing_tui_collectors
+from resource_metrics import (FamilyAttribution, descriptor_summary, prepare_mac_cpu, record_cpu,
+                              remaining_family, sample_family, sample_mac_launch, start_mac_cpu_window, topics)
 from sample_macos import sample_owned_process
 
 
@@ -124,11 +125,19 @@ def main():
         parser.error("Native stack attribution requires macOS and cannot enforce resource gates")
     if not 5 <= args.seconds <= 60:
         parser.error("Duration must be 5..60 seconds")
+    # Short probes and profiling capture startup but cannot qualify a Mac release.
+    warmup = MAC_STARTUP_SECONDS if sys.platform == "darwin" and not args.profile_cpu and args.seconds >= 20 else 0
+    if warmup + args.seconds > 60 or (sys.platform == "darwin" and args.enforce_gates and not warmup):
+        parser.error("Mac CPU checks require 20..45 seconds after 15 seconds of startup")
     binary = args.binary.resolve(strict=True)
     report = {"schema": 2, "binary": str(binary), "sha256": hashlib.sha256(binary.read_bytes()).hexdigest(),
               "revision": args.revision, "platform": sys.platform, "build": "release", "dimensions": [args.columns, args.rows],
               "cpu_method": "wait4 user+system including waited descendants; startup and shutdown included; 100% = one logical core",
               "memory_method": "250 ms summed live descendant RSS, conservatively counts shared mappings per process"}
+    if warmup:
+        prepare_mac_cpu(report)
+    elif sys.platform == "darwin":
+        report["diagnostic_only"] = True
     terminal = None
     known = {}
     try:
@@ -139,12 +148,21 @@ def main():
             root = psutil.Process(terminal.pid)
             attribution = FamilyAttribution(terminal.pid, measure_mac_footprint=sys.platform == "darwin")
             samples = []
-            while time.monotonic() - begin < args.seconds:
+            active_start = begin
+            startup_cpu = 0.0
+            while time.monotonic() - active_start < args.seconds:
                 if terminal.poll() is not None:
                     raise RuntimeError(f"TUI exited during measurement: {terminal.result[0]}")
                 samples.append(sample_family(root, known, attribution))
+                if warmup:
+                    if "startup_elapsed" not in report and time.monotonic() - begin >= warmup:
+                        report["collector_topics_at_start"] = sorted(topics(root, binary))
+                        startup_cpu, active_start = start_mac_cpu_window(report, root, begin)
+                    sample_mac_launch(report, root, begin, args.seconds)
                 time.sleep(.25)
-            elapsed = time.monotonic() - begin
+            elapsed = time.monotonic() - active_start
+            if warmup:
+                report["collector_topics_at_end"] = sorted(topics(root, binary))
             if args.profile_cpu:
                 report["diagnostic_only"] = True
                 report["native_stack_sample"] = sample_owned_process(terminal.pid)
@@ -152,12 +170,12 @@ def main():
             report["remaining_processes"] = remaining_family(known, attribution)
             if report["remaining_processes"]["count"]:
                 raise RuntimeError("Owned process remained after normal shutdown")
-            cpu = (usage.ru_utime + usage.ru_stime) / elapsed * 100
+            record_cpu(report, usage.ru_utime + usage.ru_stime, elapsed, startup_cpu)
             peak = max(row[0] for row in samples)
             window = max(1, len(samples)//10)
-            report.update(measured_seconds=elapsed, samples=len(samples), cpu_percent_one_core=cpu,
+            report.update(measured_seconds=elapsed, samples=len(samples),
                           **attribution.report(),
-                          cpu_gate=cpu <= 2, rss_mib_max=peak, rss_gate=peak <= 150,
+                          rss_mib_max=peak, rss_gate=peak <= 150,
                           **descriptor_summary(samples), process_count_max=max(row[2] for row in samples),
                           observed_process_identities=len(known), terminal_restored=True, clean_shutdown=True,
                           rss_last_window_delta=sum(r[0] for r in samples[-window:])/window-sum(r[0] for r in samples[:window])/window)

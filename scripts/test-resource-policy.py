@@ -98,6 +98,65 @@ class ResourcePolicyTests(unittest.TestCase):
             report["terminal_restored"] = False
             self.assertFalse(resource_verdict(report, "4.0.0", frontend="tui", windows=windows)["passed"])
 
+    def mac_report(self, total=2.25, hidden=False):
+        topics = ["activity", "connections", "slow", "diagnostics"]
+        running = (total - 1.125) * 100 / 45
+        return dict(self.report(), rss_mib_max=140, rss_gate=True, footprint_mib_max=55,
+                    footprint_unavailable_reads=0, footprint_gate=True, warmup_seconds=15,
+                    startup_elapsed=15, startup_cpu_seconds=1.125, launch_window_seconds=45,
+                    launch_window_cpu_seconds=1.35, launch_window_cpu_percent=3, launch_window_cpu_gate=False,
+                    total_waited_cpu_seconds=total, whole_run_cpu_percent=total * 100 / 60,
+                    cpu_percent_one_core=running, cpu_gate=running <= (1 if hidden else 2),
+                    diagnostic_live_role_cost={"collector:" + key: {} for key in topics},
+                    collector_topics_at_start=topics, collector_topics_at_end=topics)
+
+    def test_mac_cpu_limit_is_for_the_running_interval(self):
+        for version in ("4.2.1", "5.0.0"):
+            for frontend, hidden in (("gui", False), ("tui", False), ("gui", True)):
+                limit = 2 if hidden else 3
+                total = 1.125 + 45 * limit / 100
+                def assess(data):
+                    return resource_verdict(data, version, darwin=True, frontend=frontend, hidden=hidden)
+                report = self.mac_report(total, hidden)
+                result = assess(report)
+                self.assertTrue(result["passed"], result)
+                self.assertFalse(result["original_gates"]["launch_window_cpu_gate"])
+                self.assertFalse(result["original_gates"]["cpu_gate"])
+                self.assertEqual(result["limits"]["cpu_percent_one_core"], limit)
+                self.assertEqual(assess(self.mac_report(total + .0001, hidden))["failures"],
+                                 ["cpu_percent_one_core"])
+                self.assertIn("rss_mib_max", assess(dict(report, rss_mib_max=153, rss_gate=False))["failures"])
+
+    def test_mac_rejects_missing_reversed_or_inconsistent_accounting(self):
+        report = self.mac_report()
+        for frontend in ("tui", "gui"):
+            def assess(data):
+                return resource_verdict(data, "4.2.1", frontend=frontend, darwin=True)
+            self.assertTrue(assess(report)["passed"])
+            for key in ("warmup_seconds", "startup_elapsed", "startup_cpu_seconds", "launch_window_seconds",
+                        "launch_window_cpu_seconds", "total_waited_cpu_seconds", "measured_seconds",
+                        "launch_window_cpu_percent", "cpu_percent_one_core", "whole_run_cpu_percent",
+                        "cpu_gate", "launch_window_cpu_gate"):
+                incomplete = report.copy()
+                del incomplete[key]
+                self.assertFalse(assess(incomplete)["passed"], key)
+                for value in (float("nan"), True, "1", .01, report[key] + .1):
+                    self.assertIn("incomplete_or_inconsistent_mac_cpu_windows",
+                                  assess({**report, key: value})["failures"], (key, value))
+            for key, value in (("startup_elapsed", 14.9), ("launch_window_seconds", 44.9),
+                               ("launch_window_seconds", 60), ("startup_cpu_seconds", 0),
+                               ("launch_window_cpu_seconds", .9), ("total_waited_cpu_seconds", 1.2)):
+                self.assertFalse(assess({**report, key: value})["passed"], key)
+
+    def test_mac_terminal_must_keep_working_after_startup(self):
+        for field in ("collector_topics_at_start", "collector_topics_at_end"):
+            for value in (["slow", "activity", "connections"], "activity connections slow diagnostics", None):
+                report = {**self.mac_report(), field: value}
+                self.assertEqual(resource_verdict(report, "4.2.1", frontend="tui", darwin=True)["failures"],
+                                 ["incomplete_" + field])
+                self.assertTrue(resource_verdict(report, "4.2.0", frontend="tui", darwin=True)["passed"])
+                self.assertTrue(resource_verdict(report, "4.2.1", frontend="tui")["passed"])
+
     def test_darwin_release_assessment_requires_complete_physical_footprint(self):
         valid = {**self.report(), "cpu_percent_one_core": 1, "rss_mib_max": 140,
                  "footprint_mib_max": 55, "footprint_unavailable_reads": 0, "footprint_gate": True}

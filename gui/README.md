@@ -246,14 +246,15 @@ alone cannot bypass a pending or failed GUI timing run; see
 Release binaries must pass Native SDK strict checks, GUI `--self-test --json`,
 path/debug-symbol leakage scans, target and engine mismatch tests, lifecycle
 tests, and the full platform matrix. Use 45 seconds per terminal, visible app and hidden app measurement.
-Windows and Mac app checks allow 15 seconds for startup. Mac reports
-also show CPU and peak memory from launch. Release limits are 3% of one
+From 4.2.1, Windows and Mac app and terminal checks allow 15 seconds
+for startup. Mac reports also show CPU and peak memory from launch.
+Linux measures from launch. Release limits are 3% of one
 logical core in the foreground, 2% hidden, 152 MiB peak RSS and 302 MiB
 private memory or physical footprint. Drawing p95 is limited to 18.7 ms,
 input p95 to 52 ms and the longest ordinary refresh to 102 ms. From
 4.2.1, Mac page changes use input p95 and a 102 ms maximum per response.
 The Mac drawing limit applies to live updates. Keep original goals and
-results in reports. See ADRs 0027, 0028 and 0029.
+results in reports. See ADRs 0027, 0028, 0029 and 0030.
 
 Linux packages include a pinned private GTK runtime and must be exercised where
 the host has no GTK packages installed. Windows packages must pass Global and

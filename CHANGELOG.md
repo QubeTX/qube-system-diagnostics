@@ -4,6 +4,7 @@ All notable changes to SD-300 will be documented in this file.
 
 ## 4.2.1
 
+- [ADR 0030](docs/adr/0030-mac-terminal-cpu.md) applies the Mac app’s 15-second startup and 45-second CPU interval to the terminal. Retain launch, running and full-session CPU, peak memory from launch and all original verdicts. Check the required terminal collectors at the start and end of the running interval and recompute Mac averages before accepting either interface. Keep CPU and memory limits unchanged.
 - Reuse the Mac sidebar drive image for mounted volumes, draw upload and download arrows with two AppKit template images, and skip invisible disclosure work on Processes and Drivers. The first Disk and Network visits on wide Apple Silicon spent [96.9 and 165.9 ms](https://github.com/QubeTX/qube-system-diagnostics/actions/runs/49091790213) looking up symbols. [Both lookups fell below 1 ms](https://github.com/QubeTX/qube-system-diagnostics/actions/runs/49092407459). Check separate native transfer controls with a measured zero and a nonzero rate.
 - Record initial Mac readings and check the live Overview during a 15-second launch period. Time every first page visit after launch. Record the time spent on the main thread alongside elapsed time for every Mac input and live refresh. Recompute the longest elapsed refresh from the individual samples and reject missing or inconsistent reports.
 - Track the latest sidebar or keyboard request independently of the displayed Mac page. A quick return preserves the current filter and selection. Exercise both routes at 650 × 420.
