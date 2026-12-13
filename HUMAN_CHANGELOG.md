@@ -4,6 +4,12 @@ A plain-English companion to [CHANGELOG.md](./CHANGELOG.md). It explains what ch
 
 The newest section describes the monitoring update and the evidence behind it.
 
+## Upcoming changes
+
+### Behind the scenes
+
+- We are checking whether opening a page for the first time explains slow responses on some Macs.
+
 ## Less background work while monitoring
 
 - On Linux, the process list shows each process once. Work done by its threads still counts toward its processor use.

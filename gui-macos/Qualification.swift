@@ -125,6 +125,7 @@
         throw MonitorError("Lost keyboard focus before navigating to \(section.title) because \(reason).")
       }
       let previousSection = model.section
+      let threadStart = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
       let start = now
       let workStart = MainLoopWork.shared.seconds
       if keyboard {
@@ -180,6 +181,7 @@
         return readings?.numberOfRows == self.model.page.rows.count
       }
       var sample = Timing(since: start, workStart: workStart)
+      let threadElapsed = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - threadStart
       if section.hasSummary && !model.page.metrics.isEmpty {
         guard let grid: MetricGrid = view("summary-metrics", in: window.contentView),
           visibleMetrics(grid, matching: model.page.metrics)
@@ -194,6 +196,7 @@
         }
       }
       sample.phases = phases.merging(model.lastNavigationPhases) { current, _ in current }
+      sample.phases["mainThreadCPU"] = Double(threadElapsed) / 1000
       if let dashboard = window.contentViewController as? Dashboard {
         sample.phases.merge(dashboard.navigationPresentation) { current, _ in current }
       }
@@ -576,7 +579,8 @@
           settle()
           await Task.yield()
           settle()
-          for mode in ["User mode", "Technician mode"] {
+          let technicianFirst = ProcessInfo.processInfo.environment["SD300_TECHNICIAN_FIRST"] == "1"
+          for mode in technicianFirst ? ["Technician mode", "User mode"] : ["User mode", "Technician mode"] {
             model.change { $0.audience_mode = mode == "User mode" ? "user" : "technician" }
             var nav: [Timing] = []
             var keyboard: [Timing] = []

@@ -2,6 +2,10 @@
 
 All notable changes to SD-300 will be documented in this file.
 
+## Unreleased
+
+- On a separate diagnostic branch, measure AppKit page transitions with both audience orders, including main-thread CPU time. Retain original frame and input limits for both runs.
+
 ## 4.2.1
 
 - Linux GUI and terminal process collection now skip per-thread task enumeration. Retain every process and its aggregate CPU and memory counters. A native test checks that both views retain the process and omit the worker thread.
