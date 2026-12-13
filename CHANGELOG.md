@@ -4,6 +4,7 @@ All notable changes to SD-300 will be documented in this file.
 
 ## 4.2.1
 
+- Record the [direct checks](https://github.com/QubeTX/qube-system-diagnostics/actions/runs/49121649265) and [proposed merge](https://github.com/QubeTX/qube-system-diagnostics/actions/runs/49121564087) on the same source tree. All 18 full resource checks passed on the branch. Each run passed 1,512 terminal actions. The M6 and all hosted Mac windows passed the controls. Preserve the original timing failures and the results from one repeat of each failed window. Two Mac windows on each run still exceeded ADR 0029. The candidate remains unpublished.
 - Reuse up to 2,048 immutable styled terminal characters in the test observer. Delegate wrapping, insert mode and complex characters to the original decoder. Check the complete screen after each update. Replaying the same output on Intel took 47–50% less decoder CPU with identical results. Keep all elapsed times, including decoding.
 - Share up to 24 system image templates across AppKit metric buttons. Keep size, tint and appearance local to each view. On the M6, 504 paired page changes saved a median 0.32 ms of main-thread work. Hosted Intel stalls remain under investigation.
 - Time terminal Help by checking its title and four corners as output arrives. Require fresh output on both open and close. Save all 60 timings, decoder CPU and resize percentiles. Retire the old Windows endurance task and use the short checks from ADR 0028.

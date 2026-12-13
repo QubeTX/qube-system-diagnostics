@@ -11,9 +11,9 @@
 ## To-Do
 
 ## Active
-- [ ] **Restore original CPU and memory budgets after v4** - Keep the original goals and all three CPU measurements while verifying the new terminal observer. (owner codex) #r17
-- [ ] **Qualify Apple Silicon and ship the native macOS interface** - Check terminal decoding and retain the foreground M6 verification on the unchanged app. (owner codex) #mac
-- [ ] **Restore original frame and input targets after v4** - Verify the faster terminal decoder on all six builds. Keep checking the wide Intel response on the same app. (owner codex) #r16
+- [ ] **Restore original CPU and memory budgets after v4** - All 18 full checks passed on f3e3e3d. Keep the lower CPU goals for Intel terminal, M6 Overview and hidden Linux monitoring. (owner codex) #r17
+- [ ] **Qualify Apple Silicon and ship the native macOS interface** - M6 compact navigation and focus passed. The installed app and terminal match the public 4.2.0 files. Keep 4.2.1 in draft while hosted timing fails. (owner codex) #mac
+- [ ] **Restore original frame and input targets after v4** - The M6 passed. Hosted Mac timing still blocks f3e3e3d after one repeat on identical builds. Investigate the first Processes draw and live table updates. (owner codex) #r16
 - [ ] **Replace SD-300 app/tray identity and fix Windows icon delivery** - PUBLIC in v3.1.3 with selected artwork, embedded Win32 identity, cross-platform packages, and update/uninstall proof; only the operator-visible Windows taskbar/Alt+Tab/tray appearance check remains (ms #v3n) (owner codex) #n7k
   - [x] Reconstruct the current artwork and Windows icon-delivery failure
     > Confirmed the managed updater installed icon.png; the executable resource and IMAGE_ICON runtime paths are the failures.

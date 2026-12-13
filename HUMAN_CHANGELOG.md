@@ -14,6 +14,7 @@ The newest section describes the monitoring update and the evidence behind it.
 
 ### Behind the scenes
 
+- The Mac app kept the right page and selection, and the terminal responded quickly on every system we tested. Some test Macs still took too long to open pages or redraw readings, so this update remains on hold.
 - The terminal test spends less time reading repeated characters. It still checks the full screen and catches changes in text style, cursor position and size.
 - The terminal test checks when Help appears and closes without repeatedly reading the whole screen. We also removed an old request for a lengthy Windows test from the release checklist.
 - The terminal tests now check that each shortcut opens the right page, even as the window changes size. They also show how much time the test itself spends reading the screen.
