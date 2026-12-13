@@ -39,6 +39,25 @@ class InteractiveScreen(pyte.Screen):
         return (corners in (("╭", "╮"), ("+", "+"))
                 and all(row[i].data == char for i, char in enumerate(" " + label + " ", 1)))
 
+    def help_matches(self, opening):
+        # The centered 64 × 24 overlay can span several PTY reads. Check
+        # both edges, the exact title and the bottom before accepting it.
+        # On close, a partial erase must not count as a restored page.
+        if self.columns < 64 or self.lines < 24:
+            return False
+        top, left = (self.lines - 24) // 2, (self.columns - 64) // 2
+        header = self.buffer[top]
+        bottom = self.buffer[top + 23]
+        corners = (header[left].data, header[left + 63].data,
+                   bottom[left].data, bottom[left + 63].data)
+        title = "".join(header[x].data for x in range(left + 21, left + 43))
+        if opening:
+            return (corners in (("╭", "╮", "╰", "╯"), ("+", "+", "+", "+"))
+                    and " Help " in title and " Keybindings " in title)
+        return ("Keybindings" not in title and corners[0] not in ("╭", "+")
+                and corners[1] not in ("╮", "+") and corners[2] not in ("╰", "+")
+                and corners[3] not in ("╯", "+"))
+
     def write_process_input(self, data):
         # A real terminal answers device-status/cursor queries. Ignoring them
         # manufactures startup timeouts (and can break Unix terminal setup).
@@ -166,12 +185,15 @@ class Terminal:
         self.actions = self.actions[-8:]
 
     def section(self, keys, label, description, timeout=5):
-        # Check the decoded heading on each update. Do not rebuild thousands
+        return self.measure_change(keys, lambda: self.screen.shows_section(label), description, timeout)
+
+    def measure_change(self, keys, ready, description, timeout=5):
+        # Check the decoded controls on each update. Do not rebuild thousands
         # of unrelated cells while holding the lock needed by the PTY reader.
         self.record_action(description)
         with self.lock:
-            if self.screen.shows_section(label):
-                raise AssertionError("Already on the requested page: " + description)
+            if ready():
+                raise AssertionError("Already on the requested screen: " + description)
             before = self.characters_received
             cpu_before = self.decode_cpu_ns
             start = time.perf_counter()
@@ -179,7 +201,7 @@ class Terminal:
             while True:
                 if self.reader_error:
                     raise RuntimeError("Terminal decoder failed: " + self.reader_error)
-                if self.characters_received > before and self.screen.shows_section(label):
+                if self.characters_received > before and ready():
                     # Decoder CPU can overlap elapsed time. Never subtract it.
                     return {"input_ms": (time.perf_counter() - start) * 1000,
                             "decoder_cpu_ms": (self.decode_cpu_ns - cpu_before) / 1_000_000,
@@ -303,10 +325,13 @@ def main():
             terminal.action("\x1b", lambda lines: "Network companion" not in "\n".join(lines), "decline speed test")
             terminal.action("E", contains("Export this session"), "export explanation")
             terminal.action("\x1b", lambda lines: "Export this session" not in "\n".join(lines), "close export without writing")
-            latencies = []
+            help_inputs = []
             for _ in range(30):
-                latencies.append(terminal.action("?", contains("Keybindings"), "help input"))
-                latencies.append(terminal.action("?", lambda lines: "Keybindings" not in "\n".join(lines), "close help"))
+                for opening in (True, False):
+                    timing = terminal.measure_change(
+                        "?", lambda show=opening: terminal.screen.help_matches(show),
+                        "open help" if opening else "close help")
+                    help_inputs.append({"opening": opening, **timing})
             # Input must survive arrival alongside SIGWINCH; do not insert a
             # settling sleep or resend keys to hide a readiness race.
             resize_times = []
@@ -342,13 +367,17 @@ def main():
                         break
                     time.sleep(.01)
                 assert terminal.reaped, "Monitor did not finish bounded worker shutdown"
-            latencies.sort()
+            latencies = sorted(row["input_ms"] for row in help_inputs)
+            resize_latencies = sorted(row["input_ms"] for row in resize_times)
             section_times = sorted(row["input_ms"] for row in results)
             report = {"schema":1,"sha256":hashlib.sha256(binary.read_bytes()).hexdigest(),"platform":os.sys.platform,
                 "startup_chooser_ms":startup_ms,"ascii":args.ascii,"sections":results,"input_samples":len(latencies),
                 "terminal_setup_ms":(terminal.launched_at-start)*1000,
-                "input_p95_ms":latencies[int(.95*(len(latencies)-1))],"input_max_ms":max(latencies),"terminal_restored":restored,
-                "input_method":"Key write to decoded terminal state, includes PTY transport and 2 ms observer polling",
+                "input_p95_ms":latencies[math.ceil(.95 * len(latencies)) - 1],"input_max_ms":max(latencies),"terminal_restored":restored,
+                "input_method":"Key write to decoded Help title and corners, including transport and decoding",
+                "help_inputs":help_inputs,
+                "resize_input_p95_ms":resize_latencies[math.ceil(.95 * len(resize_latencies)) - 1],
+                "resize_input_max_ms":resize_latencies[-1],
                 "section_input_method":"Key write to newly decoded bordered section heading at the requested width",
                 "section_input_p95_ms":section_times[math.ceil(.95 * len(section_times)) - 1],
                 "section_input_max_ms":section_times[-1], "resize_inputs":resize_times,

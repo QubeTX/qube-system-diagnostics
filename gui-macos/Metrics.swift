@@ -36,11 +36,18 @@ private final class MetricButton: NSButton {
   }
   private static let receive = transferArrow(up: false)
   private static let send = transferArrow(up: true)
+  // A card can change roles on every page switch. Share the system template,
+  // keeping appearance, size and tint on the individual image views.
+  private static var symbols: [String: NSImage] = [:]
   private static func image(for symbol: String) -> NSImage? {
     switch symbol {
     case "arrow.down.circle": return receive
     case "arrow.up.circle": return send
-    default: return NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
+    default:
+      if let image = symbols[symbol] { return image }
+      let image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
+      if symbols.count < 24 { symbols[symbol] = image }
+      return image
     }
   }
 

@@ -2,7 +2,6 @@
 
 ## Backlog
 - [ ] **Explore formal verification in a future version** - consider a small model of collector cancellation, shutdown and latest-value delivery; operator explicitly deferred this exploration beyond v4 on 2026-09-23 #frm
-- [ ] **Run the released-bytes two-hour soak and capture frame/input percentiles** - TASK FOR CODEX; unattended, machine-quarantined two-hour Processes soak plus formal frame-p95/input-p95 evidence on the public v3 bytes, with exit-attribution awareness; replaces the pre-release soak gate the operator waived on 2026-07-22 (needs #qv3) (ms #v3n) #sok
 - [ ] **Run the extensive post-release testing and performance sweep** - TASK FOR CODEX; everything waived from the v3.0.0 release under the operator's functional-bar directive: exhaustive GUI automation across all sections/modes/keyboard/scaling/exports/unavailable states, published-v2 PTY replay on hosted targets, physical interaction regression sweep (scroll granularity, tray and minimize lifecycle), formal foreground/hidden budget re-proof, and varied-load performance regression checks; feeds patch releases (needs #qv3) (ms #v3n) #ext
 - [ ] **Run the post-release hardening sweep** - TASK FOR CODEX; deferred robustness items from the release reviews: uninstall-fix trio, engine staleness/threading/panic containment, GUI and installer polish, documented quirks (needs #qv3) (ms #v3n) #hrd
 - [ ] **Resolve Makira embedding-license evidence** - obtain vendor documentation for the purchased face or replace with an open font in a patch release; operator-led #mkl
@@ -12,9 +11,9 @@
 ## To-Do
 
 ## Active
-- [ ] **Restore original CPU and memory budgets after v4** - Keep the existing CPU and memory limits while checking the release build with the compact selection fix. (owner codex) #r17
-- [ ] **Qualify Apple Silicon and ship the native macOS interface** - Verify reselecting the same process after visiting Memory and after a quick return, at both compact sizes on both Mac architectures. (owner codex) #mac
-- [ ] **Restore original frame and input targets after v4** - Verify the compact Processes fix and the stricter terminal observer in the same PR. Preserve every timing failure from the earlier window checks. (owner codex) #r16
+- [ ] **Restore original CPU and memory budgets after v4** - Recheck launch, running CPU and peak memory on both Mac architectures after reusing metric icons. (owner codex) #r17
+- [ ] **Qualify Apple Silicon and ship the native macOS interface** - Check the new terminal Help measurements and Mac icon reuse across the release platforms. (owner codex) #mac
+- [ ] **Restore original frame and input targets after v4** - Verify Mac page changes with shared metric icons. Keep the 52 ms input and 102 ms maximum checks. (owner codex) #r16
 - [ ] **Replace SD-300 app/tray identity and fix Windows icon delivery** - PUBLIC in v3.1.3 with selected artwork, embedded Win32 identity, cross-platform packages, and update/uninstall proof; only the operator-visible Windows taskbar/Alt+Tab/tray appearance check remains (ms #v3n) (owner codex) #n7k
   - [x] Reconstruct the current artwork and Windows icon-delivery failure
     > Confirmed the managed updater installed icon.png; the executable resource and IMAGE_ICON runtime paths are the failures.
@@ -31,6 +30,7 @@
   - [ ] Qualify toggle, close, reopen, tooltip, update, and tray Quit behavior
 
 ## Done
+- [x] **Retire the two-hour Windows test** - Short checks supersede the old v3 request under ADR 0028. No long-run result is claimed. (ms #v3n) #sok
 
 - [x] **Build a clear gamer-focused system overview** - PUBLIC 4.1.0 from 1d66a46; all native/install/public checks pass under ADR 0025, local managed update and installed UI verified; original performance/display follow-up retained in r16/r17/ext (done 2026-09-29) #ov6
   - [x] Wire overview collection and bounded summaries

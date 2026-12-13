@@ -6,6 +6,7 @@ The newest section describes the monitoring update and the evidence behind it.
 
 ## Less background work while monitoring
 
+- The Mac app reuses familiar icons as you move between pages, so it has less work to do on each visit.
 - On Mac, you can leave Processes and select the same process when you return. Its highlight and Inspector now agree.
 - On Mac, Disk and Network can open without waiting for extra icons to load. Processes and Drivers skip work for a button those pages never show.
 - On a Mac, you can switch away from Processes and immediately come back. The sidebar follows your last click or shortcut and keeps your place when you change your mind.
@@ -13,6 +14,7 @@ The newest section describes the monitoring update and the evidence behind it.
 
 ### Behind the scenes
 
+- The terminal test checks when Help appears and closes without repeatedly reading the whole screen. We also removed an old request for a lengthy Windows test from the release checklist.
 - The terminal tests now check that each shortcut opens the right page, even as the window changes size. They also show how much time the test itself spends reading the screen.
 - The Mac tests check how much room the controls actually have. They now catch windows cut off by the edge of the screen and try switching back to Processes at the smallest size the app allows.
 - The Mac performance test now checks that a full monitor window is on screen. A tiny extra window could previously make the app appear to use less processing power.

@@ -14,6 +14,8 @@ The documented physical checklist passes on at least one real Mac.
 
 ## Verification
 
+- 2026-12-13 — [Dual Intel trace on b7d85f1](https://github.com/QubeTX/qube-system-diagnostics/actions/runs/49116835372) showed that rebuilding the full screen while waiting for Help slowed the test itself. Checking the title and corners on incoming output cut the 95th percentile from 55.493 to 8.537 ms and 28.571 to 13.698 ms. Local checks passed for all 120 Help changes, 156 window layouts and 72 immediate returns to Processes. Recheck both terminal modes and the four hosted Mac windows.
+
 - 2026-12-13 — [PR CI on 0315a71](https://github.com/QubeTX/qube-system-diagnostics/actions/runs/49111147399) caught a compact return failure on all four Macs. On the M6, filtering to the same process after leaving for Memory left the row highlighted but cleared the model on five of six visits. The shared table emitted no new selection event. With the same harness, CLI and engine, clearing the highlight on completed page changes gave six correct selections and 12 correct quick returns. A second offscreen run at 650 × 388 content preserved 72 filtered returns and 36 page visits, five Overview actions and six groups with 97 thermal rows. Both native ARM64 builds passed their self-tests. Require selection to clear when Memory appears, then check the same process identity after each compact return. Keep focus, filter and row failures distinct.
 
 - 2026-12-13 — The installed 4.2.0 and 3f19e04 candidate CLI both returned 95 sourced temperatures, one stopped fan and 25 capabilities on the M6. The signed installed GUI and rebuilt native app passed ARM64 self-tests. No installed files changed. The candidate passed 36 normal and 30 immediate resize transitions per terminal style after correcting the stale-row match. The Windows and three Linux interaction checks passed on [0315a71](https://github.com/QubeTX/qube-system-diagnostics/actions/runs/49111147399). GNU x86-64 took 13.011 ms and [11.838 ms](https://github.com/QubeTX/qube-system-diagnostics/actions/runs/49111264959) drawing the same group that previously took 19.254 ms with the same binary. The original miss stands. Complete the two Mac window checks.
@@ -106,9 +108,11 @@ The documented physical checklist passes on at least one real Mac.
 
 ## Status
 
-Verify reselecting the same process after visiting Memory and after a quick return, at both compact sizes on both Mac architectures.
+Check the new terminal Help measurements and Mac icon reuse across the release platforms.
 
 ## Activity
+
+- 2026-12-13 — [Dual Intel trace on b7d85f1](https://github.com/QubeTX/qube-system-diagnostics/actions/runs/49116835372) showed that rebuilding the full screen while waiting for Help slowed the test itself. Checking the title and corners on incoming output cut the 95th percentile from 55.493 to 8.537 ms and 28.571 to 13.698 ms. Local checks passed for all 120 Help changes, 156 window layouts and 72 immediate returns to Processes. Recheck both terminal modes and the four hosted Mac windows.
 
 - 2026-12-13 — [PR CI on 0315a71](https://github.com/QubeTX/qube-system-diagnostics/actions/runs/49111147399) caught a compact return failure on all four Macs. On the M6, filtering to the same process after leaving for Memory left the row highlighted but cleared the model on five of six visits. The shared table emitted no new selection event. With the same harness, CLI and engine, clearing the highlight on completed page changes gave six correct selections and 12 correct quick returns. A second offscreen run at 650 × 388 content preserved 72 filtered returns and 36 page visits, five Overview actions and six groups with 97 thermal rows. Both native ARM64 builds passed their self-tests. Require selection to clear when Memory appears, then check the same process identity after each compact return. Keep focus, filter and row failures distinct.
 

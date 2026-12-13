@@ -4,6 +4,8 @@ All notable changes to SD-300 will be documented in this file.
 
 ## 4.2.1
 
+- Share up to 24 system image templates across AppKit metric buttons. Keep size, tint and appearance local to each view. On the M6, 504 paired page changes saved a median 0.32 ms of main-thread work. Hosted Intel stalls remain under investigation.
+- Time terminal Help by checking its title and four corners as output arrives. Require fresh output on both open and close. Save all 60 timings, decoder CPU and resize percentiles. Retire the old Windows endurance task and use the short checks from ADR 0028.
 - Clear the AppKit inventory highlight when a section change commits, so selecting the same process on a new visit updates the model. Preserve selection and filtering during canceled switches. Require an empty selection on exit and check the same process identity after each click and shortcut at both compact sizes.
 - Verify a new bordered page heading at the requested terminal width for every numeric and mouse transition. Prevent stale CPU rows from passing on resize and count the initial Overview shortcut only on a real return visit. Preserve UTF-8 across partial PTY reads. Report all 30 resize transitions and section p95, maximum, decoded character counts and decoder CPU separately from the existing Help timings. Run five observer regressions across the native CI matrix.
 - Require the full Mac content area and on-screen frame in every interaction group. Use a temporary display mode only on undersized GitHub-hosted desktops. Validate both 650 × 420 content and the actual minimum frame, preserve both reports and reject clipped or incomplete results.

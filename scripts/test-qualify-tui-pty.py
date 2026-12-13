@@ -45,6 +45,39 @@ class PageTests(unittest.TestCase):
                 self.term.screen.resize(lines=height, columns=width + 1)
                 self.assertFalse(self.term.screen.shows_section("Drivers"))
 
+    def test_help_requires_both_edges_and_close_finishes_erasing(self):
+        self.term.screen.resize(lines=40, columns=140)
+        self.feed("\x1b[4;1HKeybindings")
+        self.assertTrue(self.term.screen.help_matches(False))
+        self.assertFalse(self.term.screen.help_matches(True))
+        for left, right, lower, other in (("╭", "╮", "╰", "╯"), ("+", "+", "+", "+")):
+            self.feed("\x1b[9;39H" + left + " " * 21 + " Help ? Keybindings " + " " * 21 + right)
+            self.assertFalse(self.term.screen.help_matches(True))
+            self.assertFalse(self.term.screen.help_matches(False))
+            self.feed("\x1b[32;39H" + lower + " " * 62 + other)
+            self.assertTrue(self.term.screen.help_matches(True))
+            self.feed("\x1b[9;1H\x1b[2K")
+            self.assertFalse(self.term.screen.help_matches(False))
+            self.feed("\x1b[32;1H\x1b[2K")
+            self.assertTrue(self.term.screen.help_matches(False))
+
+    def test_unicode_help_edges_on_small_terminal(self):
+        self.feed("\x1b[1;9H╭" + "─" * 21 + " Help — Keybindings " + "─" * 21 + "╮")
+        self.feed("\x1b[24;9H╰" + "─" * 62)
+        self.assertFalse(self.term.screen.help_matches(True))
+        self.feed("╯")
+        self.assertTrue(self.term.screen.help_matches(True))
+        self.feed("\x1b[1;9H \x1b[24;1H\x1b[2K")
+        self.assertFalse(self.term.screen.help_matches(False))
+        self.feed("\x1b[1;1H\x1b[2K")
+        self.assertTrue(self.term.screen.help_matches(False))
+
+    def test_help_waits_for_a_real_change(self):
+        self.term.write.side_effect = lambda _: self.feed("\x1b[4;1HKeybindings")
+        with self.assertRaisesRegex(AssertionError, "Timed out"):
+            self.term.measure_change("?", lambda: self.term.screen.help_matches(True), "help", timeout=.01)
+        self.term.write.assert_called_once_with("?")
+
     def test_shrinking_does_not_turn_a_reading_into_the_cpu_page(self):
         self.term.screen.resize(lines=40, columns=140)
         self.feed("\x1b[19;1H│" + " " * 44 + "CPU 10%")
