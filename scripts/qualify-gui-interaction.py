@@ -468,6 +468,7 @@ def qualify_appkit(binary, output, report, product_version, width=None):
         env = dict(os.environ, HOME=directory)
         env.pop("SD300_QUALIFICATION_WIDTH", None)
         report["architecture"] = os.uname().machine
+        report["startup_seconds"] = 15 if env.get("SD300_PROBE_STARTUP") == "1" else 0
         if width is not None:
             env["SD300_QUALIFICATION_WIDTH"] = str(width)
             report["window_width"] = width

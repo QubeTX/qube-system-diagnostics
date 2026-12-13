@@ -173,7 +173,7 @@ final class MonitorModel {
         + "hidden=\(hidden), pending=\(pending), refresh=\(needsRefresh)"
     }
     var pagePresented: (() -> Void)?
-    var processFrameReady: ((Double, Double, Double) -> Void)?
+    var processFrameReady: ((Double, Double, UInt64, Double, [String: Double]) -> Void)?
   #endif
   private var running = false
 
@@ -239,6 +239,7 @@ final class MonitorModel {
     #if QUALIFICATION
       let tickStarted = ProcessInfo.processInfo.systemUptime
       let workStart = MainLoopWork.shared.seconds
+      let cpuStart = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
     #endif
     pending = true
     needsRefresh = false
@@ -261,7 +262,7 @@ final class MonitorModel {
           switch result {
           case .success(let (page, tooltip, message)):
             #if QUALIFICATION
-              var processAppliedAt: Double?
+              var processApply: (Double, Double)?
             #endif
             if let page = page, page != self.page || section != self.section {
               let navigated = section != self.section
@@ -290,7 +291,7 @@ final class MonitorModel {
                 }
                 self.pagePresented?()
                 if section == .processes && !refresh && !navigated {
-                  processAppliedAt = ProcessInfo.processInfo.systemUptime
+                  processApply = (applying, ProcessInfo.processInfo.systemUptime)
                 }
               #endif
             }
@@ -300,8 +301,13 @@ final class MonitorModel {
             }
             if let message = message { self.notice = message }
             #if QUALIFICATION
-              if let applied = processAppliedAt {
-                self.processFrameReady?(tickStarted, workStart, applied)
+              if let (applying, applied) = processApply {
+                self.processFrameReady?(tickStarted, workStart, cpuStart, applied, [
+                  "queue": (samplingStarted - tickStarted) * 1_000_000,
+                  "sample": (sampled - samplingStarted) * 1_000_000,
+                  "delivery": (applying - sampled) * 1_000_000,
+                  "apply": (applied - applying) * 1_000_000,
+                ])
               }
             #endif
           case .failure(let error): self.notice = error.localizedDescription
