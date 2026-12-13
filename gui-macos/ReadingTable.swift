@@ -133,7 +133,8 @@ final class ReadingTable: NSObject, NSTableViewDataSource, NSTableViewDelegate {
   func makeView() -> NSScrollView {
     let table = NSTableView()
     table.usesAutomaticRowHeights = false
-    table.usesAlternatingRowBackgroundColors = true
+    // A striped table can stall the first long inventory while Metal compiles
+    // the background fill. Keep the native uniform backing and selection.
     table.allowsMultipleSelection = false
     table.identifier = NSUserInterfaceItemIdentifier("readings")
     table.setAccessibilityLabel("Diagnostic readings")

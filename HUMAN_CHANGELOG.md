@@ -13,6 +13,8 @@ The newest section describes the monitoring update and the evidence behind it.
 - Windows spends less effort grouping graphics activity from different apps, including on computers with two graphics cards.
 - The app waits for new readings and commands between updates. It skips extra processor details while hidden and keeps memory information up to date.
 - Windows and Linux prepare the Overview cards once when you need them. Switching back shows the latest readings.
+- Mac reading lists now use a plain background. This shortened the pause when opening Drivers on Apple Silicon. Some page changes still take longer than intended.
+- We checked the Windows installers and tried the update on a laptop with two graphics cards. Overall processor use varied on Windows. On the same laptop, the Linux terminal used less processor time when tracking a program with many threads.
 
 ## A native Mac monitor
 

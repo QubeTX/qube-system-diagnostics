@@ -12,9 +12,9 @@
 ## To-Do
 
 ## Active
-- [ ] **Restore original CPU and memory budgets after v4** - Measure 4.2.1 on Windows and native Linux with event-driven engine wakeups, Windows GPU aggregation and Linux process-level collection. (owner codex) #r17
+- [ ] **Restore original CPU and memory budgets after v4** - All six targets passed the release resource limits. Keep the original CPU goals open on Linux desktops and Mac terminals. (owner codex) #r17
 - [ ] **Qualify Apple Silicon and ship the native macOS interface** - 4.2.0 is live. Verified the public ARM64 CLI and universal app on the M6. Keep the remaining physical accessibility and PKG checks separate. (owner codex) #mac
-- [ ] **Restore original frame and input targets after v4** - Check Windows and Linux page changes and live frames on the new engine. Keep all Mac limits in force. (owner codex) #r16
+- [ ] **Restore original frame and input targets after v4** - Keep the plain Mac readings background. Other first views and some hosted Intel updates still miss the release timings. Recheck PR #20 before publication. (owner codex) #r16
 - [ ] **Replace SD-300 app/tray identity and fix Windows icon delivery** - PUBLIC in v3.1.3 with selected artwork, embedded Win32 identity, cross-platform packages, and update/uninstall proof; only the operator-visible Windows taskbar/Alt+Tab/tray appearance check remains (ms #v3n) (owner codex) #n7k
   - [x] Reconstruct the current artwork and Windows icon-delivery failure
     > Confirmed the managed updater installed icon.png; the executable resource and IMAGE_ICON runtime paths are the failures.
