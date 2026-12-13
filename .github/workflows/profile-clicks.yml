@@ -1,4 +1,4 @@
-name: Compare paired and queued Mac clicks
+name: Measure Mac page response after a production dashboard check
 on:
   push:
     branches: [codex/sd300-421-navigation-trace]
@@ -6,90 +6,65 @@ permissions:
   contents: read
   actions: read
 jobs:
-  build:
-    strategy:
-      fail-fast: false
-      matrix:
-        arch: [arm64, x86_64]
-    runs-on: ${{ matrix.arch == 'arm64' && 'macos-15' || 'macos-15-intel' }}
-    timeout-minutes: 14
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@v6
-        with:
-          run-id: 49094174178
-          name: interaction-build-macos-${{ matrix.arch }}
-          github-token: ${{ github.token }}
-          path: target/interaction
-      - uses: actions/setup-node@v6
-        with:
-          node-version: 24
-      - name: Build the two input paths in the same diagnostic app
-        env:
-          SD300_GUI_QUALIFICATION_AUTOMATION: "1"
-        run: |
-          set -euo pipefail
-          target=macos-${{ matrix.arch }}
-          bin="$PWD/target/native-gui-stage/$target-automation/app/zig-out/bin"
-          (cd target/interaction && tar -xf appkit.tar revision sd300 && test "$(cat revision)" = 94183eedfabfaace7605b766089c4718b70247bb)
-          test "$(uname -m)" = '${{ matrix.arch }}'
-          rustup toolchain install 1.95 --profile minimal
-          bash scripts/build-native-gui.sh "$target"
-          cp target/interaction/sd300 "$bin/"
-          test "$("$bin/sd300" --version)" = "sd300 4.2.1"
-          cd "$bin"
-          echo "$GITHUB_SHA" > revision
-          tar -cf "$RUNNER_TEMP/appkit.tar" revision sd300 sd300-gui libsd300_engine.dylib
-      - uses: actions/upload-artifact@v6
-        with:
-          name: diag-${{ matrix.arch }}
-          path: ${{ runner.temp }}/appkit.tar
-          if-no-files-found: error
   window:
-    needs: build
     strategy:
       fail-fast: false
       matrix:
         arch: [arm64, x86_64]
         width: [950, 1180]
     runs-on: ${{ matrix.arch == 'arm64' && 'macos-15' || 'macos-15-intel' }}
-    timeout-minutes: 6
+    timeout-minutes: 7
     steps:
       - uses: actions/checkout@v6
         with:
+          ref: 27d67a66105338840fa6542bd7533206ff08771a
           persist-credentials: false
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
       - uses: actions/download-artifact@v6
         with:
-          name: diag-${{ matrix.arch }}
+          run-id: 49105366560
+          name: interaction-build-macos-${{ matrix.arch }}
+          github-token: ${{ github.token }}
           path: target/interaction
-      - name: Verify the Mac build and test dependencies
+      - uses: actions/download-artifact@v6
+        with:
+          run-id: 49105366560
+          name: sd300-native-gui-macos-${{ matrix.arch }}
+          github-token: ${{ github.token }}
+          path: target/production
+      - name: Check the underlying builds and measurement tools
         run: |
+          set -euo pipefail
           python -m pip install --disable-pip-version-check 'psutil==7.2.2'
-          cd target/interaction
-          tar -xf appkit.tar
-          test "$(cat revision)" = "$GITHUB_SHA"
+          (cd target/interaction && tar -xf appkit.tar)
+          test "$(cat target/interaction/revision)" = "8e13b63c91a7d2712f559464c33a1eef1e63d473"
           test "$(uname -m)" = '${{ matrix.arch }}'
-      - name: First click sequence
+          bin="$PWD/target/production/target/native-gui-stage/macos-${{ matrix.arch }}/app/zig-out/bin"
+          chmod +x "$bin/sd300" "$bin/sd300-gui"
+          cmp target/interaction/sd300 "$bin/sd300"
+          cmp target/interaction/libsd300_engine.dylib "$bin/libsd300_engine.dylib"
+          echo "DASHBOARD=$bin/sd300-gui" >> "$GITHUB_ENV"
+          echo "BUILD_SHA=$(cat target/interaction/revision)" >> "$GITHUB_ENV"
+      - name: Measure the release app in its own process and home folder
         timeout-minutes: 2
-        env:
-          SD300_INPUT_PAIR: ${{ matrix.width == 950 && '1' || '0' }}
-        run: python scripts/qualify-gui-interaction.py target/interaction/sd300-gui --mac-width ${{ matrix.width }} --revision "$GITHUB_SHA" --output target/first.json
-      - name: Opposite input sequence on the same Mac
+        run: |
+          section=Overview
+          if [[ "${{ matrix.width }}" = 1180 ]]; then section=Processes; fi
+          python scripts/measure-gui-unix.py "$DASHBOARD" --revision "$BUILD_SHA" --section "$section" --seconds 30 --output target/resource.json
+      - name: Measure all first and later visits in a separate process
+        if: ${{ !cancelled() && env.BUILD_SHA != '' }}
         timeout-minutes: 2
-        if: ${{ !cancelled() }}
-        env:
-          SD300_INPUT_PAIR: ${{ matrix.width == 1180 && '1' || '0' }}
-        run: python scripts/qualify-gui-interaction.py target/interaction/sd300-gui --mac-width ${{ matrix.width }} --revision "$GITHUB_SHA" --output target/second.json
+        run: |
+          python scripts/qualify-gui-interaction.py target/interaction/sd300-gui \
+            --mac-width ${{ matrix.width }} --revision "$BUILD_SHA" \
+            --output target/window-${{ matrix.width }}.json
       - uses: actions/upload-artifact@v6
         if: always()
         with:
-          name: clicks-${{ matrix.arch }}-${{ matrix.width }}
+          name: ordered-${{ matrix.arch }}-${{ matrix.width }}
           path: |
-            target/first.json
-            target/second.json
+            target/window-*.json
+            target/resource.json
           if-no-files-found: error
