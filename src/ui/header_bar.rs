@@ -52,6 +52,8 @@ pub fn render(frame: &mut Frame, app: &App, area: Rect) {
             ),
             COLOR_WARN,
         )
+    } else if let Some(guidance) = &app.view.guidance {
+        (format!(" {guidance}"), COLOR_TEXT)
     } else {
         (format!(" {}", app.view.status), COLOR_MUTED)
     };

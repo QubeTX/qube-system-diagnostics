@@ -21,7 +21,9 @@ pub fn render(frame: &mut Frame, app: &App) {
                 let symbol = match cell.symbol() {
                     "│" | "┃" => "|",
                     "─" | "━" => "-",
-                    "╭" | "╮" | "╰" | "╯" | "┌" | "┐" | "└" | "┘" => "+",
+                    "╭" | "╮" | "╰" | "╯" | "┌" | "┐" | "└" | "┘" | "┏" | "┓" | "┗" | "┛" => {
+                        "+"
+                    }
                     "·" | "•" => ".",
                     "↑" => "^",
                     "↓" => "v",
@@ -178,15 +180,28 @@ fn render_content(frame: &mut Frame, app: &App) {
             .findings
             .iter()
             .flat_map(|finding| {
-                [
-                    ratatui::text::Line::from(format!("{}: {}", finding.severity, finding.title)),
-                    ratatui::text::Line::from(format!(
-                        "Evidence ({}): {}",
-                        finding.source, finding.evidence
-                    )),
-                    ratatui::text::Line::from(format!("Next: {}", finding.next_step)),
-                    ratatui::text::Line::from(""),
-                ]
+                use ratatui::text::Line;
+                let evidence = Line::from(format!(
+                    "Evidence ({}): {}",
+                    finding.source, finding.evidence
+                ));
+                let next = Line::from(format!("Next: {}", finding.next_step));
+                if app.mode == Some(crate::types::DiagnosticMode::User) {
+                    let title = crate::presentation::user_finding(finding).0;
+                    [
+                        Line::from(format!("{title} ({})", finding.severity)),
+                        next,
+                        evidence,
+                        Line::default(),
+                    ]
+                } else {
+                    [
+                        Line::from(format!("{}: {}", finding.severity, finding.title)),
+                        evidence,
+                        next,
+                        Line::default(),
+                    ]
+                }
             })
             .collect::<Vec<_>>();
         frame.render_widget(ratatui::widgets::Clear, chunks[1]);
@@ -245,8 +260,151 @@ fn render_too_small(frame: &mut Frame) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::collectors::{processes::ProcessInfo, sampling::SampleMeta};
+    use crate::observation::Observation;
     use crate::types::{DiagnosticMode, Section};
     use ratatui::{backend::TestBackend, Terminal};
+
+    fn dashboard(app: &mut App, width: u16) -> Vec<String> {
+        app.prepare_view();
+        let mut terminal = Terminal::new(TestBackend::new(width, 24)).unwrap();
+        terminal.draw(|frame| render(frame, app)).unwrap();
+        terminal
+            .backend()
+            .buffer()
+            .content()
+            .chunks(width as usize)
+            .map(|row| row.iter().map(|cell| cell.symbol()).collect())
+            .collect()
+    }
+
+    fn monitoring() -> App {
+        let mut app = App::new(Some(DiagnosticMode::User));
+        app.snapshot.memory.total_bytes = 1024;
+        app.snapshot.samples.insert(
+            "fast".into(),
+            SampleMeta {
+                sequence: 2,
+                captured_unix_ms: app.presentation_time_ms,
+                expected_interval_ms: 1000,
+                observation: Observation::available("fixture"),
+                ..Default::default()
+            },
+        );
+        app
+    }
+
+    #[test]
+    fn guidance_uses_findings_and_keeps_missing_readings_and_capture_details() {
+        let mut app = monitoring();
+        let header = &dashboard(&mut app, 80)[1];
+        assert!(header.contains("No processor or memory alerts") && header.contains("Press 7"));
+        app.snapshot
+            .drivers
+            .observations
+            .push(Observation::unsupported("fixture", "No device data"));
+        app.findings = crate::findings::for_snapshot(&app.snapshot);
+        let lines = dashboard(&mut app, 80);
+        assert!(lines[1].contains("Press F") && lines[11].contains("Unsupported"));
+        assert!(app.view.inspector[1].contains("Press 9"));
+        assert!(app
+            .view
+            .inspector
+            .iter()
+            .any(|s| s.contains("No device data")));
+        app.snapshot.memory.used_bytes = 1000;
+        app.findings = crate::findings::for_snapshot(&app.snapshot);
+        app.filter = "device".into();
+        let lines = dashboard(&mut app, 80);
+        assert!(lines[1].contains("Memory is almost full. Press 7, then M"));
+        assert!(!lines[1].contains("sample"));
+        app.paused_at = Some(app.presentation_time_ms);
+        assert!(dashboard(&mut app, 80)[1].contains("PAUSED at"));
+        app.paused_at = None;
+        app.mode = Some(DiagnosticMode::Technician);
+        assert!(dashboard(&mut app, 80)[1].contains("fixture · sample 2"));
+        app.mode = Some(DiagnosticMode::User);
+        app.findings.clear();
+        app.presentation_time_ms += 4000;
+        assert!(dashboard(&mut app, 80)[1].contains("out of date"));
+        app.snapshot.samples.clear();
+        assert!(dashboard(&mut app, 80)[1].contains("Waiting"));
+    }
+
+    #[test]
+    fn process_columns_keep_full_names_or_both_ends_and_separate_readings() {
+        let mut app = monitoring();
+        app.current_section = Section::Processes;
+        let name = "com.apple.WebKit.WebContent.Renderer";
+        app.snapshot.processes.list.push(ProcessInfo {
+            name: name.into(),
+            friendly_name: name.into(),
+            pid: 12345,
+            cpu_observation: Observation::available("cpu"),
+            cpu_percent: 125.3,
+            memory_observation: Observation::available("memory"),
+            memory_bytes: 1024,
+            ..Default::default()
+        });
+        for width in [80, 119, 120, 140] {
+            let lines = dashboard(&mut app, width);
+            let row = &lines[11];
+            assert!(
+                row.contains(&format!("{name} "))
+                    && row.contains("125.3% CPU ")
+                    && row.contains("1.0 KiB · PID 12345"),
+                "{row}"
+            );
+        }
+        app.mode = Some(DiagnosticMode::Technician);
+        let long = "監視👩‍💻com.example.application.very-long-hidden-middle-text-worker-93";
+        let process = &mut app.snapshot.processes.list[0];
+        process.name = long.into();
+        process.cpu_observation = Observation::default();
+        process.memory_observation = Observation::default();
+        process.pid = u32::MAX;
+        app.view.selected_id = None;
+        app.filter = "hidden-middle".into();
+        let lines = dashboard(&mut app, 80);
+        let row = &lines[11];
+        assert!(
+            row.contains('監')
+                && row.contains('視')
+                && row.contains("👩‍💻")
+                && row.contains('…')
+                && row.contains("worker-93 "),
+            "{row}"
+        );
+        assert!(
+            row.contains("Unavailable CPU Memory unavailable · PID 4294967295"),
+            "{row}"
+        );
+        assert_eq!(app.view.inspector[0], long);
+        app.preferences.ascii = true;
+        let lines = dashboard(&mut app, 80);
+        assert!(lines[11].contains("...") && lines[11].contains("worker-93"));
+    }
+
+    #[test]
+    fn focus_is_visible_without_color_and_filter_editing_takes_precedence() {
+        let mut app = monitoring();
+        app.preferences.ascii = true;
+        app.preferences.no_color = true;
+        for width in [80, 120] {
+            app.show_inspector = false;
+            app.editing_filter = false;
+            let lines = dashboard(&mut app, width);
+            assert!(!lines[10].contains("FOCUSED"));
+            assert_eq!(lines[10].contains("Enter to focus"), width == 120);
+            app.show_inspector = true;
+            let lines = dashboard(&mut app, width);
+            assert!(lines[10].contains("Inspector [FOCUSED]") && !lines[10].contains('?'));
+            assert!(lines[22].contains("j/k scroll") && lines[22].contains("Enter/Esc back"));
+            app.editing_filter = true;
+            let lines = dashboard(&mut app, width);
+            assert!(!lines[10].contains("FOCUSED") && lines[22].contains("Enter apply"));
+        }
+    }
 
     #[test]
     fn renders_every_populated_section_in_both_modes_at_minimum_size() {

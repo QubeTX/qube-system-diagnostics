@@ -1721,7 +1721,7 @@ mod tests {
             serde_json::from_slice(&buffer[..required - 1]).expect("valid metadata JSON");
         assert_eq!(metadata["abi_version"], ABI_VERSION);
         assert_eq!(metadata["schema_version"], SCHEMA_VERSION);
-        assert_eq!(metadata["product_version"], "4.2.1");
+        assert_eq!(metadata["product_version"], "4.2.2");
     }
 
     #[test]

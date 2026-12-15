@@ -11,6 +11,7 @@
 ## To-Do
 
 ## Active
+- [ ] **Clarify the SD-300 terminal dashboard and ship 4.2.2** - Local tests passed. Verify branch CI and Windows installers before deploying. (owner codex) #ux4
 - [ ] **Restore original CPU and memory budgets after v4** - The 18 full checks passed on 11d8e3f. Keep the original misses and archive the public artifact checks. (owner codex) #r17
 - [ ] **Qualify Apple Silicon and ship the native macOS interface** - The M6 and installer tests passed. Track release qualification and test the signed app update. (owner codex) #mac
 - [ ] **Restore original frame and input targets after v4** - Check all 170 actions per hosted Mac window under ADR 0032. Keep the physical results and old hosted failures. (owner codex) #r16

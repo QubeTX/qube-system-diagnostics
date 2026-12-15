@@ -2,6 +2,13 @@
 
 All notable changes to SD-300 will be documented in this file.
 
+## 4.2.2
+
+- Lead the User Mode terminal with a short status and next step. Overview uses the shared findings even while filtering, distinguishes incomplete checks from resource pressure, and prioritizes critical drive warnings. Keep capture metadata in the inspector and Technician header.
+- Size process columns from visible CPU, memory and PID values. Reserve a gap between columns, preserve both ends of overflow names and keep full names available for live filtering and inspection.
+- Mark focused inspectors with a labeled, high-contrast border and scroll and return shortcuts. Keep preview, filter editing and keyboard focus distinct in compact, wide, ASCII and color-free layouts.
+- Add terminal rendering regressions for missing readings, filtered findings, wide characters, large PIDs and the transition to a persistent inspector.
+
 ## 4.2.1
 
 - Record [Windows qualification](https://github.com/QubeTX/qube-system-diagnostics/actions/runs/49165815390) and all 18 passing resource tests on 11d8e3f. A repeated [wide Intel timing failure](https://github.com/QubeTX/qube-system-diagnostics/actions/runs/49165811543) moved between pages. Use [ADR 0032](docs/adr/0032-hosted-mac-window-samples.md) to evaluate 170 actions per hosted Mac window. Keep the previous and physical verdicts, per-mode checks, every functional requirement and the original CPU and memory goals.
