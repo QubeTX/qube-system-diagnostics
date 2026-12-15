@@ -11,10 +11,9 @@
 ## To-Do
 
 ## Active
-- [ ] **Clarify the SD-300 terminal dashboard and ship 4.2.2** - Local tests passed. Verify branch CI and Windows installers before deploying. (owner codex) #ux4
-- [ ] **Restore original CPU and memory budgets after v4** - The 18 full checks passed on 11d8e3f. Keep the original misses and archive the public artifact checks. (owner codex) #r17
-- [ ] **Qualify Apple Silicon and ship the native macOS interface** - The M6 and installer tests passed. Track release qualification and test the signed app update. (owner codex) #mac
-- [ ] **Restore original frame and input targets after v4** - Check all 170 actions per hosted Mac window under ADR 0032. Keep the physical results and old hosted failures. (owner codex) #r16
+- [ ] **Restore original CPU and memory budgets after v4** - All 18 resource checks passed for 4.2.2. Keep the original CPU misses open. (owner codex) #r17
+- [ ] **Qualify Apple Silicon and ship the native macOS interface** - The signed 4.2.2 public downloads passed isolated Mac install and repair. The existing installation stayed at 4.2.1. (owner codex) #mac
+- [ ] **Restore original frame and input targets after v4** - All release windows passed ADR 0032. Retain the compact Intel timing misses against the stricter local goals. (owner codex) #r16
 - [ ] **Replace SD-300 app/tray identity and fix Windows icon delivery** - PUBLIC in v3.1.3 with selected artwork, embedded Win32 identity, cross-platform packages, and update/uninstall proof; only the operator-visible Windows taskbar/Alt+Tab/tray appearance check remains (ms #v3n) (owner codex) #n7k
   - [x] Reconstruct the current artwork and Windows icon-delivery failure
     > Confirmed the managed updater installed icon.png; the executable resource and IMAGE_ICON runtime paths are the failures.
@@ -31,6 +30,7 @@
   - [ ] Qualify toggle, close, reopen, tooltip, update, and tray Quit behavior
 
 ## Done
+- [x] **Clarify the SD-300 terminal dashboard and ship 4.2.2** - Published 5cbcf2b via PR #23. Verified public downloads, migration and installer lifecycle. (done 2026-12-14) (owner codex) #ux4
 - [x] **Retire the two-hour Windows test** - Short checks supersede the old v3 request under ADR 0028. No long-run result is claimed. (ms #v3n) #sok
 
 - [x] **Build a clear gamer-focused system overview** - PUBLIC 4.1.0 from 1d66a46; all native/install/public checks pass under ADR 0025, local managed update and installed UI verified; original performance/display follow-up retained in r16/r17/ext (done 2026-09-29) #ov6

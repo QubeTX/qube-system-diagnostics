@@ -4,6 +4,8 @@ All notable changes to SD-300 will be documented in this file.
 
 ## 4.2.2
 
+- [Published 4.2.2](https://github.com/QubeTX/qube-system-diagnostics/releases/tag/v4.2.2) from 5cbcf2b after [release CI](https://github.com/QubeTX/qube-system-diagnostics/actions/runs/49440186836). Verified 59 public digests, 26 attestations, Mac install and repair, and the published crate at four terminal widths. The initial Linux updater could not resolve the new crate. The [public migration replay](https://github.com/QubeTX/qube-system-diagnostics/actions/runs/49446220800) passed from 2.0.6. All release limits passed. Some hosted Mac and Linux CPU readings and compact Intel Mac timings exceeded the stricter original goals.
+
 - Lead the User Mode terminal with a short status and next step. Overview uses the shared findings even while filtering, distinguishes incomplete checks from resource pressure, and prioritizes critical drive warnings. Keep capture metadata in the inspector and Technician header.
 - Size process columns from visible CPU, memory and PID values. Reserve a gap between columns, preserve both ends of overflow names and keep full names available for live filtering and inspection.
 - Mark focused inspectors with a labeled, high-contrast border and scroll and return shortcuts. Keep preview, filter editing and keyboard focus distinct in compact, wide, ASCII and color-free layouts.

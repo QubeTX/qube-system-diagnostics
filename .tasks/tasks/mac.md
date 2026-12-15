@@ -14,6 +14,8 @@ The documented physical checklist passes on at least one real Mac.
 
 ## Verification
 
+- 2026-12-14 — The [universal package](https://github.com/QubeTX/qube-system-diagnostics/actions/runs/49441940965) passed on both architectures. Public package and app archive matched the verified signed and notarized candidate. In an isolated home on the M6, app self-test, current update, missing-engine repair, export retention and uninstall passed.
+
 - 2026-12-13 — On 11d8e3f, both Windows installer jobs passed in [49165815390](https://github.com/QubeTX/qube-system-diagnostics/actions/runs/49165815390). Verified Global and Corporate MSI and EXE, rollback, migration from 2.0.6 and the six package checksums. Each Windows build matched its own manifest. The Linux packages had 522 regular files, including 516 runtime inventory entries. The GNU packaged GUI and engine code matched the staged files used for timing. The musl artifact only contained the package and checksum.
 
 - 2026-12-13 — 11d8e3f, M6. A clean release build reproduced the measured CLI byte for byte (c58f336b3ce6). The real CLI and the installation check declined to launch with a missing, empty, directory or broken-link engine, or a missing executable. A complete bundle passed its live self-test. The scanner returned 95 sourced temperatures plus a 32.85 °C drive, a stopped fan, five storage volumes and 25 capabilities. Both schemas passed.
@@ -124,9 +126,11 @@ The documented physical checklist passes on at least one real Mac.
 
 ## Status
 
-The M6 and installer tests passed. Track release qualification and test the signed app update.
+The signed 4.2.2 public downloads passed isolated Mac install and repair. The existing installation stayed at 4.2.1.
 
 ## Activity
+
+- 2026-12-14 — Checked public 5cbcf2b binaries against the release and confirmed the existing CLI, app and engine kept their hashes. The isolated test covers same-version repair. An in-place upgrade of the existing Mac installation remains separate. (agent: codex)
 
 - 2026-12-13 — 11d8e3f, qualification-only Windows installers. The Windows handoff concerns 4086031, not the published package. Recheck the signed app and real update path on the M6 using the public files.
 

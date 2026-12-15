@@ -12,6 +12,8 @@ The newest section describes the monitoring update and the evidence behind it.
 
 ### Behind the scenes
 
+- We checked the public downloads, tested a Mac repair and confirmed that an older Linux installation can upgrade. Some test machines used more processor time or drew screens more slowly than we originally aimed for. All met the release requirements.
+
 - New checks cover narrow and wide windows, missing readings, names in different languages and warnings that should stay visible while you search.
 
 ## Less background work while monitoring
