@@ -22,6 +22,12 @@ to show the newest capture. F explains findings and their evidence. Process sort
 c (CPU), M (memory), p (PID), n (name), with s reversing direction. Esc closes transient
 panels or clears a filter before quitting. Charts preserve unobserved intervals as gaps.
 
+User Mode leads with a status and a suggested next step. The Overview keeps important
+findings visible while you filter the list. On Processes, a shortened name shows both
+ends. Search still matches the full name. Press Enter to read it in the inspector.
+The **[FOCUSED]** label means the scroll keys now move through the details.
+Enter or Esc returns to the list. Technician Mode keeps sample timing in the header.
+
 Optional terminal preferences live in the settings document's independent `tui` object:
 `mouse_enabled` (false), `reduced_motion` (true), `ascii` (false), `no_color` (false).
 `NO_COLOR`, `SD300_ASCII`, and `TERM=dumb` are also honored. GUI preferences do not change

@@ -1,10 +1,10 @@
-use crate::{app::App, ui::common::*};
+use crate::{app::App, types::Section, ui::common::*};
 use ratatui::{
     buffer::Buffer,
     layout::{Constraint, Layout, Rect},
     style::{Modifier, Style},
     text::{Line, Span},
-    widgets::{Block, Clear, Paragraph, Widget, Wrap},
+    widgets::{Block, BorderType, Clear, Paragraph, Widget, Wrap},
     Frame,
 };
 
@@ -55,7 +55,10 @@ pub fn render(frame: &mut Frame, app: &App, area: Rect) {
             charts[1],
         );
     }
-    let panes = Layout::horizontal(if wide {
+    let panes = Layout::horizontal(if wide && app.current_section == Section::Processes {
+        // Keep at least the compact table width when the preview first appears.
+        vec![Constraint::Min(80), Constraint::Percentage(36)]
+    } else if wide {
         vec![Constraint::Percentage(60), Constraint::Percentage(40)]
     } else {
         vec![Constraint::Percentage(100)]
@@ -69,25 +72,32 @@ pub fn render(frame: &mut Frame, app: &App, area: Rect) {
         frame.render_widget(Clear, parts[2]);
         render_inspector(frame, app, parts[2]);
     }
+    let pause = if app.paused_at.is_some() {
+        "resume"
+    } else {
+        "pause"
+    };
+    let focused = app.show_inspector && !app.editing_filter;
     let controls = if app.editing_filter {
         format!(" /{}█  Enter apply · Esc clear", app.filter)
+    } else if focused {
+        format!(" j/k scroll   PgUp/PgDn page   Enter/Esc back to list   Space {pause}   / filter")
     } else {
         format!(
-            " / filter{}   Enter inspect   Space {}   F findings   ? help",
+            " / filter{}   Enter inspect   Space {pause}   F findings   ? help",
             if app.filter.is_empty() {
                 String::new()
             } else {
                 format!(": {}", app.filter)
-            },
-            if app.paused_at.is_some() {
-                "resume"
-            } else {
-                "pause"
             }
         )
     };
     frame.render_widget(
-        Paragraph::new(controls).style(Style::default().fg(COLOR_MUTED)),
+        Paragraph::new(controls).style(Style::default().fg(if focused {
+            COLOR_ACCENT
+        } else {
+            COLOR_MUTED
+        })),
         parts[3],
     );
 }
@@ -114,14 +124,33 @@ fn render_rows(frame: &mut Frame, app: &App, area: Rect) {
         );
         return;
     }
-    for (offset, row) in app.view.rows.iter().skip(start).take(height).enumerate() {
-        let rect = Rect::new(inner.x, inner.y + offset as u16, inner.width, 1);
-        let widths = Layout::horizontal([
+    let visible = &app.view.rows[start..(start + height).min(app.view.rows.len())];
+    let processes = app.current_section == Section::Processes;
+    let columns = if processes {
+        // Size the two readings once for the visible page, including unavailable
+        // labels and large PIDs. Leave the remaining cells for the name.
+        let (cpu, memory_pid) = visible.iter().fold((10, 21), |(cpu, memory_pid), row| {
+            (
+                cpu.max(Span::raw(&row.value).width()),
+                memory_pid.max(Span::raw(&row.state).width()),
+            )
+        });
+        [
+            Constraint::Fill(1),
+            Constraint::Length(cpu as u16),
+            Constraint::Length(memory_pid as u16),
+        ]
+    } else {
+        [
             Constraint::Percentage(39),
             Constraint::Percentage(25),
             Constraint::Percentage(36),
-        ])
-        .split(rect);
+        ]
+    };
+    let columns = Layout::horizontal(columns).spacing(1).areas::<3>(inner);
+    for (offset, row) in visible.iter().enumerate() {
+        let [name, value, state] =
+            columns.map(|col| Rect::new(col.x, inner.y + offset as u16, col.width, 1));
         let selected = !app.view.selection_lost && start + offset == app.view.selected;
         let style = if selected {
             Style::default()
@@ -131,19 +160,35 @@ fn render_rows(frame: &mut Frame, app: &App, area: Rect) {
         } else {
             Style::default().fg(COLOR_TEXT)
         };
-        frame.render_widget(
-            Paragraph::new(format!("{} {}", if selected { ">" } else { " " }, row.name))
-                .style(style),
-            widths[0],
-        );
-        frame.render_widget(Paragraph::new(row.value.as_str()).style(style), widths[1]);
+        let label = Line::from(vec![
+            Span::raw(if selected { "> " } else { "  " }),
+            Span::raw(&row.name),
+        ])
+        .style(style);
+        if processes && label.width() > name.width as usize {
+            // Let Ratatui clip each end on display-cell boundaries. The full
+            // string remains intact for filtering, selection and inspection.
+            let ellipsis = if app.preferences.ascii { "..." } else { "…" };
+            let [head, mark, tail] = Layout::horizontal([
+                Constraint::Fill(1),
+                Constraint::Length(if app.preferences.ascii { 3 } else { 1 }),
+                Constraint::Fill(1),
+            ])
+            .areas(name);
+            frame.render_widget(&label, head);
+            frame.render_widget(Span::styled(ellipsis, style), mark);
+            frame.render_widget(label.right_aligned(), tail);
+        } else {
+            frame.render_widget(label, name);
+        }
+        frame.render_widget(Paragraph::new(row.value.as_str()).style(style), value);
         frame.render_widget(
             Paragraph::new(row.state.as_str()).style(if selected {
                 style
             } else {
                 Style::default().fg(COLOR_MUTED)
             }),
-            widths[2],
+            state,
         );
     }
 }
@@ -159,16 +204,27 @@ fn render_inspector(frame: &mut Frame, app: &App, area: Rect) {
         app.view.status.as_str(),
         Style::default().fg(COLOR_MUTED),
     )));
+    let block = if app.show_inspector && !app.editing_filter {
+        content_block("Inspector [FOCUSED] · Esc back")
+            .border_type(BorderType::Thick)
+            .border_style(Style::default().fg(COLOR_ACCENT))
+            .title_style(
+                Style::default()
+                    .fg(COLOR_HIGHLIGHT_BG)
+                    .bg(COLOR_ACCENT)
+                    .add_modifier(Modifier::BOLD),
+            )
+    } else if app.editing_filter {
+        sub_block("Inspector · filtering")
+    } else {
+        sub_block("Inspector · Enter to focus")
+    };
     frame.render_widget(
         Paragraph::new(lines)
             .wrap(Wrap { trim: true })
             .scroll((app.inspector_scroll, 0))
             .style(Style::default().fg(COLOR_TEXT))
-            .block(content_block(if app.show_inspector {
-                "Inspector · j/k scroll · Enter/Esc close"
-            } else {
-                "Inspector · Enter to focus"
-            })),
+            .block(block),
         area,
     );
 }

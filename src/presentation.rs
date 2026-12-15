@@ -1,7 +1,8 @@
 //! Prepared terminal presentation. Inventory work never happens inside a draw call.
 use crate::{
     app::App,
-    observation::Observation,
+    findings::{Finding, FindingKind},
+    observation::{Observation, ObservationStatus},
     types::{DiagnosticMode, ProcessSortKey, Section},
     ui::common::{format_bytes, format_temp, format_throughput},
 };
@@ -22,6 +23,7 @@ pub struct Presentation {
     pub secondary_max: Option<f64>,
     pub total: usize,
     pub status: String,
+    pub guidance: Option<String>,
     pub selection_lost: bool,
 }
 pub struct ViewRow {
@@ -92,6 +94,113 @@ fn fresh(app: &App, lane: &str) -> bool {
         .get(lane)
         .is_some_and(|s| s.observation.is_available() && !s.is_stale_at(app.presentation_time_ms))
 }
+
+// Keep the short label usable in a compact row and the combined message on
+// one header line. The original evidence stays available in both modes.
+pub(crate) fn user_finding(finding: &Finding) -> (&'static str, &'static str) {
+    match finding.kind {
+        FindingKind::HardwareFault if finding.severity == "critical" => (
+            "A drive may be failing",
+            "Back up your files now. Press F for details.",
+        ),
+        FindingKind::HardwareFault => (
+            "A drive reported a warning",
+            "Check your backups and press F for details.",
+        ),
+        FindingKind::ResourcePressure if finding.id == "memory-pressure" => (
+            "Memory is almost full",
+            "Press 7, then M to see which apps use the most.",
+        ),
+        FindingKind::ResourcePressure if finding.id == "cpu-pressure" => (
+            "The processor is busy",
+            "Press 7, then c to see which apps stay busy.",
+        ),
+        FindingKind::ResourcePressure => ("Resources are in demand", "Press F for details."),
+        FindingKind::ConnectivityObservation => (
+            "Check your connection",
+            "Press N to review the network results.",
+        ),
+        FindingKind::IncompleteObservation => match finding.id.as_str() {
+            "observation:device-inventory" => (
+                "Device details incomplete",
+                "Press 9 to see which details are missing.",
+            ),
+            "observation:network-rates" => (
+                "Network rates unavailable",
+                "Press 6 to check individual connections.",
+            ),
+            "process-inventory" => (
+                "Some apps may be missing",
+                "Press 7 to review the list or r to retry.",
+            ),
+            _ => ("Some readings are missing", "Press r to retry the checks."),
+        },
+    }
+}
+
+fn user_guidance(app: &App, lane: &str) -> String {
+    if app.current_section == Section::Overview {
+        // Use the shared findings, independent of table filtering or selection.
+        let priority = app
+            .findings
+            .iter()
+            .find(|f| f.severity == "critical")
+            .or_else(|| {
+                app.findings
+                    .iter()
+                    .find(|f| f.kind != FindingKind::IncompleteObservation)
+            });
+        if let Some(finding) = priority {
+            let (status, next) = user_finding(finding);
+            return format!("{status}. {next}");
+        }
+        if app.snapshot.drivers.attention_devices().next().is_some() {
+            return "A device needs attention. Press 9 to review the device list.".into();
+        }
+    }
+    let Some(sample) = app.snapshot.samples.get(lane) else {
+        return "Waiting for the first readings. You can switch tabs while you wait.".into();
+    };
+    if !sample.observation.is_available() {
+        return match sample.observation.status {
+            ObservationStatus::Unsupported => {
+                "Unsupported on this system. Press Enter for details."
+            }
+            ObservationStatus::PermissionDenied => {
+                "Permission denied for this check. Press Enter for details."
+            }
+            ObservationStatus::Contradictory => {
+                "Readings disagree. Press Enter to review the details."
+            }
+            _ => "Some readings are unavailable. Press r to try again.",
+        }
+        .into();
+    }
+    if sample.is_stale_at(app.presentation_time_ms) {
+        return "These readings may be out of date. Press r to refresh them.".into();
+    }
+    match app.current_section {
+        Section::Overview if app.snapshot.memory.total_bytes == 0 => {
+            "Memory use is unavailable. Press 3 for details or r to retry."
+        }
+        Section::Overview if !app.findings.is_empty() => {
+            "No processor or memory alerts. Press F to see what couldn't be checked."
+        }
+        Section::Overview => {
+            "No processor or memory alerts. Press 7 to see what your apps are using."
+        }
+        Section::Processes => "Running apps and system tasks. The inspector shows each full name.",
+        Section::Cpu => "Processor activity. Press 7 to see which apps are doing the most work.",
+        Section::Memory => "Memory use. Press 7, then M to find the apps using the most memory.",
+        Section::Disk => "Drive space and activity. Select a drive and press Enter for details.",
+        Section::Network => "Network activity. Select a connection and press Enter for details.",
+        Section::Gpu => "Graphics activity. Press Enter to see which readings are available.",
+        Section::Thermals => "Temperature and cooling. Press Enter to learn about a reading.",
+        Section::Drivers => "Devices and drivers. Press Enter to see what the system reported.",
+    }
+    .into()
+}
+
 impl Presentation {
     pub fn prepare(app: &App) -> Self {
         let s = &app.snapshot;
@@ -133,7 +242,11 @@ impl Presentation {
                 for (i, f) in app.findings.iter().enumerate() {
                     add(
                         f.id.clone(),
-                        f.title.clone(),
+                        if app.mode == Some(DiagnosticMode::User) {
+                            user_finding(f).0.into()
+                        } else {
+                            f.title.clone()
+                        },
                         f.severity.clone(),
                         f.evidence.clone(),
                         Target::Finding(i),
@@ -144,7 +257,11 @@ impl Presentation {
                         "findings:empty".into(),
                         "No current findings".into(),
                         "Observing".into(),
-                        "This does not certify hardware health".into(),
+                        if app.mode == Some(DiagnosticMode::User) {
+                            "Based on available readings".into()
+                        } else {
+                            "This does not certify hardware health".into()
+                        },
                         Target::System,
                     );
                 }
@@ -615,6 +732,7 @@ impl Presentation {
                 r.name.to_lowercase().contains(&filter)
                     || r.value.to_lowercase().contains(&filter)
                     || r.state.to_lowercase().contains(&filter)
+                    || matches!(r.target, Target::Finding(i) if app.findings[i].title.to_lowercase().contains(&filter))
             });
         }
         if app.current_section == Section::Processes {
@@ -643,8 +761,16 @@ impl Presentation {
             v.inspector.push("The selected process ended or is no longer visible. Select another row to inspect it.".into());
         } else if let Some(row) = v.rows.get(v.selected) {
             v.inspector.push(row.name.clone());
-            v.inspector.push(format!("{} · {}", row.value, row.state));
-            v.inspector.push(String::new());
+            if let (Some(DiagnosticMode::User), Target::Finding(i)) = (app.mode, row.target) {
+                let f = &app.findings[i];
+                v.inspector.push(user_finding(f).1.into());
+                v.inspector.push(String::new());
+                v.inspector.push(format!("{} · {}", f.title, f.severity));
+                v.inspector.push(f.evidence.clone());
+            } else {
+                v.inspector.push(format!("{} · {}", row.value, row.state));
+                v.inspector.push(String::new());
+            }
             if app.mode == Some(DiagnosticMode::Technician) {
                 let data = match row.target {
                     Target::Process(i) => {
@@ -702,9 +828,15 @@ impl Presentation {
                     Target::Diagnostics => json!(s.network_diag),
                 };
                 flatten(&mut v.inspector, "", &data, 0);
-            } else {
+                if let Target::Finding(i) = row.target {
+                    let f = &app.findings[i];
+                    v.inspector.push(format!("Evidence: {}", f.evidence));
+                    v.inspector.push(format!("Next step: {}", f.next_step));
+                }
+            } else if !matches!(row.target, Target::Finding(_)) {
                 v.inspector.push(match row.target {
-                    Target::Process(_)=>"CPU describes processor demand. Memory describes the space used by this application. Missing readings may require additional permissions.",
+                    Target::Process(_)=>"CPU shows how busy this app is. Memory shows how much space it uses while running.",
+                    Target::System if app.current_section == Section::Overview => "Press 7 to see which apps are using the most processor time or memory.",
                     Target::Cpu(_)=>"A busy logical processor shows work being performed. Sustained demand can explain slowness; usage alone is not evidence of hardware failure.",
                     Target::Gpu(_)=>"Temperature, load and memory are separate readings. A missing field does not mean the graphics adapter is idle. Shared memory belongs to the system.",
                     Target::Drive(_)=>"Health comes from the drive or operating-system provider. Inspect reported warnings and verify backups before further testing.",
@@ -730,11 +862,6 @@ impl Presentation {
                     }
                     _ => {}
                 }
-            }
-            if let Target::Finding(i) = row.target {
-                let f = &app.findings[i];
-                v.inspector.push(format!("Evidence: {}", f.evidence));
-                v.inspector.push(format!("Next step: {}", f.next_step));
             }
         } else {
             v.inspector.push(
@@ -815,6 +942,9 @@ impl Presentation {
         v.secondary_max = max;
         if !fresh(app, lane) && s.samples.contains_key(lane) {
             v.status = format!("STALE / INCOMPLETE · {}", v.status);
+        }
+        if app.mode == Some(DiagnosticMode::User) {
+            v.guidance = Some(user_guidance(app, lane));
         }
 
         v

@@ -4,6 +4,16 @@ A plain-English companion to [CHANGELOG.md](./CHANGELOG.md). It explains what ch
 
 The newest section describes the monitoring update and the evidence behind it.
 
+## A clearer terminal dashboard
+
+- User Mode starts with what SD-300 found and what you can do next. You can still see which checks were unavailable and why.
+- App names have more room. When a name is too long, you can see its beginning and ending, search the full name or press Enter to read it.
+- The inspector now tells you when it has keyboard focus, how to scroll and how to return to the list. You can see this even with color turned off.
+
+### Behind the scenes
+
+- New checks cover narrow and wide windows, missing readings, names in different languages and warnings that should stay visible while you search.
+
 ## Less background work while monitoring
 
 - The Mac app reuses familiar icons as you move between pages, so it has less work to do on each visit.
