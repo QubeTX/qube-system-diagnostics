@@ -8,7 +8,7 @@ The newest section describes the monitoring update and the evidence behind it.
 
 ### Behind the scenes
 
-- The team can see work in progress across separate checkouts and open the project board offline.
+- The team’s task board opens when work starts. You can choose which view opens first or ask an agent to set it for you.
 
 ## A clearer terminal dashboard
 
