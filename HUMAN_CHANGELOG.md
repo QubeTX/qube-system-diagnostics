@@ -4,6 +4,12 @@ A plain-English companion to [CHANGELOG.md](./CHANGELOG.md). It explains what ch
 
 The newest section describes the monitoring update and the evidence behind it.
 
+## Project maintenance
+
+### Behind the scenes
+
+- The team can see work in progress across separate checkouts and open the project board offline.
+
 ## A clearer terminal dashboard
 
 - User Mode starts with what SD-300 found and what you can do next. You can still see which checks were unavailable and why.

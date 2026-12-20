@@ -21,7 +21,7 @@ process.stdin.on('end', () => {
   let dir = input.cwd;
   for (;;) {
     const board = path.join(dir, '.tasks', 'board-server.mjs');
-    if (fs.existsSync(board) && fs.existsSync(path.join(dir, '.tasks', 'TASKS.md'))) {
+    if (fs.existsSync(board) && (fs.existsSync(path.join(dir, '.tasks', 'TASKS.md')) || fs.existsSync(path.join(dir, '.tasks', 'board-project.mjs')))) {
       const result = spawnSync(process.execPath, [board, 'hook', process.argv[3]], {
         input: raw, encoding: 'utf8', windowsHide: true, timeout: 15000,
         cwd: dir, env: { ...process.env, SHAUGHV_TASKS_HOOK_HOST: process.argv[2] },
@@ -31,7 +31,7 @@ process.stdin.on('end', () => {
       process.exit(result.error ? 1 : result.status ?? 1);
     }
     const parent = path.dirname(dir);
-    if (parent === dir) process.exit(0);
+    if (parent === dir || fs.existsSync(path.join(dir, '.git'))) process.exit(0);
     dir = parent;
   }
 });

@@ -2,6 +2,12 @@
 
 All notable changes to SD-300 will be documented in this file.
 
+## Unreleased
+
+### Behind the scenes
+
+- Upgrade the project-local SHAUGHV Tasks skills, hooks and shared board to 1.8.1 with verified release checks and pinned offline display assets. Existing task records and diagnostic binaries are unchanged.
+
 ## 4.2.2
 
 - [Published 4.2.2](https://github.com/QubeTX/qube-system-diagnostics/releases/tag/v4.2.2) from 5cbcf2b after [release CI](https://github.com/QubeTX/qube-system-diagnostics/actions/runs/49440186836). Verified 59 public digests, 26 attestations, Mac install and repair, and the published crate at four terminal widths. The initial Linux updater could not resolve the new crate. The [public migration replay](https://github.com/QubeTX/qube-system-diagnostics/actions/runs/49446220800) passed from 2.0.6. All release limits passed. Some hosted Mac and Linux CPU readings and compact Intel Mac timings exceeded the stricter original goals.
