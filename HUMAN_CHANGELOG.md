@@ -8,7 +8,7 @@ The newest section describes the monitoring update and the evidence behind it.
 
 ### Behind the scenes
 
-- The team’s task board opens when work starts. You can choose which view opens first or ask an agent to set it for you.
+- The task board keeps a searchable history of finished work. Comments and results travel with the project. Agent check-ins stay on this computer. You can choose which view opens first or ask an agent to set it for you.
 
 ## A clearer terminal dashboard
 
