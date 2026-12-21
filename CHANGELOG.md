@@ -6,7 +6,7 @@ All notable changes to SD-300 will be documented in this file.
 
 ### Behind the scenes
 
-- Upgrade the project-local SHAUGHV Tasks skills, hooks and shared board to 1.8.1 with verified release checks and pinned offline display assets. Existing task records and diagnostic binaries are unchanged.
+- Upgrade the shared board and seven SHAUGHV Tasks skills to 1.9.1. Sessions open the board, and users or agents can save a preferred starting view. The launcher checks for updates and works offline.
 
 ## 4.2.2
 
