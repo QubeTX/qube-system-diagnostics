@@ -30,6 +30,7 @@
   - [ ] Qualify toggle, close, reopen, tooltip, update, and tray Quit behavior
 
 ## Done
+- [x] **Keep task tracking in the background until the board is requested** (owner Codex) #0c4a03
 - [x] **Clarify the SD-300 terminal dashboard and ship 4.2.2** - Published 5cbcf2b via PR #23. Verified public downloads, migration and installer lifecycle. (done 2026-12-14) (owner codex) #ux4
 - [x] **Retire the two-hour Windows test** - Short checks supersede the old v3 request under ADR 0028. No long-run result is claimed. (ms #v3n) #sok
 
