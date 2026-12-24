@@ -8,6 +8,7 @@ The newest section describes the monitoring update and the evidence behind it.
 
 ### Behind the scenes
 
+- Agents can share progress while the task board stays closed. You can ask to see it anytime or have it open when work starts on this project.
 - The task board keeps a searchable history of finished work. Comments and results travel with the project. Agent check-ins stay on this computer. You can choose which view opens first or ask an agent to set it for you.
 
 ## A clearer terminal dashboard

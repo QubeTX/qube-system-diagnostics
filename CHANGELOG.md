@@ -6,7 +6,7 @@ All notable changes to SD-300 will be documented in this file.
 
 ### Behind the scenes
 
-- Upgrade the shared board and seven SHAUGHV Tasks skills to 1.10.0. Preserve completed records in a searchable archive and keep agent presence local. Sessions open the board, and users or agents can save a preferred starting view. The launcher checks for updates and works offline.
+- Upgrade the shared board and seven SHAUGHV Tasks skills to 1.11.1. Keep task history searchable and agent presence local. Open the dashboard on request or by local project preference. Handle concurrent starts across projects.
 
 ## 4.2.2
 
