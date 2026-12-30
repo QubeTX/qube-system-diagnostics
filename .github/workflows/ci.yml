@@ -215,6 +215,25 @@ jobs:
           python scripts/test-resource-policy.py
           cargo build --release --locked --bin sd300 --example profile-monitor
           python scripts/qualify-tui-native.py 'target/terminal-qualification/${{ matrix.target }}'
+      - name: Check the release analyzer with known local files
+        timeout-minutes: 2
+        shell: bash
+        run: python scripts/qualify-space-worker.py "target/release/sd300${{ runner.os == 'Windows' && '.exe' || '' }}"
+      - name: Exercise Mac terminal storage controls
+        if: runner.os == 'macOS'
+        timeout-minutes: 2
+        run: python scripts/qualify-space.py target/release/sd300
+      - name: Check a disconnected and remapped SMB drive
+        if: runner.os == 'Windows'
+        timeout-minutes: 3
+        shell: pwsh
+        run: ./scripts/qualify-space-share.ps1
+      - name: Check a disconnected and remounted SSHFS share
+        if: matrix.target == 'linux-gnu-x86_64'
+        timeout-minutes: 4
+        run: |
+          sudo apt-get install -y --no-install-recommends sshfs openssh-server
+          bash scripts/qualify-space-share.sh target/release/sd300
       - uses: actions/upload-artifact@v6
         if: always()
         with:
@@ -355,6 +374,13 @@ jobs:
         run: |
           SD300_SKIP_NPM_CI=1 SD300_SKIP_NATIVE_TESTS=1 SD300_GUI_QUALIFICATION_AUTOMATION=1 bash scripts/build-native-gui.sh '${{ matrix.target }}'
           cp target/release/sd300 'target/native-gui-stage/${{ matrix.target }}-automation/app/zig-out/bin/sd300'
+      - name: Exercise the AppKit storage panel on the native Mac
+        if: runner.os == 'macOS'
+        timeout-minutes: 2
+        run: |
+          home=$(mktemp -d)
+          HOME="$home" CFFIXED_USER_HOME="$home" XDG_CONFIG_HOME="$home" \
+            'target/native-gui-stage/${{ matrix.target }}-automation/app/zig-out/bin/sd300-gui' --qualify-space | grep -F 'Storage analyzer control checks passed.'
       - name: Preserve the exact Mac interaction build for both window sizes
         if: runner.os == 'macOS'
         run: |

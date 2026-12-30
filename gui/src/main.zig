@@ -71,6 +71,20 @@ pub const Msg = union(enum) {
     show_memory_processes,
     storage_previous,
     storage_next,
+    space_close,
+    space_start,
+    space_local,
+    space_network,
+    space_up,
+    space_down,
+    space_previous,
+    space_next,
+    space_open,
+    space_scan,
+    space_retry,
+    space_cancel,
+    space_back,
+    space_filter_edit: canvas.TextInputEvent,
     storage_prepare,
     storage_confirm,
     storage_cancel,
@@ -115,13 +129,14 @@ pub const Msg = union(enum) {
     export_redacted_snapshot,
     export_capabilities,
     update_now,
+    space_poll: native_sdk.EffectTimer,
     export_poll: native_sdk.EffectTimer,
     content_scrolled: canvas.ScrollState,
     scan_drivers,
     open_window,
     quit_app,
 
-    pub const view_unbound = .{ "refresh_tick", "export_poll", "open_window", "quit_app", "overview_columns" };
+    pub const view_unbound = .{ "refresh_tick", "space_poll", "export_poll", "open_window", "quit_app", "overview_columns" };
 };
 
 pub const Model = struct {
@@ -166,6 +181,8 @@ pub const Model = struct {
     companion_setup_confirmation: bool = false,
     companion_confirmation: u32 = 0,
     companion_mlab_consent: bool = false,
+    space: @import("space.zig").Space = .{},
+    space_open: bool = false,
     process_filter_buffer: canvas.TextBuffer(64) = .{},
     filtered_process_rows: [projection.max_processes]projection.ProcessRow = [_]projection.ProcessRow{.{}} ** projection.max_processes,
     filtered_process_count: usize = 0,
@@ -542,13 +559,16 @@ pub const Model = struct {
         if (model.cpu_percent >= 35) return "CPU demand is moderate and leaves working headroom.";
         return "CPU demand is light; the processor has substantial headroom.";
     }
+    pub fn spaceRows(model: *const Model) []const @import("space.zig").Row {
+        return model.space.rows[0..model.space.count];
+    }
     pub fn memoryAssessment(model: *const Model) []const u8 {
         if (!model.fast_summary_seen) return "Waiting for the first memory reading.";
         if (!model.summaryLive()) return "The memory reading is older. Wait for collection to recover before assessing current use.";
         if (model.memory_percent >= 90) return "Most physical memory is in use. Check Processes and swap activity if apps feel slow.";
-        if (model.memory_percent >= 75) return "Memory pressure is elevated. Processes and swap usage can explain where capacity went.";
+        if (model.memory_percent >= 75) return "Physical memory use is elevated. Processes and swap usage can explain where capacity went.";
         if (model.memory_percent >= 50) return "Memory use is moderate with usable capacity remaining.";
-        return "Memory pressure is low and physical capacity is readily available.";
+        return "Physical memory use is low and physical capacity is readily available.";
     }
     pub fn sensors(model: *const Model) []const projection.SensorRow {
         return model.detail.sensors();
@@ -669,6 +689,28 @@ pub fn update(model: *Model, msg: Msg, fx: *Effects) void {
         },
         .storage_previous => selectStorageDevice(model, false),
         .storage_next => selectStorageDevice(model, true),
+        .space_poll => |timer| {
+            if (timer.outcome == .fired and model.space_open and model.space.running) {
+                analyzeAndPoll(model, fx, 14);
+            }
+        },
+        .space_close => analyze(model, 0),
+        .space_start => analyze(model, 1),
+        .space_local => analyzeAndPoll(model, fx, 2),
+        .space_network => analyzeAndPoll(model, fx, 3),
+        .space_up => analyze(model, 4),
+        .space_down => analyze(model, 5),
+        .space_previous => analyze(model, 6),
+        .space_next => analyze(model, 7),
+        .space_open => analyzeAndPoll(model, fx, 8),
+        .space_scan => analyzeAndPoll(model, fx, 9),
+        .space_retry => analyzeAndPoll(model, fx, 10),
+        .space_cancel => analyze(model, 11),
+        .space_back => analyze(model, 12),
+        .space_filter_edit => |edit| {
+            model.space.filter_buffer.apply(edit);
+            analyze(model, 13);
+        },
         .storage_prepare => { if (!model.storagePrepareDisabled()) requestStorageProbe(model, 1); },
         .storage_confirm => { if (model.storageConfirming()) requestStorageProbe(model, 2); },
         .storage_cancel => requestStorageProbe(model, 0),
@@ -953,6 +995,7 @@ fn applyWindowVisibility(model: *Model, visible: bool) bool {
 fn selectSection(model: *Model, section: u8) void {
     model.scroll_top = 0;
     if (model.active_section == section) return;
+    if (model.space_open) analyze(model, 0);
     model.active_section = section;
     model.last_monitor_section = section;
     if (active_engine) |runtime| runtime.setView(model.window_visible, section) catch {};
@@ -984,6 +1027,26 @@ fn selectStorageDevice(model: *Model, next: bool) void {
     index = if (next) (index + 1) % drives.len else (index + drives.len - 1) % drives.len;
     model.storage_choice.set(drives[index].device());
 }
+fn analyzeAndPoll(model: *Model, fx: *Effects, action: u32) void {
+    analyze(model, action);
+    if (model.space.running) fx.startTimer(.{
+        .key = 302,
+        .interval_ms = if (action == 14) 200 else 16,
+        .mode = .one_shot,
+        .on_fire = Effects.timerMsg(.space_poll),
+    });
+}
+
+fn analyze(model: *Model, action: u32) void {
+    const runtime = active_engine orelse return;
+    model.space_open = action != 0;
+    model.space.update(runtime, action) catch {
+        model.space.status_buffer.set("Analyzer unavailable. Close and reopen to retry.");
+        model.space.running = false;
+    };
+    if (!model.space_open) model.space = .{};
+}
+
 fn requestStorageProbe(model: *Model, action: u32) void {
     const runtime = active_engine orelse return;
     runtime.requestStorageProbe(action, if (action == 1) model.storageDevice() else "") catch { model.status_buffer.set("Storage action is busy or unavailable; monitoring continues."); return; };

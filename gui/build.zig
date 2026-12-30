@@ -86,8 +86,11 @@ pub fn build(b: *std.Build) void {
         // framework even though Security.framework publicly includes it.
         if (b.option([]const u8, "system-include-dir", "Target macOS SDK system include directory")) |dir| {
             const include_path: std.Build.LazyPath = .{ .cwd_relative = dir };
+            const lib_path: std.Build.LazyPath = .{ .cwd_relative = "/usr/lib" };
+            app.exe.root_module.addLibraryPath(lib_path);
             app.exe.root_module.addSystemIncludePath(include_path);
             if (app.tests.root_module != app.exe.root_module) {
+                app.tests.root_module.addLibraryPath(lib_path);
                 app.tests.root_module.addSystemIncludePath(include_path);
             }
         }
@@ -124,6 +127,13 @@ pub fn build(b: *std.Build) void {
         });
     }
     if (builtin.os.tag == .macos) {
+        // The visibility bridge is also compiled into tests and the model
+        // contract tool, which otherwise have no AppKit link dependency.
+        for ([_]*std.Build.Module{ app.exe.root_module, app.tests.root_module }) |module| {
+            module.linkFramework("AppKit", .{});
+            module.linkFramework("Foundation", .{});
+            module.linkSystemLibrary("objc", .{ .use_pkg_config = .no });
+        }
         const visibility_source = b.path("src/platform/window_visibility_macos.m");
         const lifecycle_source = b.path("src/platform/lifecycle_unix.c");
         app.exe.root_module.addCSourceFile(.{ .file = visibility_source, .flags = &.{ "-fobjc-arc", "-fblocks" } });

@@ -192,7 +192,7 @@ fn user_guidance(app: &App, lane: &str) -> String {
         Section::Processes => "Running apps and system tasks. The inspector shows each full name.",
         Section::Cpu => "Processor activity. Press 7 to see which apps are doing the most work.",
         Section::Memory => "Memory use. Press 7, then M to find the apps using the most memory.",
-        Section::Disk => "Drive space and activity. Select a drive and press Enter for details.",
+        Section::Disk => "D Analyze space · Enter Drive details · A Privileged drive check",
         Section::Network => "Network activity. Select a connection and press Enter for details.",
         Section::Gpu => "Graphics activity. Press Enter to see which readings are available.",
         Section::Thermals => "Temperature and cooling. Press Enter to learn about a reading.",
@@ -322,9 +322,16 @@ impl Presentation {
                         format_bytes(s.memory.total_bytes)
                     ),
                     format!(
-                        "Swap {} / {}   Modules: {}",
-                        format_bytes(s.memory.swap_used_bytes),
-                        format_bytes(s.memory.swap_total_bytes),
+                        "Swap {}   Modules: {}",
+                        if s.memory.swap_status.is_available() {
+                            format!(
+                                "{} / {}",
+                                format_bytes(s.memory.swap_used_bytes),
+                                format_bytes(s.memory.swap_total_bytes)
+                            )
+                        } else {
+                            observation(&s.memory.swap_status)
+                        },
                         observation(&s.memory.module_status)
                     ),
                 ];
@@ -333,6 +340,20 @@ impl Presentation {
                     "System memory".into(),
                     mem,
                     "Used / available / swap".into(),
+                    Target::Memory,
+                );
+                add(
+                    "memory-pressure".into(),
+                    "OS memory pressure".into(),
+                    if fast {
+                        s.memory
+                            .pressure
+                            .clone()
+                            .unwrap_or_else(|| "Unavailable".into())
+                    } else {
+                        "Waiting".into()
+                    },
+                    observation(&s.memory.pressure_status),
                     Target::Memory,
                 );
                 for (i, m) in s.memory.modules.iter().enumerate() {
@@ -361,7 +382,7 @@ impl Presentation {
                         rate(totals.map(|v| v.1))
                     ),
                     format!(
-                        "Health: {} · A: optional read for selected drive",
+                        "D Analyze space · A Drive check · Health: {}",
                         observation(&s.disk_health.health_status)
                     ),
                 ];
@@ -670,14 +691,19 @@ impl Presentation {
                         "battery".into(),
                         "Battery".into(),
                         format!("{:.0}%", b.percent),
-                        if b.is_charging {
-                            "Charging"
-                        } else if b.is_on_ac {
-                            "AC power"
-                        } else {
-                            "Battery power"
-                        }
-                        .into(),
+                        format!(
+                            "{}{}",
+                            if b.is_charging {
+                                "Charging"
+                            } else if b.is_on_ac {
+                                "AC power"
+                            } else {
+                                "Battery power"
+                            },
+                            b.cycle_count
+                                .map(|n| format!(" · {n} cycles"))
+                                .unwrap_or_default()
+                        ),
                         Target::Battery,
                     );
                 }
@@ -824,7 +850,17 @@ impl Presentation {
                     Target::Finding(i) => json!(app.findings[i]),
                     Target::System => json!(s.system),
                     Target::Displays => json!(s.displays),
-                    Target::Memory => json!(s.memory),
+                    Target::Memory => {
+                        let mut value = json!(s.memory);
+                        if !fast || !s.memory.swap_status.is_available() {
+                            value["swap_total_bytes"] = serde_json::Value::Null;
+                            value["swap_used_bytes"] = serde_json::Value::Null;
+                        }
+                        if !fast {
+                            value["pressure"] = serde_json::Value::Null;
+                        }
+                        value
+                    }
                     Target::Diagnostics => json!(s.network_diag),
                 };
                 flatten(&mut v.inspector, "", &data, 0);

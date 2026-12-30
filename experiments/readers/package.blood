@@ -1,0 +1,10 @@
+Package {
+    name: "measure"
+    version: "0.1.0"
+    entry: "measure.main"
+    toolchain: "0.0.26"
+    ffi: .Some { value: Ffi {
+        symbols: ["trial_*"]
+        common: Link { c_sources: ["host.c"] }
+    } }
+}

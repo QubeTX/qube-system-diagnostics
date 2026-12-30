@@ -261,6 +261,9 @@ impl Monitor {
                             snapshot.memory.available_bytes = data.memory.available_bytes;
                             snapshot.memory.swap_total_bytes = data.memory.swap_total_bytes;
                             snapshot.memory.swap_used_bytes = data.memory.swap_used_bytes;
+                            snapshot.memory.swap_status = data.memory.swap_status;
+                            snapshot.memory.pressure = data.memory.pressure;
+                            snapshot.memory.pressure_status = data.memory.pressure_status;
                             if let Some(mut network) = data.network {
                                 network.adapters = std::mem::take(&mut snapshot.network.adapters);
                                 network.adapter_status = snapshot.network.adapter_status.clone();

@@ -48,6 +48,59 @@ fn render_content(frame: &mut Frame, app: &App) {
         return;
     }
 
+    if app.analyzer.open {
+        use ratatui::{style::Style, text::Line, widgets::Paragraph};
+        let v = app.analyzer.view();
+        if let Some(offset) = app.analyzer_details {
+            let content = format!(
+                "{}\n\n{}\n{}\n\n{}\n\n{}",
+                v.location, v.status, v.totals, v.detail, v.skipped
+            );
+            frame.render_widget(
+                Paragraph::new(content)
+                    .wrap(ratatui::widgets::Wrap { trim: false })
+                    .scroll((offset, 0))
+                    .block(common::sub_block(
+                        "Location and details · Up/Down scroll · Esc return",
+                    )),
+                frame.area(),
+            );
+            return;
+        }
+        let mut lines = vec![
+            Line::styled(v.location, Style::default().fg(common::COLOR_INFO)),
+            Line::from(format!("{}  {}", v.status, v.totals)),
+            Line::from(format!(
+                "Filter  {}{}",
+                v.filter,
+                if app.analyzer_filter { "_" } else { "" }
+            )),
+            Line::from(""),
+        ];
+        for row in v.rows {
+            let style = if row.starts_with('>') {
+                Style::default().fg(common::COLOR_GOOD)
+            } else {
+                Style::default()
+            };
+            lines.push(Line::styled(row, style));
+        }
+        lines.resize(12, Line::default());
+        lines.extend([
+            Line::from(v.detail),
+            Line::from(v.skipped),
+            Line::from(""),
+            Line::from("L Local   N Network   ↑ ↓ Select   PgUp/PgDn   Enter Open   ← Back"),
+            Line::from("S Scan   P Full path   / Filter   X Cancel   R Retry   Esc Close"),
+            Line::from("Read only · Shared blocks may count toward more than one file."),
+        ]);
+        frame.render_widget(
+            Paragraph::new(lines).block(common::sub_block("Analyze space")),
+            frame.area(),
+        );
+        return;
+    }
+
     // Main layout: header + content + bottom bar
     let area = frame.area();
     let chunks = ratatui::layout::Layout::default()

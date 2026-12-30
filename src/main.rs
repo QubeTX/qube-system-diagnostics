@@ -18,6 +18,13 @@ fn worker_topic(
 }
 
 fn main() -> Result<()> {
+    if std::env::args_os()
+        .skip(1)
+        .eq([std::ffi::OsStr::new("analyze-worker")])
+    {
+        sd_300::analyzer::serve();
+        return Ok(());
+    }
     // The normal sampler invocation can start without allocating the complete CLI command tree.
     // Other forms, including help and invalid values, go through the standard parser.
     if let Some(topic) = worker_topic(std::env::args_os().skip(1)) {

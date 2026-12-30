@@ -296,6 +296,8 @@ struct PageBuilder {
       ] {
         row(key, name, byteCount(memory.number(key)), [:], 1, memory.number(key))
       }
+      let pressure = memory.object("pressure_status")
+      row("pressure", "OS memory pressure", memory.text("pressure") ?? readable(pressure.text("status") ?? "unavailable"), pressure, 1)
       for (i, m) in inventory.objects("memory_modules").enumerated() {
         row(
           "module:\(i)", m.text("locator") ?? "Memory module",
@@ -500,6 +502,9 @@ struct PageBuilder {
       }
       if let charge = battery.number("percent") {
         row("battery", "Battery", percent(charge), battery, 3, charge)
+        if let cycles = battery.number("cycle_count") {
+          row("cycles", "Battery cycles", String(Int(cycles)), thermal.object("battery_status"), 3, cycles)
+        }
       }
     case .drivers:
       let drivers = data[6] ?? [:]

@@ -51,6 +51,19 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
     if !backgroundLaunch || !model.settings.tray_enabled { show() }
     #if QUALIFICATION
+      if CommandLine.arguments.contains("--qualify-space") {
+        Task { @MainActor in
+          do {
+            let panel = SpacePanel(model: self.model)
+            try await panel.qualify()
+            withExtendedLifetime(panel) {}
+            print("Storage analyzer control checks passed.")
+          } catch {
+            FileHandle.standardError.write(Data((error.localizedDescription + "\n").utf8))
+          }
+          NSApp.terminate(nil)
+        }
+      }
       if let index = CommandLine.arguments.firstIndex(of: "--qualify-interaction"),
         index + 1 < CommandLine.arguments.count
       {

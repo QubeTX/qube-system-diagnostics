@@ -28,6 +28,7 @@ int32_t sd300_engine_set_process_sort(void *,uint32_t);
 int32_t sd300_engine_set_process_query(void *,const uint8_t *,size_t,uint32_t);
 int32_t sd300_engine_set_inventory_query(void *,uint32_t,const uint8_t *,size_t,uint32_t,uint32_t);
 int32_t sd300_engine_request_companion(void *,uint32_t,uint32_t);
+int32_t sd300_engine_analyze_space(void *,uint32_t,const uint8_t *,size_t,uint8_t *,size_t,size_t *);
 int32_t sd300_engine_request_storage_probe(void *,uint32_t,const uint8_t *,size_t);
 int32_t sd300_engine_request_driver_scan(void *);
 int32_t sd300_engine_request_export(void *,uint32_t);

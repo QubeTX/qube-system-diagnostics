@@ -12,6 +12,36 @@ collector core. Managed installers include the terminal tool and a clickable
 app with the SD-300 icon. See the [qualification record](docs/qualification/v4/README.md)
 for measured results, platform limitations and release-specific decisions.
 
+## Analyze space
+
+Choose **Disk → Analyze space** in the desktop app. On Mac, use **Disk → Actions → Analyze space**.
+In the terminal press **4**, then **D**. **A** still opens the separate privileged drive check.
+Choose **Local** or **Network**, open a drive or connected share, then open folders until the
+displayed location is the one you want. Choose **Scan this folder** to start counting. On a Mac,
+choose **/System/Volumes/Data** for personal folders on the startup disk.
+
+| Terminal key | Action |
+| --- | --- |
+| L / N | Show local drives or connected network storage |
+| ↑ / ↓, PgUp / PgDn | Select or page through results |
+| Enter | Open the selected folder without starting a recursive scan |
+| P | Show the full path, selected item and skipped counts |
+| S / X / R | Scan this folder, cancel, or retry from the beginning |
+| / | Filter the listed names. Press Enter to finish editing |
+| Backspace / Esc | Restore the previous view or close the analyzer |
+
+The analyzer reads metadata and never deletes files. It uses existing OS connections and permissions.
+It skips nested mounts, links, detected online-only placeholders and inaccessible items.
+Hard links count once per scan. On a share with missing or ambiguous allocation information,
+the **entire list** switches to file size. Shared blocks and snapshots can make the sum
+different from the space that deleting files would free.
+
+A stalled read times out after 15 seconds without progress. Reconnect a lost share in the OS first.
+Choose the location again if its identity changed. Incomplete and canceled counts are partial.
+Up to 1,024 direct entries appear in a completed list. Totals include unlisted files.
+The last 16 views are cached in memory. Closing the analyzer clears the session.
+Names and paths stay out of diagnostic reports. See the [measurements and limitations](docs/storage-and-readers.md).
+
 ## Monitoring and inspection
 
 The monitoring dashboard adapts to an 80×24 terminal and expands into aligned charts,

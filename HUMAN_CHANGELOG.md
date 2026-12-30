@@ -4,6 +4,17 @@ A plain-English companion to [CHANGELOG.md](./CHANGELOG.md). It explains what ch
 
 The newest section describes the monitoring update and the evidence behind it.
 
+## Finding where storage goes
+
+- Explore a local folder or connected network share from Disk. You choose when to start. You can filter the list, cancel or go back without changing any files.
+- See the difference between a file’s length and the space it occupies. If access is lost, the app explains that the count is incomplete.
+- Macs can show battery cycles. Memory readings distinguish how much is in use from signs that apps are waiting for memory. Windows reads the space used for paging directly.
+- On Mac and Linux, the network total can avoid counting the same traffic again through a private connection. Individual connections remain visible.
+
+### Behind the scenes
+
+- We kept the existing foundation after comparing two ways of building the readers and kept the faster way to collect network readings on Mac. New checks cover interrupted scans, disconnected and reconnected shares, desktop controls, terminal navigation and compatibility with older reports.
+
 ## Project maintenance
 
 ### Behind the scenes
