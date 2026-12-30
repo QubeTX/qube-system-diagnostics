@@ -59,6 +59,10 @@ private final class SectionCell: NSTableCellView {
 
 final class SectionSidebar: NSObject, NSTableViewDelegate, NSTableViewDataSource {
   #if QUALIFICATION
+    @MainActor static func clickState(in table: NSTableView) -> String {
+      guard let sidebar = table as? NavigationTable else { return "unexpected table type" }
+      return "presses=\(sidebar.presses), releases=\(sidebar.releases), row=\(sidebar.selectedRow)"
+    }
     @MainActor static func completedClicks(in table: NSTableView) -> Int? {
       guard let sidebar = table as? NavigationTable, sidebar.presses == sidebar.releases else {
         return nil
