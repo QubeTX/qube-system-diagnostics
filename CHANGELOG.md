@@ -2,6 +2,16 @@
 
 All notable changes to SD-300 will be documented in this file.
 
+## 4.4.0
+
+- Give Disk a direct Analyze space command and a Home-first desktop browser. Replace the Mac button grid with a scrolling AppKit table, keyboard navigation, ancestor controls, an interactive volume or folder chart and Finder selection. Add Explorer selection on Windows and containing-folder access on Linux.
+- Aggregate extension categories inside the private Rust worker after hard-link deduplication. Preserve logical size fallback, distinguish scan shares from volume capacity and keep all paths outside reports. Add Home, parent, file type and reveal commands in the terminal and the Native SDK view. Show proportional bars in the latter.
+- Replace the floating Mac inspector with selectable details beside or below the active inventory. Use custom template icons for Export and mixed section menus.
+
+### Behind the scenes
+
+- Extend private analyzer projections with a bounded full listing, identity-based navigation, capacity and per-type totals. Cover nested matches, mount boundaries, partial results, AppKit control geometry, selection, menu identity and restoration in qualification.
+
 ## 4.3.1
 
 - Match ND-300's terminal update style. Identify SD-300 when checking and on completion, show the version change and installation method, and keep warnings, recovery links and reboot instructions visible.

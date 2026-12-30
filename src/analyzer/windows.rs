@@ -168,6 +168,18 @@ pub(super) fn walk(loc: &Location, s: &mut Scan<'_>) -> io::Result<()> {
             return Err(io::ErrorKind::PermissionDenied.into());
         }
     }
+    let (mut total, mut free) = (0u64, 0u64);
+    if unsafe {
+        winapi::um::fileapi::GetDiskFreeSpaceExW(
+            wide(&path).as_ptr(),
+            ptr::from_mut(&mut free).cast(),
+            ptr::from_mut(&mut total).cast(),
+            ptr::null_mut(),
+        )
+    } != 0
+    {
+        s.frame.capacity = super::super::Capacity::new(total, free);
+    }
     visit(&path, 0, s)
 }
 fn visit(path: &Path, depth: usize, s: &mut Scan<'_>) -> io::Result<()> {

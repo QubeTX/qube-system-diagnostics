@@ -73,6 +73,11 @@ pub const Msg = union(enum) {
     storage_next,
     space_close,
     space_start,
+    space_home,
+    space_parent,
+    space_reveal,
+    space_type,
+    space_select: u64,
     space_local,
     space_network,
     space_up,
@@ -559,6 +564,9 @@ pub const Model = struct {
         if (model.cpu_percent >= 35) return "CPU demand is moderate and leaves working headroom.";
         return "CPU demand is light; the processor has substantial headroom.";
     }
+    pub fn revealLabel(_: *const Model) []const u8 {
+        return if (builtin.os.tag == .windows) "Show in Explorer" else "Open containing folder";
+    }
     pub fn spaceRows(model: *const Model) []const @import("space.zig").Row {
         return model.space.rows[0..model.space.count];
     }
@@ -695,7 +703,13 @@ pub fn update(model: *Model, msg: Msg, fx: *Effects) void {
             }
         },
         .space_close => analyze(model, 0),
-        .space_start => analyze(model, 1),
+        .space_start, .space_home => analyzeAndPoll(model, fx, 23),
+        .space_parent => analyzeAndPoll(model, fx, 24),
+        .space_reveal => analyze(model, 25),
+        .space_type => analyze(model, 28),
+        .space_select => |index| {
+            if (index < model.space.count) analyze(model, 15 + @as(u32, @intCast(index)));
+        },
         .space_local => analyzeAndPoll(model, fx, 2),
         .space_network => analyzeAndPoll(model, fx, 3),
         .space_up => analyze(model, 4),

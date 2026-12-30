@@ -44,6 +44,9 @@ def exercise(binary, base, remote=None):
                        for i in request(binary, False)["items"])
     listed = request(binary, network, location)
     assert listed["files"] == 0 and [i["name"] for i in listed["items"]] == ["nested"], listed
+    if not network:
+        capacity = listed["capacity"]
+        assert capacity and capacity["total"] > 0 and 0 <= capacity["free"] <= capacity["total"]
     result = request(binary, network, location, True)
     assert result["files"] == 2 and result["total"]["logical"] == 4142, result
     assert result["skip"]["errors"] == 0 and result["skip"]["duplicate"] == int(not network), result

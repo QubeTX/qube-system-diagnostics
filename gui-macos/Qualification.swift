@@ -429,7 +429,13 @@
     }
 
     private func checkHeaderButtons() throws {
-      for id in ["dashboard-actions", "reading-inspector"] {
+      guard let menu: NSPopUpButton = view("dashboard-actions", in: window.contentView),
+            menu.item(at: 0)?.image != nil,
+            let scan: NSButton = view("analyze-space", in: window.contentView),
+            scan.isHidden == (model.section != .disk),
+            model.section != .memory || menu.item(at: 0)?.title == "Export"
+      else { throw MonitorError("Section menu or Analyze space entry is missing.") }
+      for id in ["dashboard-actions", "reading-inspector"] + (model.section == .disk ? ["analyze-space"] : []) {
         guard let button: NSButton = view(id, in: window.contentView),
           !button.isHiddenOrHasHiddenAncestor else { throw MonitorError("Missing header control: " + id) }
         let usable = button.alignmentRect(forFrame: button.visibleRect).size
@@ -518,11 +524,16 @@
       else { throw MonitorError("The reading cell did not expose the displayed label to accessibility.") }
       table.selectRowIndexes(IndexSet(integer: 0), byExtendingSelection: false)
       inspector.performClick(nil)
-      try await until("Reading inspector did not open for the selected row.") {
-        self.model.inspectedID != nil
-          && NSApp.windows.contains { $0.title == "Reading inspector" && $0.isVisible }
+      try await until("Reading details did not open in the dashboard.") {
+        guard let text: NSTextView = self.view("reading-detail-text", in: self.window.contentView),
+              let panel: NSView = self.view("reading-details", in: self.window.contentView),
+              let list = table.enclosingScrollView else { return false }
+        return self.model.inspectedID != nil && !panel.isHiddenOrHasHiddenAncestor
+          && !panel.frame.intersects(list.frame) && text.string.contains(title)
+          && !NSApp.windows.contains { $0.title == "Reading inspector" && $0.isVisible }
       }
-      NSApp.windows.first { $0.title == "Reading inspector" }?.close()
+      inspector.performClick(nil)
+      guard model.inspectedID == nil else { throw MonitorError("Closing reading details failed.") }
       for (title, stem) in [
         ("Export redacted snapshot…", "sd300-redacted-snapshot-"),
         ("Export capabilities…", "sd300-capabilities-"),

@@ -1,3 +1,11 @@
+## Storage browser and reading details
+
+Keep Analyze space directly accessible from Disk. Home and parent navigation only
+browse. Recursive scanning requires an explicit request. Keep paths and results out
+of reports and settings. Pass row identities to the worker controller, never command
+paths from the UI. On Mac, retain the in-dashboard inspector and distinguish export
+menus from mixed section menus. Exercise both chart scopes and the AppKit controls.
+
 ## Terminal updates
 
 Keep the product name on the first and last lines of `sd300 update` and `sd300 --update`. Use the ND-300 progress and completion style. Preserve actionable diagnostics and keep terminal styling out of `update --json` and the desktop coordinator.

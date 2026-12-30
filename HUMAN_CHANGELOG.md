@@ -4,6 +4,16 @@ A plain-English companion to [CHANGELOG.md](./CHANGELOG.md). It explains what ch
 
 The newest section describes the monitoring update and the evidence behind it.
 
+## See what takes up space
+
+- Open Analyze space from Disk and start in your home folder. You choose when to scan. Filter by file type to find folders full of photos, movies or documents.
+- Compare a folder with your whole drive on the Mac chart. Windows and Linux show bars for the largest items. Reveal a selection in Finder or Explorer, or open its containing folder on Linux.
+- On Mac, reading details stay in the dashboard and follow your selection. The Export button is easy to spot, and the three-dot menu holds additional tools.
+
+### Behind the scenes
+
+- Added checks that browsing stays inside the right drive, that files are counted once, and that filters and details still work in small windows.
+
 ## Clearer terminal updates
 
 - When you update several tools in a row, you can see where the system monitor starts and finishes. A short summary shows the installed version and whether you need to take action.

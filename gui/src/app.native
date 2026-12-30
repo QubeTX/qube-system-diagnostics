@@ -217,21 +217,37 @@
         </if>
 
         <if test="{active_section == 3}">
-          <button variant="outline" on-press="space_start">Analyze space</button>
           <if test="{space_open}">
-            <panel padding="20" background="surface" radius="lg"><column gap="10">
-              <row gap="8"><button on-press="space_local">Local</button><button on-press="space_network">Network</button><button variant="outline" on-press="space_back">Back</button><button variant="outline" on-press="space_close">Close</button></row>
+            <panel padding="16" background="surface" radius="lg"><column gap="10">
+              <row gap="8" cross="center"><text size="heading" grow="1">Analyze space</text><button variant="ghost" on-press="space_close">Close</button></row>
+              <row gap="8">
+                <if test="{space.can_back}"><button variant="outline" on-press="space_back">Back</button></if>
+                <if test="{space.can_scan}"><button variant="outline" on-press="space_parent">Parent</button></if>
+                <button variant="outline" on-press="space_home">Home</button><button variant="outline" on-press="space_local">Local</button><button variant="outline" on-press="space_network">Network</button>
+              </row>
               <text wrap="true">{space.location}</text>
-              <row gap="8"><if test="{space.can_scan}"><button on-press="space_scan">Scan this folder</button></if><if test="{space.running}"><button on-press="space_cancel">Cancel</button></if><button variant="outline" on-press="space_retry">Retry</button><if test="{space.can_open}"><button on-press="space_open">Open folder</button></if></row>
-              <text wrap="true">{space.status} · {space.totals}</text>
-              <search-field text="{space.filter}" on-input="space_filter_edit" placeholder="Filter names…" label="Filter folders and files" />
-              <for each="spaceRows" as="entry" key="id"><text><span mono="true">{entry.label}</span></text></for>
+              <text foreground="text_muted">{space.volume}</text>
+              <row gap="8" cross="center">
+                <if test="{space.running}"><button on-press="space_cancel">Cancel</button></if>
+                <else><if test="{space.can_scan}"><button on-press="space_scan">Scan folder</button></if><button variant="outline" on-press="space_retry">Retry</button></else>
+                <text grow="1" wrap="true">{space.status}  {space.totals}</text>
+              </row>
+              <row gap="8"><search-field grow="1" text="{space.filter}" on-input="space_filter_edit" placeholder="Filter names…" label="Filter folders and files" />
+                <if test="{space.scanned}"><button variant="outline" on-press="space_type">Type · {space.kind} ›</button></if>
+              </row>
+              <for each="spaceRows" as="entry" key="id">
+                <list-item selected="{entry.selected}" on-press="space_select:{entry.id}" label="{entry.label}">
+                  <column gap="4"><text wrap="true">{entry.label}</text><if test="{space.scanned}"><progress value="{entry.fraction}" label="Share of scanned folder" /></if></column>
+                </list-item>
+              </for>
               <text wrap="true">{space.detail}</text>
-              <row gap="8"><button variant="outline" on-press="space_previous">Previous page</button><button on-press="space_up">Up</button><button on-press="space_down">Down</button><button variant="outline" on-press="space_next">Next page</button></row>
+              <row gap="8"><button variant="outline" on-press="space_previous">Previous</button><button variant="outline" on-press="space_up">Up</button><button variant="outline" on-press="space_down">Down</button><button variant="outline" on-press="space_next">Next</button></row>
+              <row gap="8"><if test="{space.can_open}"><button on-press="space_open">Open folder</button></if><if test="{space.can_reveal}"><button variant="outline" on-press="space_reveal">{revealLabel}</button></if></row>
               <text wrap="true" foreground="text_muted">{space.skipped}</text>
-              <text wrap="true" foreground="text_muted">Read only. Shared blocks can count toward more than one file.</text>
+              <text wrap="true" foreground="text_muted">Bars show the share of this scan. Shared blocks can count toward more than one file.</text>
             </column></panel>
           </if>
+          <else><button variant="outline" on-press="space_start">Analyze space</button></else>
           <column gap="4"><text size="heading">Disk</text><text wrap="true" foreground="text_muted">Partitions, capacity, filesystem, media type, and health.</text></column>
           <if test="{detail.slow_ready}">
             <panel padding="20" background="surface" radius="lg">

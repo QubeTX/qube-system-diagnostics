@@ -168,6 +168,35 @@ pub(super) fn walk(loc: &Location, scan: &mut Scan<'_>) -> io::Result<()> {
         }
         fd = open(fd.as_raw_fd(), &name)?;
     }
+    #[cfg(target_os = "macos")]
+    let capacity = {
+        let mut stats = unsafe { std::mem::zeroed::<libc::statfs>() };
+        (unsafe { libc::fstatfs(fd.as_raw_fd(), &mut stats) } == 0).then_some((
+            stats.f_blocks,
+            stats.f_bavail,
+            u64::from(stats.f_bsize),
+        ))
+    };
+    #[cfg(target_os = "linux")]
+    let capacity = {
+        let mut stats = unsafe { std::mem::zeroed::<libc::statvfs>() };
+        (unsafe { libc::fstatvfs(fd.as_raw_fd(), &mut stats) } == 0).then_some((
+            stats.f_blocks,
+            stats.f_bavail,
+            stats.f_frsize,
+        ))
+    };
+    scan.frame.capacity = capacity.and_then(|(blocks, available, unit)| {
+        super::super::Capacity::new(blocks.checked_mul(unit)?, available.checked_mul(unit)?)
+    });
+    #[cfg(target_os = "macos")]
+    if !scan.network {
+        if let Some(capacity) = crate::collectors::disk::local_capacity(&loc.root)
+            .and_then(|(total, free)| super::super::Capacity::new(total, free))
+        {
+            scan.frame.capacity = Some(capacity);
+        }
+    }
     visit(fd, root.st_dev, &mut path, 0, scan)
 }
 

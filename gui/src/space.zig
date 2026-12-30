@@ -3,7 +3,9 @@ const canvas = @import("native_sdk").canvas;
 const engine = @import("engine.zig");
 
 pub const Row = struct {
-    id: usize = 0,
+    id: u64 = 0,
+    fraction: f32 = 0,
+    selected: bool = false,
     buffer: canvas.TextBuffer(1200) = .{},
     pub fn label(self: *const Row) []const u8 {
         return self.buffer.text();
@@ -11,6 +13,14 @@ pub const Row = struct {
 };
 
 const View = struct {
+    volume: []const u8,
+    notice: []const u8,
+    kind: usize,
+    kinds: []const []const u8,
+    fractions: []const f32,
+    can_reveal: bool,
+    can_back: bool,
+    scanned: bool,
     location: []const u8,
     status: []const u8,
     totals: []const u8,
@@ -29,12 +39,23 @@ pub const Space = struct {
     running: bool = false,
     can_scan: bool = false,
     can_open: bool = false,
+    can_reveal: bool = false,
+    can_back: bool = false,
+    scanned: bool = false,
+    volume_buffer: canvas.TextBuffer(128) = .{},
+    kind_buffer: canvas.TextBuffer(32) = .{},
     location_buffer: canvas.TextBuffer(4096) = .{},
     status_buffer: canvas.TextBuffer(160) = .{},
     totals_buffer: canvas.TextBuffer(160) = .{},
     detail_buffer: canvas.TextBuffer(1200) = .{},
     skipped_buffer: canvas.TextBuffer(250) = .{},
     filter_buffer: canvas.TextBuffer(256) = .{},
+    pub fn volume(self: *const Space) []const u8 {
+        return self.volume_buffer.text();
+    }
+    pub fn kind(self: *const Space) []const u8 {
+        return self.kind_buffer.text();
+    }
     pub fn location(self: *const Space) []const u8 {
         return self.location_buffer.text();
     }
@@ -63,13 +84,20 @@ pub const Space = struct {
         self.running = v.running;
         self.can_scan = v.can_scan;
         self.can_open = v.can_open;
+        self.can_back = v.can_back;
+        self.can_reveal = v.can_reveal;
+        self.scanned = v.scanned;
+        self.volume_buffer.set(v.volume);
+        self.kind_buffer.set(if (v.kind < v.kinds.len) v.kinds[v.kind] else "All types");
         self.count = @min(v.rows.len, self.rows.len);
         for (v.rows[0..self.count], 0..) |row, i| {
             self.rows[i].id = i;
-            self.rows[i].buffer.set(row);
+            self.rows[i].selected = std.mem.startsWith(u8, row, ">");
+            self.rows[i].fraction = if (i < v.fractions.len) v.fractions[i] else 0;
+            self.rows[i].buffer.set(std.mem.trimStart(u8, row, "> "));
         }
         self.location_buffer.set(v.location);
-        self.status_buffer.set(v.status);
+        self.status_buffer.set(if (v.notice.len == 0) v.status else v.notice);
         self.totals_buffer.set(v.totals);
         self.detail_buffer.set(v.detail);
         self.skipped_buffer.set(v.skipped);

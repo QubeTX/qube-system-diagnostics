@@ -475,6 +475,10 @@ impl App {
                     return;
                 }
                 KeyCode::Esc | KeyCode::Char('q') => 0,
+                KeyCode::Char('h' | 'H') => 23,
+                KeyCode::Char('u' | 'U') => 24,
+                KeyCode::Char('f' | 'F') => 25,
+                KeyCode::Char('t' | 'T') => 28,
                 KeyCode::Char('l' | 'L') => 2,
                 KeyCode::Char('n' | 'N') => 3,
                 KeyCode::Up | KeyCode::Char('k') => 4,

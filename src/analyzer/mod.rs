@@ -1,7 +1,9 @@
 //! Storage analysis is independent of SystemSnapshot and all report formats.
 //! Each frontend owns one controller and at most one private worker.
+mod breakdown;
 mod worker;
 use crate::ui::common::format_bytes;
+use breakdown::{percent, Breakdown, Capacity, TYPES};
 use serde::{Deserialize, Serialize};
 use std::{
     io::{self, Read, Write},
@@ -11,7 +13,7 @@ use std::{
 };
 
 const MAX_ITEMS: usize = 1024;
-const MAX_FRAME: usize = 2 * 1024 * 1024;
+const MAX_FRAME: usize = 6 * 1024 * 1024;
 const PAGE: usize = 8;
 const DEADLINE: Duration = Duration::from_secs(15);
 
@@ -23,6 +25,8 @@ struct Location {
 }
 #[derive(Default, Clone, Serialize, Deserialize)]
 struct Request {
+    #[serde(default)]
+    home: bool,
     network: bool,
     location: Option<Location>,
     scan: bool,
@@ -62,6 +66,7 @@ struct Item {
     directory: bool,
     mount: Option<u64>,
     size: Size,
+    types: Breakdown,
 }
 #[derive(Default, Serialize, Deserialize)]
 struct Skip {
@@ -75,6 +80,9 @@ struct Skip {
 }
 #[derive(Default, Serialize, Deserialize)]
 struct Frame {
+    home: Option<Location>,
+    capacity: Option<Capacity>,
+    types: Breakdown,
     done: bool,
     visited: u64,
     files: u64,
@@ -85,6 +93,8 @@ struct Frame {
 }
 #[derive(Default)]
 struct Page {
+    kind: usize,
+    notice: String,
     request: Request,
     has_request: bool,
     frame: Frame,
@@ -104,14 +114,17 @@ impl Page {
         let filter = self.filter.to_lowercase();
         let items = &self.frame.items;
         self.order = (0..items.len())
-            .filter(|i| filter.is_empty() || items[*i].name.to_lowercase().contains(&filter))
+            .filter(|i| {
+                items[*i].types.get(self.kind, items[*i].size).is_some()
+                    && (filter.is_empty() || items[*i].name.to_lowercase().contains(&filter))
+            })
             .collect();
         let allocated = self.frame.total.allocated.is_some();
         self.order.sort_unstable_by(|a, b| {
             let (a, b) = (&items[*a], &items[*b]);
-            b.size
+            b.matching_size(self.kind)
                 .rank(allocated)
-                .cmp(&a.size.rank(allocated))
+                .cmp(&a.matching_size(self.kind).rank(allocated))
                 .then_with(|| a.name.cmp(&b.name))
         });
         self.select(self.position());
@@ -216,9 +229,45 @@ pub struct Controller {
     history: Vec<Page>,
     job: Option<Job>,
     pending: Option<Request>,
+    file_manager: Option<Child>,
 }
+#[derive(Serialize)]
+pub struct Entry {
+    pub id: u64,
+    pub name: String,
+    pub directory: bool,
+    pub bytes: u64,
+    pub logical: u64,
+    pub allocated: Option<u64>,
+}
+
+impl Item {
+    // Keep selection stable if a progress frame reorders the displayed list.
+    fn id(&self) -> u64 {
+        use std::hash::{DefaultHasher, Hash, Hasher};
+        let mut hash = DefaultHasher::new();
+        self.name.hash(&mut hash);
+        hash.finish()
+    }
+}
+
 #[derive(Serialize, Default)]
 pub struct View {
+    pub entries: Vec<Entry>,
+    pub capacity: Option<Capacity>,
+    pub volume: String,
+    pub kind: usize,
+    pub kinds: &'static [&'static str],
+    pub scanned: bool,
+    pub on_disk: bool,
+    pub matched_bytes: u64,
+    pub scan_bytes: u64,
+    pub can_back: bool,
+    pub can_reveal: bool,
+    pub parent_depth: usize,
+    pub selected: Option<u64>,
+    pub fractions: Vec<f64>,
+    pub notice: String,
     pub location: String,
     pub status: String,
     pub totals: String,
@@ -289,6 +338,11 @@ impl Controller {
         self.poll();
     }
     pub fn poll(&mut self) -> bool {
+        if let Some(child) = &mut self.file_manager {
+            if !matches!(child.try_wait(), Ok(None)) {
+                self.file_manager = None;
+            }
+        }
         if let Some(j) = &mut self.job {
             if j.stopping {
                 if j.child.try_wait().ok().flatten().is_none() {
@@ -298,7 +352,11 @@ impl Controller {
             } else {
                 let exited = j.child.try_wait().ok().flatten().is_some();
                 match j.receive() {
-                    Ok(Some(frame)) => {
+                    Ok(Some(mut frame)) => {
+                        if let Some(home) = frame.home.take() {
+                            self.current.request.location = Some(home);
+                            self.current.request.home = false;
+                        }
                         let skipped = &frame.skip;
                         if frame.done {
                             self.current.status = if skipped.errors + skipped.limit > 0 {
@@ -336,7 +394,7 @@ impl Controller {
         }
         false
     }
-    // Shared TUI/engine actions. Only Scan and Retry of a scan recurse.
+    // Only Scan and Retry of a scan recurse. Home always just lists folders.
     pub fn action(&mut self, code: u32, input: &str) {
         if code == 0 {
             self.cancel();
@@ -353,10 +411,33 @@ impl Controller {
             self.current.status = "Choose Local or Network";
             return;
         }
+        if code == 23 {
+            self.open = true;
+            self.launch(
+                Request {
+                    home: true,
+                    ..Default::default()
+                },
+                self.current.has_request,
+            );
+            return;
+        }
         if !self.open {
             return;
         }
         let p = &mut self.current;
+        p.notice.clear();
+        // Resolve a UI token against this page only, never accept an input path.
+        if matches!(code, 26 | 27) {
+            let Some(id) = input.parse::<u64>().ok() else {
+                return;
+            };
+            let Some(index) = p.order.iter().position(|i| p.frame.items[*i].id() == id) else {
+                p.notice = "The list changed. Select the item again.".into();
+                return;
+            };
+            p.select(index);
+        }
         match code {
             2 | 3 => {
                 self.history.clear();
@@ -383,7 +464,47 @@ impl Controller {
                     _ => pos + PAGE,
                 });
             }
-            8 => {
+            24 | 100..=4095 => {
+                let mut req = p.request.clone();
+                let Some(loc) = req.location.as_mut() else {
+                    return;
+                };
+                let count = if code == 24 { 1 } else { code - 99 };
+                for _ in 0..count {
+                    if !loc.relative.pop() {
+                        req.location = None;
+                        break;
+                    }
+                }
+                req.scan = false;
+                self.launch(req, true);
+            }
+            25 | 27 => {
+                if let (Some(loc), Some(name)) = (&p.request.location, &p.selected) {
+                    let target = loc.root.join(&loc.relative).join(name);
+                    if self
+                        .file_manager
+                        .as_mut()
+                        .is_some_and(|c| matches!(c.try_wait(), Ok(None)))
+                    {
+                        p.notice = "The file manager is still opening.".into();
+                    } else {
+                        self.file_manager = breakdown::reveal(&target).ok();
+                        if self.file_manager.is_none() {
+                            p.notice = "Could not open the file manager.".into();
+                        }
+                    }
+                }
+            }
+            28 | 30..=37 if p.request.scan => {
+                p.kind = if code == 28 {
+                    (p.kind + 1) % TYPES.len()
+                } else {
+                    (code - 30) as usize
+                };
+                p.sort();
+            }
+            8 | 26 => {
                 let Some(row) = p.order.get(p.position()).map(|i| &p.frame.items[*i]) else {
                     return;
                 };
@@ -430,11 +551,37 @@ impl Controller {
         }
     }
     pub fn view(&self) -> View {
+        self.project(false)
+    }
+
+    // AppKit virtualizes the whole bounded listing. Other clients only need
+    // one page and continue to fit the small original ABI buffer.
+    pub fn listing(&self) -> View {
+        self.project(true)
+    }
+
+    fn project(&self, full: bool) -> View {
         let p = &self.current;
         let f = &p.frame;
         let pos = p.position();
         let running = self.pending.is_some() || self.job.as_ref().is_some_and(|j| !j.stopping);
+        let disk = f.total.allocated.is_some();
         let mut v = View {
+            notice: p.notice.clone(),
+            capacity: f.capacity,
+            kinds: &TYPES,
+            kind: p.kind,
+            scanned: p.request.scan,
+            on_disk: disk,
+            scan_bytes: f.total.rank(disk),
+            can_back: !self.history.is_empty(),
+            can_reveal: p.request.location.is_some() && p.selected.is_some(),
+            parent_depth: p
+                .request
+                .location
+                .as_ref()
+                .map_or(0, |l| l.relative.components().count()),
+            selected: p.order.get(pos).map(|i| f.items[*i].id()),
             location: if !p.has_request {
                 "Analyze space".into()
             } else {
@@ -456,7 +603,34 @@ impl Controller {
             can_scan: p.request.location.is_some(),
             ..Default::default()
         };
-        let disk = f.total.allocated.is_some();
+        if let Some(cap) = f.capacity {
+            v.volume = format!(
+                "{} free of {}",
+                format_bytes(cap.free),
+                format_bytes(cap.total)
+            );
+        }
+        for &index in &p.order {
+            let item = &f.items[index];
+            let size = item.matching_size(p.kind);
+            let bytes = size.rank(disk);
+            v.matched_bytes = v.matched_bytes.saturating_add(bytes);
+            if full {
+                v.entries.push(Entry {
+                    id: item.id(),
+                    name: clean(&item.name),
+                    directory: item.directory,
+                    bytes,
+                    logical: size.logical,
+                    allocated: size.allocated,
+                });
+            }
+        }
+        // Unlisted items still count toward a type total. Name filtering only
+        // searches the direct entries actually retained by the bounded worker.
+        if p.filter.is_empty() {
+            v.matched_bytes = f.types.get(p.kind, f.total).unwrap_or_default().rank(disk);
+        }
         if p.request.scan && (f.done || f.visited > 0) {
             v.totals = format!(
                 "{} · {} · {} files",
@@ -505,14 +679,27 @@ impl Controller {
             let item = &f.items[*idx];
             let name = clean(&item.name);
             let mark = if pos == i { ">" } else { " " };
+            let size = item.matching_size(p.kind);
+            let bytes = size.rank(disk);
+            v.fractions.push(if v.scan_bytes == 0 {
+                0.0
+            } else {
+                bytes as f64 / v.scan_bytes as f64
+            });
             let value = if p.request.scan {
-                format_bytes(item.size.rank(disk))
+                let share = if let Some(cap) = f.capacity.filter(|_| disk) {
+                    format!("{} disk", percent(bytes, cap.total))
+                } else if v.scan_bytes > 0 {
+                    format!("{} scan", percent(bytes, v.scan_bytes))
+                } else {
+                    String::new()
+                };
+                format!("{:>11}  {share:>12}", format_bytes(bytes))
             } else {
                 String::new()
             };
             v.rows.push(format!(
-                "{mark} {:>3} {value:>11}  {}{name}",
-                i + 1,
+                "{mark} {value} {}{name}",
                 if item.directory { "[+] " } else { "" }
             ));
             if pos == i {
@@ -521,9 +708,8 @@ impl Controller {
                 if p.request.scan {
                     v.detail = format!(
                         "File size {} · On disk {} · {}",
-                        format_bytes(item.size.logical),
-                        item.size
-                            .allocated
+                        format_bytes(size.logical),
+                        size.allocated
                             .map(format_bytes)
                             .unwrap_or_else(|| "unavailable".into()),
                         v.detail
@@ -600,6 +786,49 @@ mod tests {
         assert!(v.totals.contains("File size") && v.totals.contains("4.9 KiB"));
         assert!(v.rows[0].contains("large") && !v.rows[0].contains(char::is_control));
         assert!(v.detail.contains("unavailable"));
+    }
+
+    #[test]
+    fn listing_separates_scan_volume_and_matching_sizes_without_numbered_commands() {
+        let mut c = Controller {
+            open: true,
+            ..Default::default()
+        };
+        let p = &mut c.current;
+        p.request.scan = true;
+        p.frame.capacity = Capacity::new(2000, 400);
+        p.frame.done = true;
+        for n in 1..=12 {
+            let mut item = row(&format!("folder {n}"), 100, Some(100));
+            let image = Size {
+                logical: n,
+                allocated: Some(n),
+            };
+            item.types.add(1, image);
+            p.frame.types.add(1, image);
+            p.frame.total.add(item.size);
+            p.frame.items.push(item);
+        }
+        p.sort();
+        assert_eq!(c.listing().entries.len(), 12);
+        assert_eq!(c.view().rows.len(), 8);
+        assert!(c.view().entries.is_empty());
+        assert!(c.view().rows[0].contains("5.0% disk"));
+        c.action(31, "");
+        let v = c.listing();
+        assert_eq!((v.matched_bytes, v.scan_bytes), (78, 1200));
+        assert_eq!(v.entries[0].name, "folder 12");
+        assert_eq!(v.entries[0].bytes, 12);
+        c.action(13, "folder 11");
+        assert_eq!(c.listing().matched_bytes, 11);
+        c.action(26, &v.entries[0].id.to_string());
+        assert!(!c.busy() && !c.view().notice.is_empty());
+        c.action(32, "");
+        assert!(c.listing().entries.is_empty());
+        c.action(30, "");
+        assert_eq!(c.listing().matched_bytes, 100);
+        assert_eq!(percent(1, 1_000_000), "<0.1%");
+        assert!(Capacity::new(0, 0).is_none() && Capacity::new(1, 2).is_none());
     }
 
     #[cfg(unix)]

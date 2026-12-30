@@ -45,6 +45,21 @@ impl PartitionInfo {
     }
 }
 
+/// Use the same purgeable-space policy as Disk, without requesting I/O or
+/// hardware properties, in the isolated analyzer worker.
+#[cfg(target_os = "macos")]
+pub(crate) fn local_capacity(mount: &std::path::Path) -> Option<(u64, u64)> {
+    let _pool = super::apple_inventory::Pool::new();
+    let mut disks = Disks::new();
+    disks.refresh_specifics(true, sysinfo::DiskRefreshKind::nothing());
+    let disk = disks
+        .list_mut()
+        .iter_mut()
+        .find(|disk| disk.mount_point() == mount)?;
+    disk.refresh_specifics(sysinfo::DiskRefreshKind::nothing().with_storage())
+        .then(|| (disk.total_space(), disk.available_space()))
+}
+
 pub fn collect(disks: &mut Disks) -> DiskData {
     // Physical I/O has its own one-second sampler. Capacity views do not use
     // sysinfo's I/O counters; querying them here repeats costly IOKit discovery.
