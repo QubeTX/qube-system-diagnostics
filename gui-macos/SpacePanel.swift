@@ -177,12 +177,27 @@ extension SpacePanel {
       throw MonitorError("Opening the panel started a scan.")
     }
     try await pressButton(2)
-    for component in ["/System/Volumes/Data", "private", "tmp", name] {
+    let dataRoot = "/System/Volumes/Data"
+    var parent = URL(fileURLWithPath: dataRoot)
+    var components = [dataRoot]
+    for expected in ["private", "tmp", name] {
+      let target = parent.appendingPathComponent(expected)
+      let expectedID = try fm.attributesOfItem(atPath: target.path)[.systemFileNumber] as? NSNumber
+      let matches = try fm.contentsOfDirectory(atPath: parent.path).filter { entry in
+        guard entry.caseInsensitiveCompare(expected) == .orderedSame, let expectedID else { return false }
+        let attrs = try fm.attributesOfItem(atPath: parent.appendingPathComponent(entry).path)
+        return (attrs[.systemFileNumber] as? NSNumber) == expectedID
+      }
+      guard matches.count == 1 else { throw MonitorError("Ambiguous storage fixture component.") }
+      parent = parent.appendingPathComponent(matches[0])
+      components.append(matches[0])
+    }
+    for (depth, component) in components.enumerated() {
       search.stringValue = component
       controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: search))
       try await settle("filter")
       guard let row = rows.first(where: { $0.title.hasSuffix("[+] " + component) }) else {
-        throw MonitorError("Missing fixture component while browsing. " + status.stringValue)
+        throw MonitorError("Missing fixture component at depth \(depth). " + status.stringValue)
       }
       row.performClick(nil)
       try await settle("select")

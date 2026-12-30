@@ -11,6 +11,7 @@ All notable changes to SD-300 will be documented in this file.
 
 - Add matched Rust and Blood experiments outside the application, a Mac AppKit control exercise and a terminal fixture. Keep the measured faster per-interface Mac query. Link the AppKit bridge for native model tests and check legacy capability ordering. Exercise native workers, SMB and SSHFS remounts, and both Mac frontends in Actions.
 - Keep the short-lived SSHFS key in a private runner home directory and log connection failures. Record activation, metric and sidebar input state on AppKit qualification failures.
+- Verify the exact temporary directory by file identity in both Mac analyzer tests. Wait for the completed terminal filter and directory change, and report component-level failure evidence without names.
 - Upgrade the shared board and seven SHAUGHV Tasks skills to 1.11.1. Keep task history searchable and agent presence local. Open the dashboard on request or by local project preference. Handle concurrent starts across projects.
 
 ## 4.2.2

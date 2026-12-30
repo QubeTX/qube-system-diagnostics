@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import sys
+import subprocess
 import tempfile
 import time
 
@@ -15,6 +16,41 @@ spec = importlib.util.spec_from_file_location("pty_test", Path(__file__).with_na
 pty_test = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(pty_test)
 contains = pty_test.contains
+
+
+def fixture_components(folder):
+    # Use the actual filesystem spelling on a case-insensitive startup volume.
+    root = Path("/System/Volumes/Data")
+    parts = [str(root)]
+    current = root
+    for expected in ("private", "tmp", folder.name, "storage"):
+        names = [e.name for e in current.iterdir()
+                 if e.name.casefold() == expected.casefold() and e.samefile(current / expected)]
+        assert len(names) == 1, f"Expected one fixture component at depth {len(parts)}"
+        parts.append(names[0])
+        current = current / names[0]
+    assert current.samefile(folder / "storage")
+    return parts
+
+
+def explain_selection(binary, lines, parts, depth):
+    # Report only booleans, fixed labels and counters. Never print screen or folder contents.
+    name = parts[depth]
+    def browse(location):
+        payload = json.dumps(dict(location=location, network=False, scan=False))
+        response = subprocess.run([binary, 'analyze-worker'], input=payload.encode(),
+                                  capture_output=True, timeout=10, check=True)
+        return json.loads(response.stdout.splitlines()[-1])
+    frame = browse(None)
+    if depth:
+        volume = next(item for item in frame["items"] if item["name"] == parts[0])
+        frame = browse(dict(root=parts[0], identity=volume["mount"], relative="/".join(parts[1:depth])))
+    return dict(depth=depth, listed=any(i["name"] == name for i in frame["items"]),
+                matches=sum(name.casefold() in i["name"].casefold() for i in frame["items"]),
+                skipped=frame["skip"], ready=contains("Choose a location")(lines),
+                incomplete=contains("Incomplete")(lines), unavailable=contains("Unavailable")(lines),
+                filter_seen=contains("Filter  " + name)(lines),
+                visible=any("[+] " + name in line for line in lines))
 
 
 def qualify(binary, stall=False):
@@ -63,15 +99,37 @@ def qualify(binary, stall=False):
             step('open', 'D', contains("Choose Local or Network"))
             assert not workers()
             step('local', 'l', contains("[+] /System/Volumes/Data"))
-            path = ''
-            for i, name in enumerate(['/System/Volumes/Data', 'private', 'tmp', folder.name, 'storage']):
-                step('filter' + str(i), '/' + name + '\r',
-                     lambda lines: contains('Filter  ' + name)(lines) and
-                     any('>' in line and '[+] ' + name in line and
-                         line.split('[+] ', 1)[1].rstrip(' │') == name for line in lines))
-                path = path + '/' + name if path else name
-                step('browse' + str(i), '\r',
-                     lambda lines: path in lines[1] and contains('Choose a location')(lines))
+            parts = fixture_components(folder)
+            path = ""
+            for i, name in enumerate(parts):
+                def target(lines):
+                    return next((n for n, line in enumerate(lines[5:13])
+                                 if "[+] " in line and line.split("[+] ", 1)[1].rstrip(" │|") == name), None)
+
+                def selected(lines):
+                    index = target(lines)
+                    return index is not None and ">" in lines[5 + index]
+
+                try:
+                    step("filter" + str(i), "/" + name + "\r",
+                         lambda lines: ("Filter  " + name) == lines[3].strip(" │|")
+                         and target(lines) is not None)
+                    # The filter is a substring search. Another matching folder may be selected.
+                    for _ in range(8):
+                        lines = term.lines()
+                        if selected(lines):
+                            break
+                        old = next(n for n, line in enumerate(lines[5:13]) if ">" in line)
+                        step("select" + str(i), "j" if target(lines) > old else "k",
+                             lambda rows: ">" not in rows[5 + old])
+                    assert selected(term.lines())
+                    path = path + "/" + name if path else name
+                    step("browse" + str(i), "\r",
+                         lambda lines: lines[1].strip(" │|").rstrip("/") == path and "Choose a location" in lines[2]
+                         and lines[3].strip(" │|") == "Filter")
+                except (AssertionError, StopIteration):
+                    print(json.dumps(explain_selection(binary, term.lines(), parts, i)), flush=True)
+                    raise
             assert not contains('2 files')(term.lines())
             step('inspect', 'p', contains('Location and details'))
             step('return', 'p', contains('P Full path'))

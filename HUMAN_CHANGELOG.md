@@ -15,6 +15,7 @@ The newest section describes the monitoring update and the evidence behind it.
 
 - We kept the existing foundation after comparing two ways of building the readers and kept the faster way to collect network readings on Mac. New checks cover interrupted scans, disconnected and reconnected shares, desktop controls, terminal navigation and compatibility with older reports.
 - Improved test reports so we can tell when a test share failed to connect or a Mac window lost focus.
+- Made the Mac checks select the intended test folder even when other names match the search.
 
 ## Project maintenance
 
