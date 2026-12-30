@@ -409,6 +409,23 @@ final class MonitorModel {
       guard result == 0 else { throw MonitorError("The inventory query was rejected (\(result)).") }
     }
   }
+  func analyze(_ action: UInt32, filter: String, receive: @escaping (SpaceView?) -> Void) {
+    queue.async { [weak self] in
+      guard let handle = self?.session?.engine.handle else {
+        DispatchQueue.main.async { receive(nil) }
+        return
+      }
+      var output = [UInt8](repeating: 0, count: 65536)
+      let capacity = output.count
+      var size = 0
+      let status = Array(filter.utf8.prefix(256)).withUnsafeBufferPointer {
+        sd300_engine_analyze_space(handle, action, $0.baseAddress, $0.count, &output, capacity, &size)
+      }
+      let view = status == 0 ? try? JSONDecoder().decode(SpaceView.self, from: Data(output.prefix(size-1))) : nil
+      DispatchQueue.main.async { receive(view) }
+    }
+  }
+
   enum Action {
     case scan
     case export(UInt32)

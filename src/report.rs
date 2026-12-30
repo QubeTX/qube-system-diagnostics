@@ -212,6 +212,13 @@ impl Serialize for DiagnosticReport {
 }
 
 impl DiagnosticReport {
+    fn legacy_capabilities(&self) -> Vec<&CapabilityRecord> {
+        self.capabilities
+            .iter()
+            .filter(|c| !matches!(c.id, "memory.pressure" | "memory.swap"))
+            .collect()
+    }
+
     pub fn as_schema(&self, version: u8) -> serde_json::Value {
         use serde_json::json;
         let mut value = json!({
@@ -224,6 +231,7 @@ impl DiagnosticReport {
             "capabilities": self.capabilities, "warnings": self.warnings,
         });
         if version == 1 {
+            value["capabilities"] = json!(self.legacy_capabilities());
             return schema_one_projection(value);
         }
         value["privileged_storage"] = json!(self.storage_probe);
@@ -263,6 +271,14 @@ impl DiagnosticReport {
             for key in ["total_bytes", "used_bytes", "available_bytes"] {
                 value["memory"][key] = serde_json::Value::Null;
             }
+        }
+        if !valid("fast") || !self.memory.swap_status.is_available() {
+            for key in ["swap_used_bytes", "swap_total_bytes"] {
+                value["memory"][key] = serde_json::Value::Null;
+            }
+        }
+        if !valid("fast") {
+            value["memory"]["pressure"] = serde_json::Value::Null;
         }
         if !self.network.sample.observation.is_available() || !valid("fast") {
             value["network"]["total_download_rate"] = serde_json::Value::Null;
@@ -388,6 +404,8 @@ pub fn capabilities_for(snapshot: &SystemSnapshot) -> Vec<CapabilityRecord> {
                 "Total memory was zero",
             ),
         ),
+        capability("memory.pressure", snapshot.memory.pressure_status.clone()),
+        capability("memory.swap", snapshot.memory.swap_status.clone()),
         capability("memory.modules", snapshot.memory.module_status.clone()),
         capability("gpu.inventory", snapshot.gpu.inventory_status.clone()),
         capability("gpu.telemetry", snapshot.gpu.telemetry_status.clone()),
@@ -448,7 +466,11 @@ pub fn capabilities_for(snapshot: &SystemSnapshot) -> Vec<CapabilityRecord> {
                     .as_ref()
                     .and_then(|battery| battery.cycle_count)
                     .is_some(),
-                "BatteryCycleCount",
+                if cfg!(target_os = "macos") {
+                    "IOKit AppleSmartBattery CycleCount"
+                } else {
+                    "BatteryCycleCount"
+                },
                 "The provider returned no cycle count",
             ),
         ),
@@ -530,7 +552,7 @@ pub fn print_capabilities(report: &DiagnosticReport, json: bool, schema_version:
     if json {
         println!(
             "{}",
-            serde_json::to_string_pretty(&if schema_version == 1 { serde_json::json!(report.capabilities) } else { serde_json::json!({"schema_version":2,"product":report.product,"product_version":report.product_version,"capabilities":report.capabilities,"samples":report.sample_metadata(),"findings":report.findings}) }).map_err(|error| {
+            serde_json::to_string_pretty(&if schema_version == 1 { serde_json::json!(report.legacy_capabilities()) } else { serde_json::json!({"schema_version":2,"product":report.product,"product_version":report.product_version,"capabilities":report.capabilities,"samples":report.sample_metadata(),"findings":report.findings}) }).map_err(|error| {
                 AppError::platform(format!("JSON serialization failed: {error}"))
             })?
         );
@@ -556,6 +578,36 @@ pub fn print_capabilities(report: &DiagnosticReport, json: bool, schema_version:
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn pressure_and_failed_page_file_read_are_explicit_only_in_schema_two() {
+        let mut snapshot = SystemSnapshot::default();
+        snapshot.memory.pressure = Some("Normal".into());
+        snapshot.memory.pressure_status = Observation::available("fixture");
+        snapshot.memory.swap_status = Observation::unavailable("fixture", "No access");
+        snapshot.samples.insert(
+            "fast".into(),
+            crate::collectors::sampling::SampleMeta {
+                sequence: 1,
+                captured_unix_ms: crate::collectors::sampling::unix_ms(),
+                expected_interval_ms: 1000,
+                observation: Observation::available("fixture"),
+                ..Default::default()
+            },
+        );
+        let report = DiagnosticReport::from_snapshot(&snapshot, false);
+        let rich = report.as_schema(2);
+        assert_eq!(rich["memory"]["pressure"], "Normal");
+        assert!(rich["memory"]["swap_used_bytes"].is_null());
+        assert_eq!(rich["memory"]["swap_status"]["status"], "unavailable");
+        let legacy = report.as_schema(1);
+        assert!(legacy["memory"].get("pressure").is_none());
+        assert_eq!(legacy["memory"]["swap_used_bytes"], 0);
+        assert!(!legacy["capabilities"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|x| x["id"] == "memory.pressure"));
+    }
     #[test]
     fn clock_rollback_makes_schema_two_readings_unavailable_without_changing_schema_one() {
         let mut snapshot = SystemSnapshot::default();

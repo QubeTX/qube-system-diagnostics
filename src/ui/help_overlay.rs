@@ -42,6 +42,7 @@ pub fn render(frame: &mut Frame, area: Rect) {
         help_line("Enter", "Open / close row inspector"),
         help_line("Space", "Freeze view / resume latest"),
         help_line("N", "Optional ND-300 diagnostics and SpeedQX"),
+        help_line("D", "Analyze space from Disk (read only)"),
         help_line("A", "Review a privileged read of the selected drive"),
         help_line("F / E", "Findings / export this session"),
         help_line("c / M", "Process sort: CPU / memory"),

@@ -540,6 +540,9 @@ pub const Projection = struct {
     logical_thread_count: u32 = 0,
     cpu_core_total_count: u32 = 0,
     memory_available_gib: f64 = 0,
+    pressure_buffer: canvas.TextBuffer(128) = .{},
+    pressure_source: canvas.TextBuffer(128) = .{},
+    swap_available: bool = false,
     swap_used_gib: f64 = 0,
     swap_total_gib: f64 = 0,
     total_download_kib_s: f64 = 0,
@@ -809,6 +812,12 @@ pub const Projection = struct {
     pub fn batteryTime(self: *const Projection) []const u8 {
         return self.battery_time_buffer.text();
     }
+    pub fn memoryPressure(self: *const Projection) []const u8 {
+        return self.pressure_buffer.text();
+    }
+    pub fn pressureSource(self: *const Projection) []const u8 {
+        return self.pressure_source.text();
+    }
     pub fn batteryProvider(self: *const Projection) []const u8 {
         return self.battery_provider_buffer.text();
     }
@@ -1069,6 +1078,9 @@ pub const Projection = struct {
 
         const gib = 1024.0 * 1024.0 * 1024.0;
         self.memory_available_gib = @as(f64, @floatFromInt(data.memory.available_bytes)) / gib;
+        self.pressure_buffer.set(data.memory.pressure orelse data.memory.pressure_status.status);
+        self.pressure_source.set(data.memory.pressure_status.source);
+        self.swap_available = std.mem.eql(u8, data.memory.swap_status.status, "available");
         self.swap_used_gib = @as(f64, @floatFromInt(data.memory.swap_used_bytes)) / gib;
         self.swap_total_gib = @as(f64, @floatFromInt(data.memory.swap_total_bytes)) / gib;
         setObservation(&self.memory_module_observation, data.memory.module_status);
@@ -1634,6 +1646,9 @@ const MemoryModuleJson = struct {
     memory_type: ?[]const u8 = null,
 };
 const MemoryJson = struct {
+    pressure: ?[]const u8 = null,
+    pressure_status: ObservationJson = .{},
+    swap_status: ObservationJson = .{},
     available_bytes: u64 = 0,
     swap_used_bytes: u64 = 0,
     swap_total_bytes: u64 = 0,

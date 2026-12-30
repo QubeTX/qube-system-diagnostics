@@ -184,15 +184,18 @@
               </column>
             </panel>
           </row>
-          <panel padding="20" background="surface" radius="lg"><column gap="12"><row cross="center"><column gap="3" grow="1"><text>Memory pressure trace</text><text wrap="true" foreground="text_muted">Physical utilization and swap remain separate signals; swap use alone is not classified as a fault.</text></column><button variant="outline" on-press="show_memory_processes">Open memory-ranked processes</button></row><chart height="100" y-min="0" y-max="100" grid-lines="4" baseline="true" stroke-width="1" label="Memory and swap utilization history"><series kind="bar" values="{memory_history}" color="accent" label="Physical memory" /><series kind="bar" values="{swap_history}" color="warning" label="Swap" /></chart><text foreground="text_muted"><span mono="true">{fixed(memory_used_gib, 1)} GiB USED OF {fixed(memory_total_gib, 1)} GiB · {fixed(detail.memory_available_gib, 1)} GiB AVAILABLE</span></text></column></panel>
+          <panel padding="20" background="surface" radius="lg"><column gap="12"><row cross="center"><column gap="3" grow="1"><text>Memory use history</text><text wrap="true" foreground="text_muted">Physical utilization and swap remain separate signals; swap use alone is not classified as a fault.</text></column><button variant="outline" on-press="show_memory_processes">Open memory-ranked processes</button></row><chart height="100" y-min="0" y-max="100" grid-lines="4" baseline="true" stroke-width="1" label="Memory and swap utilization history"><series kind="bar" values="{memory_history}" color="accent" label="Physical memory" /><series kind="bar" values="{swap_history}" color="warning" label="Swap" /></chart><text foreground="text_muted"><span mono="true">{fixed(memory_used_gib, 1)} GiB USED OF {fixed(memory_total_gib, 1)} GiB · {fixed(detail.memory_available_gib, 1)} GiB AVAILABLE</span></text></column></panel>
           <panel padding="20" background="surface" radius="lg">
             <column gap="10">
               <row cross="center"><text grow="1">Memory hardware</text><badge variant="outline">{detail.memory_module_count} SHOWN OF {detail.memory_module_total_count} · {upper(detail.memoryModuleStatus)}</badge></row>
               <if test="{detail.fast_ready}">
                 <row gap="16">
                   <text foreground="text_muted"><span mono="true">AVAILABLE · {fixed(detail.memory_available_gib, 1)} GiB</span></text>
-                  <text foreground="text_muted"><span mono="true">SWAP · {fixed(detail.swap_used_gib, 1)} / {fixed(detail.swap_total_gib, 1)} GiB</span></text>
+                  <if test="{detail.swap_available}"><text foreground="text_muted"><span mono="true">SWAP · {fixed(detail.swap_used_gib, 1)} / {fixed(detail.swap_total_gib, 1)} GiB</span></text></if>
+                  <else><text>Swap unavailable</text></else>
                 </row>
+                <text wrap="true">OS memory pressure · {detail.memoryPressure}</text>
+                <if test="{technicianMode}"><text foreground="text_muted">{detail.pressureSource}</text></if>
                 <if test="{detail.memory_module_count > 0}"><for each="memoryModules" as="module" key="id">
                     <row gap="12" cross="center">
                       <text width="110">{module.locator}</text>
@@ -214,6 +217,21 @@
         </if>
 
         <if test="{active_section == 3}">
+          <button variant="outline" on-press="space_start">Analyze space</button>
+          <if test="{space_open}">
+            <panel padding="20" background="surface" radius="lg"><column gap="10">
+              <row gap="8"><button on-press="space_local">Local</button><button on-press="space_network">Network</button><button variant="outline" on-press="space_back">Back</button><button variant="outline" on-press="space_close">Close</button></row>
+              <text wrap="true">{space.location}</text>
+              <row gap="8"><if test="{space.can_scan}"><button on-press="space_scan">Scan this folder</button></if><if test="{space.running}"><button on-press="space_cancel">Cancel</button></if><button variant="outline" on-press="space_retry">Retry</button><if test="{space.can_open}"><button on-press="space_open">Open folder</button></if></row>
+              <text wrap="true">{space.status} · {space.totals}</text>
+              <search-field text="{space.filter}" on-input="space_filter_edit" placeholder="Filter names…" label="Filter folders and files" />
+              <for each="spaceRows" as="entry" key="id"><text><span mono="true">{entry.label}</span></text></for>
+              <text wrap="true">{space.detail}</text>
+              <row gap="8"><button variant="outline" on-press="space_previous">Previous page</button><button on-press="space_up">Up</button><button on-press="space_down">Down</button><button variant="outline" on-press="space_next">Next page</button></row>
+              <text wrap="true" foreground="text_muted">{space.skipped}</text>
+              <text wrap="true" foreground="text_muted">Read only. Shared blocks can count toward more than one file.</text>
+            </column></panel>
+          </if>
           <column gap="4"><text size="heading">Disk</text><text wrap="true" foreground="text_muted">Partitions, capacity, filesystem, media type, and health.</text></column>
           <if test="{detail.slow_ready}">
             <panel padding="20" background="surface" radius="lg">

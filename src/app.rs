@@ -29,6 +29,9 @@ pub struct App {
     pub optional_setup: crate::optional_tools::Controller,
     pub storage_probe: crate::storage_probe::Controller,
     pub show_storage_probe: bool,
+    pub analyzer: crate::analyzer::Controller,
+    pub analyzer_filter: bool,
+    pub analyzer_details: Option<u16>,
     pub exporter: crate::export::Controller,
     pub show_export: bool,
     pub setup_confirmation: bool,
@@ -114,6 +117,9 @@ impl App {
             optional_setup: Default::default(),
             storage_probe: Default::default(),
             show_storage_probe: false,
+            analyzer: Default::default(),
+            analyzer_filter: false,
+            analyzer_details: None,
             exporter: Default::default(),
             show_export: false,
             setup_confirmation: false,
@@ -201,6 +207,7 @@ impl App {
             let active = self.exporter.running()
                 || self.companion.state.running
                 || self.storage_probe.state.running
+                || self.analyzer.busy()
                 || self.optional_setup.state.running;
             let deadline = if requested || active {
                 next_poll.min(next_age)
@@ -209,6 +216,9 @@ impl App {
             };
             tokio::select! {
                 _ = updates.notified(), if !requested => { requested = true; }
+                _ = tokio::time::sleep(Duration::from_millis(12)), if self.analyzer.waiting_for_first_result() => {
+                    dirty |= self.analyzer.poll();
+                }
                 _ = sleep_until(deadline) => {
                     requested = false;
                     let now = Instant::now();
@@ -216,6 +226,7 @@ impl App {
                     let wall = crate::collectors::sampling::unix_ms();
                     next_age = now + Duration::from_millis(1000 - wall % 1000);
                     if self.exporter.poll() { dirty = true; }
+                    if self.analyzer.poll() {dirty=true;}
                     if self.storage_probe.poll() {
                         self.live_while_paused.as_mut().unwrap_or(&mut self.snapshot).storage_probe = self.storage_probe.state.clone();
                         dirty = true;
@@ -394,6 +405,9 @@ impl App {
         self.show_inspector = false;
     }
     fn handle_event(&mut self, event: Event) {
+        if self.analyzer.open && matches!(event, Event::Mouse(_)) {
+            return;
+        }
         if let Event::Mouse(mouse) = event {
             if !self.preferences.mouse_enabled {
                 return;
@@ -426,6 +440,61 @@ impl App {
         }
         if key.code == KeyCode::Char('c') && key.modifiers.contains(KeyModifiers::CONTROL) {
             self.should_quit = true;
+            return;
+        }
+        if self.analyzer.open {
+            if let Some(offset) = self.analyzer_details {
+                self.analyzer_details = match key.code {
+                    KeyCode::Up | KeyCode::Char('k') => Some(offset.saturating_sub(1)),
+                    KeyCode::Down | KeyCode::Char('j') => Some(offset.saturating_add(1)),
+                    KeyCode::Esc | KeyCode::Char('p' | 'P' | 'q') => None,
+                    _ => Some(offset),
+                };
+                return;
+            }
+            if self.analyzer_filter {
+                let mut input = self.analyzer.filter().to_owned();
+                match key.code {
+                    KeyCode::Esc => {
+                        input.clear();
+                        self.analyzer_filter = false;
+                    }
+                    KeyCode::Enter => self.analyzer_filter = false,
+                    KeyCode::Backspace => {
+                        input.pop();
+                    }
+                    KeyCode::Char(c) => input.push(c),
+                    _ => return,
+                }
+                self.analyzer.action(13, &input);
+                return;
+            }
+            let code = match key.code {
+                KeyCode::Char('p' | 'P') => {
+                    self.analyzer_details = Some(0);
+                    return;
+                }
+                KeyCode::Esc | KeyCode::Char('q') => 0,
+                KeyCode::Char('l' | 'L') => 2,
+                KeyCode::Char('n' | 'N') => 3,
+                KeyCode::Up | KeyCode::Char('k') => 4,
+                KeyCode::Down | KeyCode::Char('j') => 5,
+                KeyCode::PageUp => 6,
+                KeyCode::PageDown => 7,
+                KeyCode::Enter | KeyCode::Right => 8,
+                KeyCode::Char('s' | 'S') => 9,
+                KeyCode::Char('r' | 'R') => 10,
+                KeyCode::Char('x' | 'X') => 11,
+                KeyCode::Backspace | KeyCode::Left => 12,
+                KeyCode::Char('/') => {
+                    self.analyzer_filter = true;
+                    return;
+                }
+                _ => return,
+            };
+            if key.kind == KeyEventKind::Press || (4..=7).contains(&code) {
+                self.analyzer.action(code, "");
+            }
             return;
         }
         if self.show_export {
@@ -625,6 +694,11 @@ impl App {
             KeyCode::Esc => self.should_quit = true,
             KeyCode::Char('m') => self.mode = None,
             KeyCode::Char('?') => self.show_help = true,
+            KeyCode::Char('D' | 'd')
+                if self.current_section == Section::Disk && !self.show_inspector =>
+            {
+                self.analyzer.action(1, "")
+            }
             KeyCode::Char('A') => {
                 self.show_storage_probe = true;
                 self.inspector_scroll = 0;

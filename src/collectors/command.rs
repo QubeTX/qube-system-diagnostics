@@ -217,7 +217,7 @@ pub struct MemoryCapture {
 }
 
 #[cfg(unix)]
-fn ready_bytes<T: std::os::fd::AsRawFd>(pipe: &T) -> std::io::Result<usize> {
+pub(crate) fn ready_bytes<T: std::os::fd::AsRawFd>(pipe: &T) -> std::io::Result<usize> {
     let mut available: libc::c_int = 0;
     // This handle has exactly one reader, so available bytes cannot be consumed
     // between this query and read. Never issue a read when no bytes are ready.
@@ -227,7 +227,9 @@ fn ready_bytes<T: std::os::fd::AsRawFd>(pipe: &T) -> std::io::Result<usize> {
     Ok(available.max(0) as usize)
 }
 #[cfg(windows)]
-fn ready_bytes<T: std::os::windows::io::AsRawHandle>(pipe: &T) -> std::io::Result<usize> {
+pub(crate) fn ready_bytes<T: std::os::windows::io::AsRawHandle>(
+    pipe: &T,
+) -> std::io::Result<usize> {
     use std::ptr::null_mut;
     #[link(name = "kernel32")]
     unsafe extern "system" {

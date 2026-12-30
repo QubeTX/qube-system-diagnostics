@@ -14,7 +14,7 @@ pub enum ProbeData {
     Activity(disk_activity::DiskActivity),
     Static {
         system: system_info::SystemInfoData,
-        memory: memory::MemoryData,
+        memory: Box<memory::MemoryData>,
         displays: display::DisplayData,
         network: network::NetworkData,
     },
@@ -107,7 +107,7 @@ fn collect_local(topic: crate::cli::CollectorTopic) -> ProbeData {
             snapshot.refresh_static();
             ProbeData::Static {
                 system: snapshot.system,
-                memory: snapshot.memory,
+                memory: Box::new(snapshot.memory),
                 displays: snapshot.displays,
                 network: snapshot.network,
             }

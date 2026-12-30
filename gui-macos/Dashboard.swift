@@ -47,6 +47,7 @@ private final class ControlStrip: NSView {
 
 final class Dashboard: NSViewController, NSSearchFieldDelegate, NSMenuDelegate, NSWindowDelegate {
   let model: MonitorModel
+  private var space: SpacePanel?
   let showSettings: () -> Void
   private let sidebar = SectionSidebar()
   private let inventory = ReadingTable()
@@ -622,6 +623,7 @@ final class Dashboard: NSViewController, NSSearchFieldDelegate, NSMenuDelegate, 
     switch model.section {
     case .drivers: _ = item("Scan devices", 2)
     case .disk:
+      _ = item("Analyze space…", 14)
       for id in current.storageDevices { _ = item("Prepare storage probe for " + id + "…", 3, id) }
       if let text = current.storageNotice { _ = item("Review storage probe…", 4, text) }
       _ = item("Cancel storage probe", 5)
@@ -664,6 +666,9 @@ final class Dashboard: NSViewController, NSSearchFieldDelegate, NSMenuDelegate, 
         model.action(.companion(UInt32(sender.tag - 7), model.mlab))
       }
     case 12: model.action(.companion(0, false))
+    case 14:
+      if space == nil { space = SpacePanel(model: model) }
+      space?.present()
     case 13:
       if confirm("Set up network diagnostics?", detail) { model.action(.companion(5, false)) }
     default: break

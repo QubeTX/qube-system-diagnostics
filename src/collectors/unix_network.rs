@@ -18,7 +18,7 @@ pub const SOURCE: &str = "macOS IFMIB_IFDATA 64-bit octets / monotonic elapsed t
 #[cfg(not(target_os = "macos"))]
 pub const SOURCE: &str = "Linux procfs 64-bit interface octets / monotonic elapsed time";
 #[cfg(unix)]
-pub const AGGREGATION: &str = "Non-loopback interfaces; traffic traversing a bridge, VPN or other layers may appear more than once";
+pub const AGGREGATION: &str = "Prefer active hardware links (Mac en*, Linux device) over overlays. Otherwise sum non-loopback links, which may overlap.";
 #[cfg(any(target_os = "linux", test))]
 const MAX_BYTES: usize = 8 * 1024 * 1024;
 const MAX_INTERFACES: usize = 16_384;
@@ -230,7 +230,61 @@ pub fn collect() -> Result<Vec<(String, InterfaceInfo)>, Observation> {
             },
         ));
     }
+    prefer_uplinks(&mut rows, |name| {
+        #[cfg(target_os = "linux")]
+        {
+            Path::new("/sys/class/net")
+                .join(name)
+                .join("device")
+                .exists()
+        }
+        #[cfg(target_os = "macos")]
+        {
+            name.strip_prefix("en").is_some_and(|suffix| {
+                !suffix.is_empty() && suffix.bytes().all(|v| v.is_ascii_digit())
+            })
+        }
+    });
     Ok(rows)
+}
+
+#[cfg(unix)]
+fn prefer_uplinks(rows: &mut [(String, InterfaceInfo)], hardware: impl Fn(&str) -> bool) {
+    let mut preferred = Vec::new();
+    for (i, (_, row)) in rows.iter().enumerate() {
+        if row.included_in_total && row.is_up && hardware(&row.name) {
+            preferred.push(i);
+        }
+    }
+    if !preferred.is_empty() {
+        for (_, row) in rows.iter_mut() {
+            row.included_in_total = false;
+        }
+        for i in preferred {
+            rows[i].1.included_in_total = true;
+        }
+    }
+}
+
+#[cfg(all(test, unix))]
+#[test]
+fn a_tunnel_is_visible_but_not_added_to_its_underlay() {
+    let row = |name: &str| {
+        (
+            String::new(),
+            InterfaceInfo {
+                name: name.into(),
+                included_in_total: true,
+                is_up: true,
+                ..Default::default()
+            },
+        )
+    };
+    let mut rows = [row("vpn"), row("nic")];
+    prefer_uplinks(&mut rows[..1], |n| n == "nic");
+    assert!(rows[0].1.included_in_total);
+    prefer_uplinks(&mut rows, |n| n == "nic");
+    assert!(!rows[0].1.included_in_total && rows[1].1.included_in_total);
 }
 
 #[cfg(any(target_os = "linux", test))]

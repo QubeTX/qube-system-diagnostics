@@ -236,6 +236,7 @@ impl Wake {
 }
 
 struct Shared {
+    analyzer: Mutex<sd_300::analyzer::Controller>,
     stop: AtomicBool,
     running: AtomicBool,
     driver_request: AtomicBool,
@@ -264,6 +265,7 @@ struct Shared {
 impl Default for Shared {
     fn default() -> Self {
         Self {
+            analyzer: Mutex::default(),
             stop: AtomicBool::new(false),
             running: AtomicBool::new(false),
             driver_request: AtomicBool::new(false),
@@ -993,9 +995,14 @@ fn collect_loop(shared: &Shared) {
             );
         }
         service_export_request(shared, &snapshot, &mut exporter);
+        let analyzing = shared.analyzer.lock().is_ok_and(|mut analyzer| {
+            analyzer.poll();
+            analyzer.busy()
+        });
         // Only these asynchronous actions lack a completion notification.
         shared.wake.wait(
             exporter.running()
+                || analyzing
                 || storage_probe.state.running
                 || companion.state.running
                 || optional_setup.state.running,
@@ -1004,6 +1011,9 @@ fn collect_loop(shared: &Shared) {
     drop(companion);
     drop(optional_setup);
     drop(storage_probe);
+    if let Ok(mut analyzer) = shared.analyzer.lock() {
+        *analyzer = Default::default();
+    }
     shared.storage_busy.store(false, Ordering::Release);
     shared.companion_busy.store(false, Ordering::Release);
     shared.companion_request.store(0, Ordering::Release);
@@ -1391,6 +1401,55 @@ pub extern "C" fn sd300_engine_request_companion(
     .unwrap_or(STATUS_PANIC)
 }
 
+/// Local analyzer session, separate from topics and redacted exports. Action 14 reads only.
+/// Action 13 accepts a UTF-8 filter. Paths never cross the ABI as commands.
+#[no_mangle]
+pub extern "C" fn sd300_engine_analyze_space(
+    handle: *mut c_void,
+    action: u32,
+    input: *const u8,
+    len: usize,
+    buffer: *mut u8,
+    capacity: usize,
+    required: *mut usize,
+) -> i32 {
+    catch_unwind(AssertUnwindSafe(|| unsafe {
+        let Some(engine) = engine_from_handle(handle) else {
+            return STATUS_INVALID_ARGUMENT;
+        };
+        if action > 22
+            || len > 256
+            || (len > 0 && (input.is_null() || action != 13))
+            || required.is_null()
+        {
+            return STATUS_INVALID_ARGUMENT;
+        }
+        let filter = if len == 0 {
+            ""
+        } else {
+            let Ok(value) = std::str::from_utf8(std::slice::from_raw_parts(input, len)) else {
+                return STATUS_INVALID_ARGUMENT;
+            };
+            value
+        };
+        let Ok(mut analyzer) = engine.shared.analyzer.lock() else {
+            return STATUS_INTERNAL_ERROR;
+        };
+        if action != 14 {
+            analyzer.action(action, filter);
+            engine.shared.wake.signal();
+        } else {
+            // Let a visible client consume an early result between engine wakes.
+            analyzer.poll();
+        }
+        match serde_json::to_vec(&analyzer.view()) {
+            Ok(bytes) => copy_to_caller(&bytes, buffer, capacity, required),
+            Err(_) => STATUS_INTERNAL_ERROR,
+        }
+    }))
+    .unwrap_or(STATUS_INTERNAL_ERROR)
+}
+
 /// Actions: 0 cancel/decline, 1 prepare a current device, 2 confirm the prepared
 /// operation. A confirm without preparation cannot launch an elevated process.
 #[no_mangle]
@@ -1721,7 +1780,7 @@ mod tests {
             serde_json::from_slice(&buffer[..required - 1]).expect("valid metadata JSON");
         assert_eq!(metadata["abi_version"], ABI_VERSION);
         assert_eq!(metadata["schema_version"], SCHEMA_VERSION);
-        assert_eq!(metadata["product_version"], "4.2.2");
+        assert_eq!(metadata["product_version"], "4.3.0");
     }
 
     #[test]
@@ -2002,6 +2061,58 @@ mod tests {
         );
         assert_eq!(sd300_engine_request_companion(handle, 0, 0), STATUS_OK);
         assert!(engine.shared.companion_cancel.load(Ordering::Acquire));
+    }
+
+    #[test]
+    fn analyzer_is_private_idle_and_bounded_until_a_location_is_selected() {
+        let engine = Engine::new();
+        let handle = (&engine as *const Engine).cast_mut().cast::<c_void>();
+        let mut buf = [0; 2048];
+        let mut len = 0;
+        for (code, text, status) in [
+            (1, "", STATUS_OK),
+            (23, "", STATUS_INVALID_ARGUMENT),
+            (9, "/untrusted/path", STATUS_INVALID_ARGUMENT),
+            (13, "filter", STATUS_OK),
+            (9, "", STATUS_OK),
+            (14, "", STATUS_OK),
+        ] {
+            assert_eq!(
+                sd300_engine_analyze_space(
+                    handle,
+                    code,
+                    text.as_ptr(),
+                    text.len(),
+                    buf.as_mut_ptr(),
+                    buf.len(),
+                    &mut len
+                ),
+                status
+            );
+        }
+        assert_eq!(buf[len - 1], 0);
+        let view: serde_json::Value = serde_json::from_slice(&buf[..len - 1]).unwrap();
+        assert_eq!(view["running"], false);
+        assert_eq!(view["can_scan"], false);
+        assert_eq!(view["filter"], "filter");
+        assert_eq!(
+            sd300_engine_analyze_space(handle, 14, ptr::null(), 0, ptr::null_mut(), 0, &mut len),
+            STATUS_BUFFER_TOO_SMALL
+        );
+        assert_eq!(
+            sd300_engine_analyze_space(
+                handle,
+                0,
+                ptr::null(),
+                0,
+                buf.as_mut_ptr(),
+                buf.len(),
+                &mut len
+            ),
+            STATUS_OK
+        );
+        assert_eq!(engine.shared.analyzer.lock().unwrap().filter(), "");
+        assert!(!engine.shared.analyzer.lock().unwrap().busy());
     }
 
     #[test]

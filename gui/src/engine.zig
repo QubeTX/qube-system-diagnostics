@@ -5,7 +5,7 @@ const windows = std.os.windows;
 
 pub const expected_abi_version: u32 = 2;
 pub const expected_schema_version: u32 = 2;
-pub const expected_product_version = "4.2.2";
+pub const expected_product_version = "4.3.0";
 
 pub const status_ok: i32 = 0;
 pub const status_unchanged: i32 = 1;
@@ -111,6 +111,7 @@ const SetLaunchAtLoginFn = *const fn (u32, u32) callconv(.c) i32;
 const RequestUpdateFn = *const fn (?[*]u8, usize, *usize) callconv(.c) i32;
 const CreateFn = *const fn (*?*anyopaque) callconv(.c) i32;
 const HandleFn = *const fn (?*anyopaque) callconv(.c) i32;
+const AnalyzeSpaceFn = *const fn (?*anyopaque, u32, ?[*]const u8, usize, [*]u8, usize, *usize) callconv(.c) i32;
 const RequestStorageProbeFn = *const fn (?*anyopaque, u32, ?[*]const u8, usize) callconv(.c) i32;
 const RequestCompanionFn = *const fn (?*anyopaque, u32, u32) callconv(.c) i32;
 const RequestExportFn = *const fn (?*anyopaque, u32) callconv(.c) i32;
@@ -196,6 +197,7 @@ pub const Runtime = struct {
     set_inventory_query_fn: SetInventoryQueryFn,
     request_driver_scan_fn: HandleFn,
     request_companion_fn: RequestCompanionFn,
+    analyze_space_fn: AnalyzeSpaceFn,
     request_storage_probe_fn: RequestStorageProbeFn,
     read_fast_summary_fn: ReadFastSummaryFn,
     read_tray_summary_fn: ReadTraySummaryFn,
@@ -229,6 +231,7 @@ pub const Runtime = struct {
         const set_process_sort_fn = try library.lookup(SetProcessSortFn, "sd300_engine_set_process_sort");
         const set_inventory_query_fn = try library.lookup(SetInventoryQueryFn, "sd300_engine_set_inventory_query");
         const set_process_query_fn = try library.lookup(SetProcessQueryFn, "sd300_engine_set_process_query");
+        const analyze_space_fn = try library.lookup(AnalyzeSpaceFn, "sd300_engine_analyze_space");
         const request_storage_probe_fn = try library.lookup(RequestStorageProbeFn, "sd300_engine_request_storage_probe");
         const request_companion_fn = try library.lookup(RequestCompanionFn, "sd300_engine_request_companion");
         const request_driver_scan_fn = try library.lookup(HandleFn, "sd300_engine_request_driver_scan");
@@ -275,6 +278,7 @@ pub const Runtime = struct {
             .set_inventory_query_fn = set_inventory_query_fn,
             .request_driver_scan_fn = request_driver_scan_fn,
             .request_companion_fn = request_companion_fn,
+            .analyze_space_fn = analyze_space_fn,
             .request_storage_probe_fn = request_storage_probe_fn,
             .read_fast_summary_fn = read_fast_summary_fn,
             .read_tray_summary_fn = read_tray_summary_fn,
@@ -407,6 +411,12 @@ pub const Runtime = struct {
         if (self.set_process_query_fn(self.handle, filter.ptr, filter.len, offset) != status_ok) {
             return error.EngineProcessQueryFailed;
         }
+    }
+
+    pub fn analyzeSpace(self: *Runtime, action: u32, filter: []const u8, buffer: []u8) ![]const u8 {
+        var size: usize = 0;
+        if (self.analyze_space_fn(self.handle, action, filter.ptr, filter.len, buffer.ptr, buffer.len, &size) != status_ok or size == 0 or size > buffer.len) return error.AnalyzerUnavailable;
+        return buffer[0..size-1];
     }
 
     pub fn requestStorageProbe(self: *Runtime, action: u32, device: []const u8) !void {

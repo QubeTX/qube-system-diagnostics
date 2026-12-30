@@ -191,7 +191,9 @@
         // The sidebar selects on press without starting an AppKit tracking loop.
         // Deliver the release to the same window before starting another click.
         guard let completed = SectionSidebar.completedClicks(in: table) else {
-          throw MonitorError("The previous sidebar click did not finish.")
+          throw MonitorError(
+            "Incomplete sidebar input before \(section.title). " + SectionSidebar.clickState(in: table)
+              + ", active=\(NSApp.isActive), key=\(window.isKeyWindow)")
         }
         window.sendEvent(try event(.leftMouseDown))
         window.sendEvent(try event(.leftMouseUp))
@@ -730,7 +732,13 @@
         guard NSApp.isActive, window.isKeyWindow, model.section == .overview,
           let grid: MetricGrid = view("summary-metrics", in: window.contentView),
           !model.page.metrics.isEmpty, visibleMetrics(grid, matching: model.page.metrics)
-        else { throw MonitorError("The initial Overview lost focus or its live readings.") }
+        else {
+          let grid: MetricGrid? = view("summary-metrics", in: window.contentView)
+          throw MonitorError(
+            "Initial Overview check failed. active=\(NSApp.isActive), key=\(window.isKeyWindow), "
+              + "section=\(model.section.title), metrics=\(model.page.metrics.count), "
+              + "grid=\(grid != nil), visible=\(window.isVisible)")
+        }
         evidence["startup"] = [
           "overview_ready_us": Int(ceil((overviewReady - launch) * 1_000_000)),
           "interval_us": Int(ceil((now - launch) * 1_000_000)),

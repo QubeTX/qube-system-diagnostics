@@ -778,6 +778,27 @@ pub fn thermal_pressure() -> Option<String> {
         .map(|s| s.to_string())
 }
 
+// Read only the internal pack's cycle counter. IOPS still owns charge and health.
+fn battery_cycles() -> Option<u32> {
+    let matching = unsafe { IOServiceMatching(c"AppleSmartBattery".as_ptr()) };
+    if matching.is_null() {
+        return None;
+    }
+    let service = IoObject(unsafe { IOServiceGetMatchingService(0, matching) });
+    if service.0 == 0 {
+        return None;
+    }
+    let key = Owned::new(unsafe {
+        CFStringCreateWithCString(ptr::null(), c"CycleCount".as_ptr(), 0x08000100)
+    })?;
+    let number =
+        Owned::new(unsafe { IORegistryEntryCreateCFProperty(service.0, key.0, ptr::null(), 0) })?;
+    property_list(number.0)?
+        .as_unsigned_integer()?
+        .try_into()
+        .ok()
+}
+
 pub fn battery() -> (Option<BatteryInfo>, Observation) {
     let Some(sources) = power_sources() else {
         return (
@@ -789,11 +810,14 @@ pub fn battery() -> (Option<BatteryInfo>, Observation) {
         );
     };
     for source in sources {
-        if let Some(battery) = super::macos::parse_battery(&source) {
-            return (
-                Some(battery),
-                Observation::available("IOKit IOPowerSources"),
-            );
+        if let Some(mut battery) = super::macos::parse_battery(&source) {
+            battery.cycle_count = battery_cycles();
+            let provider = if battery.cycle_count.is_some() {
+                "IOKit IOPowerSources + AppleSmartBattery CycleCount"
+            } else {
+                "IOKit IOPowerSources"
+            };
+            return (Some(battery), Observation::available(provider));
         }
     }
     (None, Observation::unavailable("IOKit power sources", "No present internal battery with readable capacity and state; desktops commonly have none"))

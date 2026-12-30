@@ -1,0 +1,79 @@
+namespace measure
+
+extern service Host {
+    fn mode() -> i32 = "trial_mode"
+    fn pressure() -> i32 = "trial_pressure"
+    fn network(index: u64, mut rx: u64, mut tx: u64) -> i32 = "trial_network"
+    fn open_dir(depth: u64) -> i32 = "trial_open"
+    fn next(depth: u64, mut length: u64, mut space: u64) -> i32 = "trial_next"
+    fn close_dir(depth: u64) -> i32 = "trial_close"
+    fn output(count: u64, a: u64, b: u64) -> i32 = "trial_output"
+}
+
+priv fn walk(depth: u64, mut files: u64, mut length: u64, mut disk: u64) -> bool needs { Host } {
+    if depth >= 128 || Host.open_dir(depth) != 0 { return false }
+    let ok = true
+    while ok {
+        let size: u64 = 0
+        let space: u64 = 0
+        let kind = Host.next(depth, mut size, mut space)
+        if kind == 0 { break }
+        if kind == 1 {
+            length += size
+            disk += space
+            files += 1
+            if files == 1 { ok = Host.output(files, length, disk) == 0 }
+        } else if kind == 2 {
+            ok = walk(depth + 1, mut files, mut length, mut disk)
+        } else { ok = kind == 3 }
+    }
+    Host.close_dir(depth) == 0 && ok
+}
+
+pub fn main() -> u8 {
+    provide { Host } {
+        let count: u64 = 0
+        let a: u64 = 0
+        let b: u64 = 0
+        let mode = Host.mode()
+        if mode == 0 {
+            if !walk(0, mut count, mut a, mut b) { return 1 }
+        } else if mode == 1 {
+            for _i in 0..20000 {
+                let p = Host.pressure()
+                if p != 1 && p != 2 && p != 4 { return 1 }
+                if p == 2 { a += 1 }
+                if p == 4 { b += 1 }
+                count += 1
+                if count == 1 { if Host.output(count, a, b) != 0 { return 1 } }
+            }
+        } else {
+            let prev_rx: u64 = 0
+            let prev_tx: u64 = 0
+            for _i in 0..1000 {
+                let rx: u64 = 0
+                let tx: u64 = 0
+                let index: u64 = 0
+                while true {
+                    let down: u64 = 0
+                    let up: u64 = 0
+                    let rc = Host.network(index, mut down, mut up)
+                    if rc == 0 { break }
+                    if rc < 0 { return 1 }
+                    if rc == 1 { rx += down; tx += up }
+                    index += 1
+                }
+                if index == 0 { return 1 }
+                if count > 0 && rx >= prev_rx && tx >= prev_tx {
+                    a += rx - prev_rx
+                    b += tx - prev_tx
+                }
+                count += 1
+                prev_rx = rx
+                prev_tx = tx
+                if count == 2 { if Host.output(count, a, b) != 0 { return 1 } }
+            }
+        }
+        if Host.output(count, a, b) != 0 { 1 } else { 0 }
+    }
+}
