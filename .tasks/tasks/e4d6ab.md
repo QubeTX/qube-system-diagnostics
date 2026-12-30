@@ -1,0 +1,7 @@
+## Comments
+- 2026-12-30T04:09:54.673Z — Codex — The updater lets the installer print a second progress log. It also shares its final messages with the desktop app, so the terminal needs a separate presentation while the app keeps its original result.
+- 2026-12-30T04:12:19.357Z — Codex — The user wants the system monitor’s first and last messages to identify it clearly when another update follows, and asked to publish a patch release after verification.
+- 2026-12-30T04:16:42.994Z — Codex — The temporary installation confirmed that a failed installer keeps its diagnostic and a failed verification never prints success. The companion test build passed with the compatible Mac developer tools. Next I will exercise the Windows packages and release checks.
+
+## Evidence
+- 2026-12-30T04:16:42.921Z — Codex — Local patch 4.3.1 passed the 17 version checks, format, strict Clippy, 236 library and 11 integration tests, 21 engine tests, release build, Cargo dry run, dist plan and both crates across six targets. The first desktop model build could not find libobjc. The documented Command Line Tools 26.5 include and framework paths fixed the test environment. All 11 build steps passed with 84 tests passed and two skipped. AppKit native self-test passed. Isolated managed fixtures in a Mac PTY passed current, update, repair, warning, failure, verification failure, JSON, NO_COLOR, legacy flag and ASCII checks.

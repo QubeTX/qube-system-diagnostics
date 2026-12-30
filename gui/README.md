@@ -61,6 +61,8 @@ Raw Cargo/source installation remains CLI-only. Installation does not launch the
   typed collectors, observations, warnings, capability states, provenance, and
   redaction. GUI work must not duplicate or subtly reinterpret collector truth.
 
+Interactive terminal updates show SD-300 progress and a final result. The desktop coordinator continues to use `update --json --relaunch-gui` with one JSON object on standard output.
+
 ## Runtime model
 
 The v4 GUI review keeps the Warm Carbon visual identity while placing live

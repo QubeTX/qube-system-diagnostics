@@ -1,5 +1,8 @@
+mod terminal;
+
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use terminal::Terminal;
 
 use serde::Serialize;
 use sha2::{Digest, Sha256};
@@ -287,6 +290,9 @@ fn should_relaunch_gui(requested: bool, exit_code: i32) -> bool {
 }
 
 pub fn run(json: bool) -> Result<i32> {
+    if !json {
+        println!("{}", Terminal::new(std::io::stdout()).checking());
+    }
     let installation = match detect_installation() {
         Ok(installation) => installation,
         Err(message) => {
@@ -339,7 +345,11 @@ pub fn run(json: bool) -> Result<i32> {
                 target_version: Some(&release.version),
                 install_channel: Some(installation.channel),
                 strategy: Some("current"),
-                message: format!("SD-300 {VERSION} is already current"),
+                message: if json {
+                    format!("SD-300 {VERSION} is already current")
+                } else {
+                    format!("SD-300 is already on the latest version (v{VERSION})")
+                },
             },
             0,
         );
@@ -347,10 +357,12 @@ pub fn run(json: bool) -> Result<i32> {
 
     if !json {
         println!(
-            "Updating SD-300 {} -> {} through the proven {} channel...",
-            VERSION,
-            release.version,
-            installation.channel.label()
+            "{}",
+            Terminal::new(std::io::stdout()).available(
+                VERSION,
+                &release.version,
+                installation.channel
+            )
         );
     }
     let strategy = installation.channel.label();
@@ -371,7 +383,7 @@ pub fn run(json: bool) -> Result<i32> {
             2,
         );
     }
-    let outcome = perform_update(&installation, &release, json);
+    let outcome = perform_update(&installation, &release);
     match outcome {
         Ok(execution) => emit(
             json,
@@ -382,12 +394,21 @@ pub fn run(json: bool) -> Result<i32> {
                 target_version: Some(&release.version),
                 install_channel: Some(installation.channel),
                 strategy: Some(strategy),
-                message: format!(
-                    "Updated to {} without changing the {} channel{}",
-                    release.version,
-                    installation.channel.label(),
-                    execution.success_suffix()
-                ),
+                message: if json {
+                    format!(
+                        "Updated to {} without changing the {} channel{}",
+                        release.version,
+                        installation.channel.label(),
+                        execution.success_suffix()
+                    )
+                } else {
+                    format!(
+                        "SD-300 updated to v{} via {}{}",
+                        release.version,
+                        installation.channel.update_label(),
+                        execution.success_suffix()
+                    )
+                },
             },
             0,
         ),
@@ -427,8 +448,8 @@ fn repair_current_gui(
     };
     if !json {
         println!(
-            "Repairing the SD-300 {VERSION} GUI companion through the {} path ({reason})...",
-            target_channel.label()
+            "{}",
+            Terminal::new(std::io::stdout()).repairing(VERSION, target_channel, &reason)
         );
     }
     if let Err(message) = crate::gui::request_exit() {
@@ -450,9 +471,9 @@ fn repair_current_gui(
     }
 
     let repaired = if installation.channel == InstallChannel::Cargo {
-        perform_managed_install(target_channel, release, json).map(|()| UpdateExecution::Standard)
+        perform_managed_install(target_channel, release, true).map(|()| UpdateExecution::Standard)
     } else {
-        perform_update(installation, release, json)
+        perform_update(installation, release)
     };
 
     match repaired {
@@ -465,7 +486,18 @@ fn repair_current_gui(
                 target_version: Some(&release.version),
                 install_channel: Some(installation.channel),
                 strategy: Some(strategy),
-                message: if installation.channel == InstallChannel::Cargo {
+                message: if !json {
+                    let action = if installation.channel == InstallChannel::Cargo {
+                        "moved from Cargo to the managed installation"
+                    } else {
+                        "desktop app repaired"
+                    };
+                    format!(
+                        "SD-300 v{VERSION} {action} via {}{}",
+                        target_channel.update_label(),
+                        execution.success_suffix()
+                    )
+                } else if installation.channel == InstallChannel::Cargo {
                     format!(
                         "Completed the same-version managed CLI+GUI takeover from Cargo through the {} channel",
                         target_channel.label()
@@ -697,6 +729,18 @@ pub fn stop_gui(quiet: bool) -> i32 {
 fn emit(json: bool, result: LifecycleResult<'_>, exit_code: i32) -> Result<i32> {
     if json {
         println!("{}", serialize_lifecycle_result(&result, exit_code));
+    } else if result.action == "update" {
+        if result.success {
+            println!(
+                "{}",
+                Terminal::new(std::io::stdout()).success(&result.message)
+            );
+        } else {
+            eprintln!(
+                "{}",
+                Terminal::new(std::io::stderr()).failure(&result.message)
+            );
+        }
     } else if result.success {
         println!("{}", result.message);
     } else {
@@ -742,7 +786,6 @@ fn serialize_lifecycle_result(result: &LifecycleResult<'_>, exit_code: i32) -> S
 fn execute_update(
     installation: &Installation,
     release: &Release,
-    quiet_stdout: bool,
 ) -> std::result::Result<UpdateExecution, String> {
     match installation.channel {
         InstallChannel::Cargo => run_status(
@@ -751,26 +794,27 @@ fn execute_update(
                 CRATE_NAME,
                 "--version",
                 &release.version,
+                "--quiet",
                 "--force",
                 "--locked",
             ]),
-            quiet_stdout,
+            true,
         )
         .map(|()| UpdateExecution::Standard),
         InstallChannel::PowerShellInstaller | InstallChannel::ShellInstaller => {
-            execute_managed_wrapper(installation.channel, release, quiet_stdout)
+            execute_managed_wrapper(installation.channel, release, true)
                 .map(|()| UpdateExecution::Standard)
         }
         InstallChannel::MsiGlobal | InstallChannel::MsiCorporate => {
-            execute_windows_msi(installation.channel, release, quiet_stdout)
+            execute_windows_msi(installation.channel, release, true)
                 .map(UpdateExecution::WindowsMsiCommitted)
         }
         InstallChannel::ExeGlobal | InstallChannel::ExeCorporate => {
-            execute_windows_exe(installation.channel, release, quiet_stdout)
+            execute_windows_exe(installation.channel, release, true)
                 .map(|()| UpdateExecution::Standard)
         }
         InstallChannel::MacPkg => {
-            execute_macos_pkg(release, quiet_stdout).map(|()| UpdateExecution::Standard)
+            execute_macos_pkg(release, true).map(|()| UpdateExecution::Standard)
         }
     }
 }
@@ -778,7 +822,6 @@ fn execute_update(
 fn perform_update(
     installation: &Installation,
     release: &Release,
-    quiet_stdout: bool,
 ) -> std::result::Result<UpdateExecution, String> {
     #[cfg(windows)]
     {
@@ -787,7 +830,7 @@ fn perform_update(
         }
         cleanup_stale_windows_update_backups();
         let handoff = WindowsLiveImageHandoff::begin()?;
-        let execution = match execute_update(installation, release, quiet_stdout) {
+        let execution = match execute_update(installation, release) {
             Ok(execution) => execution,
             Err(message) => {
                 return handoff
@@ -803,7 +846,7 @@ fn perform_update(
 
     #[cfg(not(windows))]
     {
-        let execution = execute_update(installation, release, quiet_stdout)?;
+        let execution = execute_update(installation, release)?;
         verify_composite_install(&installation.binary_path, &release.version)?;
         Ok(execution)
     }
@@ -900,7 +943,13 @@ fn execute_managed_wrapper(
             )
         }
         InstallChannel::ShellInstaller => {
-            run_status(Command::new("sh").arg(&staged.path), quiet_stdout)
+            let mut command = Command::new("sh");
+            command.arg(&staged.path);
+            if quiet_stdout {
+                run_managed_shell(&mut command, &release.version)
+            } else {
+                run_status(&mut command, false)
+            }
         }
         _ => Err("The selected channel is not a managed wrapper".into()),
     }
@@ -1121,7 +1170,7 @@ pub fn run_windows_update_worker(channel: &str, version: &str, backup: &Path) ->
         tag: format!("v{version}"),
         version: version.to_string(),
     };
-    let execution = match execute_update(&installation, &release, true) {
+    let execution = match execute_update(&installation, &release) {
         Ok(execution) => execution,
         Err(message) => {
             return match handoff.finish(Err(message)) {
@@ -2164,6 +2213,41 @@ fn verify_sha256(path: &Path, checksum_path: &Path) -> std::result::Result<(), S
                 .unwrap_or("asset"),
             expected,
             actual
+        ))
+    }
+}
+
+// cargo-dist writes its download banner to stderr. Its --quiet switch also
+// hides errors, so forward all other diagnostics while the wrapper runs.
+fn run_managed_shell(command: &mut Command, version: &str) -> std::result::Result<(), String> {
+    use std::io::{BufRead, BufReader, Write};
+    let mut child = command
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|error| format!("Could not start sh: {error}"))?;
+    let mut diagnostics = BufReader::new(child.stderr.take().expect("piped installer stderr"));
+    let banner = format!("downloading sd300 {version} ");
+    let mut line = Vec::new();
+    while let Ok(count) = diagnostics.read_until(b'\n', &mut line) {
+        if count == 0 {
+            break;
+        }
+        if !line.starts_with(banner.as_bytes()) {
+            let _ = std::io::stderr().write_all(&line);
+        }
+        line.clear();
+    }
+    drop(diagnostics);
+    let status = child
+        .wait()
+        .map_err(|error| format!("Could not wait for sh: {error}"))?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(format!(
+            "sh exited with code {}",
+            status.code().unwrap_or(-1)
         ))
     }
 }
