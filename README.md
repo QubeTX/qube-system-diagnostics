@@ -279,6 +279,8 @@ succeeds.
 
 ## Install, Update, and Uninstall Semantics
 
+The first and last lines of a terminal update name SD-300 so you can follow several updates in sequence. The updater shows the version change, installation method and final result. Check any repair or restart instructions. Use `sd300 update --json` for a single machine-readable result.
+
 `sd300 update` proves the running binary's owner before changing anything, then
 installs the latest release through that same channel: managed PowerShell,
 managed shell, Cargo, Global/Corporate MSI, Global/Corporate EXE, or macOS PKG.

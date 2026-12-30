@@ -4,6 +4,10 @@ A plain-English companion to [CHANGELOG.md](./CHANGELOG.md). It explains what ch
 
 The newest section describes the monitoring update and the evidence behind it.
 
+## Clearer terminal updates
+
+- When you update several tools in a row, you can see where the system monitor starts and finishes. A short summary shows the installed version and whether you need to take action.
+
 ## Finding where storage goes
 
 - Explore a local folder or connected network share from Disk. You choose when to start. You can filter the list, cancel or go back without changing any files.

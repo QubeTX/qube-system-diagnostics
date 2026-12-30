@@ -2,6 +2,11 @@
 
 All notable changes to SD-300 will be documented in this file.
 
+## 4.3.1
+
+- Match ND-300's terminal update style. Identify SD-300 when checking and on completion, show the version change and installation method, and keep warnings, recovery links and reboot instructions visible.
+- Suppress routine child installer output during updates and repairs. Preserve the JSON coordinator contract, channel selection and verification.
+
 ## 4.3.0
 
 - [Published 4.3.0](https://github.com/QubeTX/qube-system-diagnostics/releases/tag/v4.3.0) at f09f6d3. [Exact-source CI](https://github.com/QubeTX/qube-system-diagnostics/actions/runs/52661315280) and the [public Linux migration](https://github.com/QubeTX/qube-system-diagnostics/actions/runs/52674665984) passed. Verified 59 downloads, 26 source attestations, six installer routes, a fresh Cargo install and isolated Mac repair and removal. All 18 resource checks passed release limits. Retained original CPU and Mac timing misses and the unchanged Intel reruns in the [measurement report](docs/storage-and-readers.md#published-430-results).

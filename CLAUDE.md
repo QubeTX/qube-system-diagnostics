@@ -1,3 +1,7 @@
+## Terminal updates
+
+Keep the product name on the first and last lines of `sd300 update` and `sd300 --update`. Use the ND-300 progress and completion style. Preserve actionable diagnostics and keep terminal styling out of `update --json` and the desktop coordinator.
+
 ## Native macOS frontend
 
 The Mac window, sidebar, readings table and menu-bar item live in `gui-macos/`.
