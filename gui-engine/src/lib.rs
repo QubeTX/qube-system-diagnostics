@@ -1403,7 +1403,7 @@ pub extern "C" fn sd300_engine_request_companion(
 
 /// Local analyzer session, separate from topics and redacted exports. Action 14 reads only.
 /// Bit 16 requests a bounded full table. Action 13 accepts a UTF-8 filter,
-/// 26/27 accept a row identifier, and 100+ pops parent components.
+/// 26/27/29 accept a row identifier, and 100+ pops parent components.
 /// Paths never cross the ABI as commands.
 #[no_mangle]
 pub extern "C" fn sd300_engine_analyze_space(
@@ -1421,9 +1421,9 @@ pub extern "C" fn sd300_engine_analyze_space(
         };
         let listing = action & 0x10000 != 0;
         let action = action & !0x10000;
-        if !matches!(action, 0..=28 | 30..=37 | 100..=4095)
+        if !matches!(action, 0..=37 | 100..=4095)
             || len > 256
-            || (len > 0 && (input.is_null() || !matches!(action, 13 | 26 | 27)))
+            || (len > 0 && (input.is_null() || !matches!(action, 13 | 26 | 27 | 29)))
             || required.is_null()
         {
             return STATUS_INVALID_ARGUMENT;
@@ -1436,6 +1436,9 @@ pub extern "C" fn sd300_engine_analyze_space(
             };
             value
         };
+        if matches!(action, 26 | 27 | 29) && filter.parse::<u64>().is_err() {
+            return STATUS_INVALID_ARGUMENT;
+        }
         let Ok(mut analyzer) = engine.shared.analyzer.lock() else {
             return STATUS_INTERNAL_ERROR;
         };
@@ -2081,6 +2084,9 @@ mod tests {
         for (code, text, status) in [
             (1, "", STATUS_OK),
             (29, "", STATUS_INVALID_ARGUMENT),
+            (29, "/untrusted/path", STATUS_INVALID_ARGUMENT),
+            (29, "18446744073709551615", STATUS_OK),
+            (38, "", STATUS_INVALID_ARGUMENT),
             (9, "/untrusted/path", STATUS_INVALID_ARGUMENT),
             (13, "filter", STATUS_OK),
             (9, "", STATUS_OK),

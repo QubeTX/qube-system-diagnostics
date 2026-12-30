@@ -705,10 +705,11 @@ pub fn update(model: *Model, msg: Msg, fx: *Effects) void {
         .space_close => analyze(model, 0),
         .space_start, .space_home => analyzeAndPoll(model, fx, 23),
         .space_parent => analyzeAndPoll(model, fx, 24),
-        .space_reveal => analyze(model, 25),
+        .space_reveal => analyze(model, 27),
         .space_type => analyze(model, 28),
-        .space_select => |index| {
-            if (index < model.space.count) analyze(model, 15 + @as(u32, @intCast(index)));
+        .space_select => |id| {
+            model.space.selection = id;
+            analyze(model, 29);
         },
         .space_local => analyzeAndPoll(model, fx, 2),
         .space_network => analyzeAndPoll(model, fx, 3),
@@ -716,7 +717,7 @@ pub fn update(model: *Model, msg: Msg, fx: *Effects) void {
         .space_down => analyze(model, 5),
         .space_previous => analyze(model, 6),
         .space_next => analyze(model, 7),
-        .space_open => analyzeAndPoll(model, fx, 8),
+        .space_open => analyzeAndPoll(model, fx, 26),
         .space_scan => analyzeAndPoll(model, fx, 9),
         .space_retry => analyzeAndPoll(model, fx, 10),
         .space_cancel => analyze(model, 11),

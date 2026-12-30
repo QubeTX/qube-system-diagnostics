@@ -12,7 +12,7 @@ The newest section describes the monitoring update and the evidence behind it.
 
 ### Behind the scenes
 
-- Added checks that browsing stays inside the right drive, that files are counted once, and that filters and details still work in small windows.
+- Added checks that browsing stays inside the right drive, that files are counted once, that clicks still pick the right item when results move, and that filters and details still work in small windows.
 
 ## Clearer terminal updates
 

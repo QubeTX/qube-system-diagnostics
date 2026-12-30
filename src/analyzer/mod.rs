@@ -266,6 +266,7 @@ pub struct View {
     pub can_reveal: bool,
     pub parent_depth: usize,
     pub selected: Option<u64>,
+    pub row_ids: Vec<u64>,
     pub fractions: Vec<f64>,
     pub notice: String,
     pub location: String,
@@ -428,7 +429,7 @@ impl Controller {
         let p = &mut self.current;
         p.notice.clear();
         // Resolve a UI token against this page only, never accept an input path.
-        if matches!(code, 26 | 27) {
+        if matches!(code, 26 | 27 | 29) {
             let Some(id) = input.parse::<u64>().ok() else {
                 return;
             };
@@ -437,6 +438,9 @@ impl Controller {
                 return;
             };
             p.select(index);
+            if code == 29 {
+                return;
+            }
         }
         match code {
             2 | 3 => {
@@ -681,6 +685,7 @@ impl Controller {
             let mark = if pos == i { ">" } else { " " };
             let size = item.matching_size(p.kind);
             let bytes = size.rank(disk);
+            v.row_ids.push(item.id());
             v.fractions.push(if v.scan_bytes == 0 {
                 0.0
             } else {
@@ -738,6 +743,31 @@ mod tests {
                 allocated,
             },
             ..Default::default()
+        }
+    }
+
+    #[test]
+    fn a_click_keeps_its_target_when_progress_moves_it_across_pages() {
+        let mut c = Controller::default();
+        c.action(1, "");
+        c.current.frame.items = (1..=10)
+            .map(|i| row(&format!("item {i}"), i, Some(i)))
+            .collect();
+        c.current.sort();
+        let clicked = c.view().row_ids[1];
+        c.current.frame.items[8].size.allocated = Some(0);
+        c.current.sort();
+        assert!(!c.view().row_ids.contains(&clicked));
+        c.action(29, &clicked.to_string());
+        assert_eq!(c.view().selected, Some(clicked));
+        assert!(c.view().detail.ends_with("item 9"));
+        c.action(13, "item 2");
+        let filtered = c.view().selected;
+        for action in [29, 26, 27] {
+            c.action(action, &clicked.to_string());
+            assert!(!c.view().notice.is_empty());
+            assert_eq!(c.view().selected, filtered);
+            assert!(!c.busy() && c.file_manager.is_none());
         }
     }
 

@@ -17,6 +17,8 @@ const View = struct {
     notice: []const u8,
     kind: usize,
     kinds: []const []const u8,
+    row_ids: []const u64,
+    selected: ?u64,
     fractions: []const f32,
     can_reveal: bool,
     can_back: bool,
@@ -36,6 +38,7 @@ const View = struct {
 pub const Space = struct {
     rows: [8]Row = @splat(.{}),
     count: usize = 0,
+    selection: ?u64 = null,
     running: bool = false,
     can_scan: bool = false,
     can_open: bool = false,
@@ -77,7 +80,13 @@ pub const Space = struct {
 
     pub fn update(self: *Space, runtime: *engine.Runtime, action: u32) !void {
         var output: [65536]u8 = undefined;
-        const bytes = try runtime.analyzeSpace(action, if (action == 13) self.filter() else "", &output);
+        var token: [20]u8 = undefined;
+        const input = switch (action) {
+            13 => self.filter(),
+            26, 27, 29 => try std.fmt.bufPrint(&token, "{d}", .{self.selection orelse return}),
+            else => "",
+        };
+        const bytes = try runtime.analyzeSpace(action, input, &output);
         const parsed = try std.json.parseFromSlice(View, std.heap.page_allocator, bytes, .{ .ignore_unknown_fields = true });
         defer parsed.deinit();
         const v = parsed.value;
@@ -89,10 +98,11 @@ pub const Space = struct {
         self.scanned = v.scanned;
         self.volume_buffer.set(v.volume);
         self.kind_buffer.set(if (v.kind < v.kinds.len) v.kinds[v.kind] else "All types");
-        self.count = @min(v.rows.len, self.rows.len);
+        self.selection = v.selected;
+        self.count = @min(v.row_ids.len, v.rows.len, self.rows.len);
         for (v.rows[0..self.count], 0..) |row, i| {
-            self.rows[i].id = i;
-            self.rows[i].selected = std.mem.startsWith(u8, row, ">");
+            self.rows[i].id = v.row_ids[i];
+            self.rows[i].selected = v.selected == v.row_ids[i];
             self.rows[i].fraction = if (i < v.fractions.len) v.fractions[i] else 0;
             self.rows[i].buffer.set(std.mem.trimStart(u8, row, "> "));
         }
