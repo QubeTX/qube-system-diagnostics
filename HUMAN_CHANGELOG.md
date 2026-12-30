@@ -13,9 +13,10 @@ The newest section describes the monitoring update and the evidence behind it.
 
 ### Behind the scenes
 
-- We kept the existing foundation after comparing two ways of building the readers and kept the faster way to collect network readings on Mac. New checks cover interrupted scans, disconnected and reconnected shares, desktop controls, terminal navigation and compatibility with older reports.
+- We compared two ways of gathering readings and kept the faster method for checking network activity on Mac. New checks cover interrupted scans, disconnected and reconnected shares, desktop controls, terminal navigation and compatibility with older reports.
 - Improved test reports so we can tell when a test share failed to connect or a Mac window lost focus.
 - Made the Mac checks select the intended test folder even when other names match the search.
+- Verified downloads, installation and upgrades on Windows, Mac and Linux. All platforms passed the release checks. Some shared test machines used more processor time than we aim for, and the smaller Intel Mac window needed another timing check.
 
 ## Project maintenance
 

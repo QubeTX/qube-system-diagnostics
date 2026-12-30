@@ -4,6 +4,8 @@ All notable changes to SD-300 will be documented in this file.
 
 ## 4.3.0
 
+- [Published 4.3.0](https://github.com/QubeTX/qube-system-diagnostics/releases/tag/v4.3.0) at f09f6d3. [Exact-source CI](https://github.com/QubeTX/qube-system-diagnostics/actions/runs/52661315280) and the [public Linux migration](https://github.com/QubeTX/qube-system-diagnostics/actions/runs/52674665984) passed. Verified 59 downloads, 26 source attestations, six installer routes, a fresh Cargo install and isolated Mac repair and removal. All 18 resource checks passed release limits. Retained original CPU and Mac timing misses and the unchanged Intel reruns in the [measurement report](docs/storage-and-readers.md#published-430-results).
+
 - Add a read-only local and connected-share analyzer to Disk in the TUI, AppKit and Native SDK clients. Isolate metadata walks in an owned CLI process with bounded progress, mount identity checks, skip accounting, cancellation, timeout, filtering and cached navigation. Distinguish allocated and logical bytes throughout.
 - Read AppleSmartBattery cycle counts, macOS memory pressure, Linux memory stalls and Windows page-file counters. Keep utilization distinct from pressure and restrict additional memory capabilities to schema 2. Prefer active en-numbered Mac or device-backed Linux interfaces when aggregating overlapping paths.
 

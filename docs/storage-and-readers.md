@@ -7,9 +7,9 @@ Keep the shared Rust engine on all six targets. These trials show an accuracy be
 | Platform | Recommendation |
 | --- | --- |
 | macOS ARM64 | Retain the per-interface query, the native cycle counter and the separate pressure reading. Keep Blood experimental. |
-| macOS Intel | Keep Rust. [Blood's deployment settings](https://github.com/anomalyco/blood/blob/v0.0.26/docs/blood-defaults.md#L83-L86) require at least macOS 14.4, above the app's 11.0 floor. The Intel target lacks native trial evidence. |
-| Linux GNU x64 / ARM64 and musl x64 | Keep Rust. Test GNU x64 first if a native Linux comparison becomes available. Native ARM64, musl and connected-share behavior need their own evidence. |
-| Windows x64 | Keep Rust. Verify direct page file readings with paging enabled and disabled. Qualify connected shares, junctions, offline placeholders and interruptions on Windows before rollout. |
+| macOS Intel | Keep Rust. [Blood's deployment settings](https://github.com/anomalyco/blood/blob/v0.0.26/docs/blood-defaults.md#L83-L86) require at least macOS 14.4, above the app's 11.0 floor. The Rust app passed native Intel checks. The Blood comparison ran only on Apple Silicon. |
+| Linux GNU x64 / ARM64 and musl x64 | Keep Rust. All three Rust builds passed native checks. The SSHFS test ran on GNU x64. |
+| Windows x64 | Keep Rust. Mapped SMB drives passed replacement checks. The hosted tests do not cover every paging configuration, junction or offline provider. |
 
 See the [Blood target matrix](https://github.com/anomalyco/blood/blob/v0.0.26/docs/targets.md) for the distinctions between building, emulation and native execution.
 
@@ -95,9 +95,30 @@ The real PTY harness measured chooser startup at 8.24 → 5.64 ms, input p95 at 
 
 The final PTY fixture issued Cancel in 3.88 ms and restored Back in 3.89 ms. With 30,002 files it received a first count after 22.90 ms, then deliberately suspended only its own worker. Filtering took 3.51 ms during the stall. The list retained a partial count after 15.02 seconds. A fresh retry counted all files in 111.88 ms. This measures completion of a new scan, separate from input feedback. The test checked that the worker was gone and the terminal exited. The AppKit exercise opened the analyzer without scanning, selected a local folder using the actual controls, confirmed two files, explored a subfolder and restored results.
 
-### Verification boundaries
+### Published 4.3.0 results
 
-The Rust library, CLI and GUI engine were checked for macOS x64 and ARM64, Windows x64, Linux GNU x64 and ARM64, and Linux musl x64. Native execution was limited to Apple Silicon. No live NAS was used. A deliberately stalled process does not replicate a server disconnect or kernel-level I/O wait. Windows mapped drives and UNC connections, real Linux mounts, Intel behavior, permission changes, removable drive loss, cloud providers and reconnection to a changed server need native qualification. Real GUI frame p95 and maximum live refresh remain unmeasured for this candidate. The original goals are 16.7 and 100 ms respectively, with release limits of 18.7 and 102 ms. No waiver or release is implied.
+[PR 28](https://github.com/QubeTX/qube-system-diagnostics/pull/28) retained Rust for all production targets. The [release](https://github.com/QubeTX/qube-system-diagnostics/releases/tag/v4.3.0) at `f09f6d3` has the same Git tree as the tested branch head `2ca881a`. The [45-second resource run](https://github.com/QubeTX/qube-system-diagnostics/actions/runs/52651632589) passed all 18 release assessments. The [exact-source run](https://github.com/QubeTX/qube-system-diagnostics/actions/runs/52661315280) passed all six native desktop checks.
+
+CPU is percent of one logical core. Peak RSS is the largest measured across the three sessions in MiB. The last three columns show milliseconds from the accepted release run, taking the highest value among the window and mode groups. Refresh work measures drawing. Input covers navigation and keyboard actions. These measurements exclude physical display scanout.
+
+| Target | Terminal CPU | Visible CPU | Hidden CPU | Peak RSS | Refresh work p95 | Refresh work max | Input p95 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Windows x64 | 0.42 | 0.35 | 0.24 | 103.81 | 3.25 | 3.46 | 35.52 |
+| Linux GNU x64 | 1.37 | 2.49 | 1.42 | 130.18 | 5.62 | 5.62 | 23.69 |
+| Linux GNU ARM64 | 0.56 | 1.22 | 0.79 | 126.78 | 3.96 | 3.96 | 13.35 |
+| Linux musl x64 | 0.48 | 1.91 | 1.33 | 72.88 | 3.98 | 3.98 | 17.51 |
+| Intel Mac | 2.05 | 2.02 | 0.58 | 56.84 | 41.40 | 69.49 | 75.22 |
+| Apple Silicon Mac | 2.04 | 1.29 | 0.34 | 94.39 | 11.52 | 21.75 | 50.19 |
+
+The original steady CPU goals were 2% foreground and 1% hidden. Linux GNU x64 exceeded both for the desktop app. Linux musl exceeded the hidden goal. The Intel Mac terminal and visible app and the Apple Silicon terminal exceeded 2%. All fit the 3% and 2% release limits. On the physical M6 the same production binaries measured 1.30% terminal, 0.95% visible on Thermals and 0.17% hidden. These figures do not establish a general speedup.
+
+The [first compact Intel release test](https://github.com/QubeTX/qube-system-diagnostics/actions/runs/52661315280/job/162982144079) missed hosted drawing limits. Its 80th and 95th percentiles were 19.730 and 81.403 ms. Earlier branch runs also missed Intel timing limits at both widths. Repeats on unchanged artifacts passed the standing [hosted Mac policy](adr/0032-hosted-mac-window-samples.md). Both Mac families still missed some original timing goals. The Intel result also missed the stricter physical Mac limits. Two separate local interaction attempts stopped on focus or sidebar input during active desktop use. The local AppKit storage controls passed, as did both hosted Mac control and interaction checks.
+
+Both Mac architectures exercised the terminal and AppKit controls with temporary data. Windows tested an attached SMB drive and Linux tested an SSHFS mount. Each was unmounted, replaced at the same location and rescanned. Both rejected the stale selection. Those loopback shares do not simulate a physical NAS power loss, an in-flight kernel stall, every UNC provider or every cloud placeholder. The suspended-worker test separately verified partial counts and retry.
+
+The [Windows](https://github.com/QubeTX/qube-system-diagnostics/actions/runs/52664812264), [Mac](https://github.com/QubeTX/qube-system-diagnostics/actions/runs/52664812135) and [Linux](https://github.com/QubeTX/qube-system-diagnostics/actions/runs/52664812118) package workflows exercised the release artifacts. Some Apple Silicon jobs required a fresh runner after timing out in the queue. The [publication workflow](https://github.com/QubeTX/qube-system-diagnostics/actions/runs/52674665984) passed the public migration from 2.0.6. Independent verification matched all 59 asset digests, 26 attestations against the exact source, the release manifest, six installer routes and the published crate checksum. An isolated Mac installation passed update, repair and removal while preserving an export. A fresh [Cargo install](https://crates.io/crates/tr300-tui/4.3.0) passed the folder fixture.
+
+### Reproduction notes
 
 Run the analyzer-specific checks separately from CPU measurements. The PTY test uses the same pyte and psutil dependencies as the existing terminal qualification script. The automation build must have the matching CLI alongside the GUI and engine, with an isolated home. Only the qualification build accepts the extra AppKit test flag.
 
