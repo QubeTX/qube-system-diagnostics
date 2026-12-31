@@ -48,9 +48,57 @@ fn volume(path: PathBuf, identity: impl std::hash::Hash, network: bool, offer: b
     }
 }
 
-fn run(req: Request, send: &mut dyn FnMut(&Frame) -> io::Result<()>) -> io::Result<()> {
+// Resolve Home inside the isolated worker, using the same mount validation
+// and no-follow walk as manual navigation. Never promote a home request to a scan.
+fn home_location(volumes: &[Volume], path: &std::path::Path) -> Option<Location> {
+    if !path.is_absolute() {
+        return None;
+    }
+    let volume = volumes
+        .iter()
+        .filter(|v| path.starts_with(&v.location.root))
+        .max_by_key(|v| v.location.root.components().count())?;
+    if volume.network || !volume.offer {
+        return None;
+    }
+    let mut loc = volume.location.clone();
+    loc.relative = path.strip_prefix(&loc.root).ok()?.to_owned();
+    // The read-only system volume exposes these directories as firmlinks.
+    #[cfg(target_os = "macos")]
+    if loc.root == std::path::Path::new("/")
+        && (path.starts_with("/Users") || path.starts_with("/private"))
+    {
+        let data = volumes.iter().find(|v| {
+            v.offer && !v.network && v.location.root == std::path::Path::new("/System/Volumes/Data")
+        })?;
+        loc.root = data.location.root.clone();
+        loc.identity = data.location.identity;
+    }
+    Some(loc)
+}
+
+fn run(mut req: Request, send: &mut dyn FnMut(&Frame) -> io::Result<()>) -> io::Result<()> {
     let volumes = platform::volumes(req.network)?;
     let mut frame = Frame::default();
+    if req.home {
+        if req.location.is_some() || req.network || req.scan {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        let home = std::env::home_dir()
+            .and_then(|path| {
+                // macOS temporary homes commonly use the /var or /tmp alias.
+                #[cfg(target_os = "macos")]
+                let path = if path.starts_with("/var") || path.starts_with("/tmp") {
+                    PathBuf::from("/private").join(path.strip_prefix("/").ok()?)
+                } else {
+                    path
+                };
+                home_location(&volumes, &path)
+            })
+            .ok_or(io::ErrorKind::NotFound)?;
+        frame.home = Some(home.clone());
+        req.location = Some(home);
+    }
     let Some(loc) = req.location else {
         for v in volumes
             .into_iter()
@@ -96,6 +144,7 @@ fn run(req: Request, send: &mut dyn FnMut(&Frame) -> io::Result<()>) -> io::Resu
         #[cfg(unix)]
         boundaries: volumes.into_iter().map(|v| v.location.root).collect(),
         current: None,
+        kind: 7,
         network: req.network,
         sent_file: false,
     };
@@ -114,6 +163,7 @@ struct Scan<'a> {
     boundaries: HashSet<PathBuf>,
     scan: bool,
     current: Option<usize>,
+    kind: usize,
     sent_file: bool,
     network: bool,
 }
@@ -170,6 +220,9 @@ impl Scan<'_> {
         &mut self.frame.skip
     }
     fn entry(&mut self, name: &std::ffi::OsStr, directory: bool, depth: usize) {
+        if !directory {
+            self.kind = super::breakdown::category(name);
+        }
         if depth > 0 {
             return;
         }
@@ -211,8 +264,10 @@ impl Scan<'_> {
         let bytes = Size { logical, allocated };
         self.frame.files += 1;
         self.frame.total.add(bytes);
+        self.frame.types.add(self.kind, bytes);
         if let Some(i) = self.current {
             self.frame.items[i].size.add(bytes);
+            self.frame.items[i].types.add(self.kind, bytes);
         }
     }
 }
@@ -230,10 +285,44 @@ mod tests {
             #[cfg(unix)]
             boundaries: HashSet::new(),
             current: None,
+            kind: 7,
             sent_file: false,
             network: false,
         }
     }
+    #[test]
+    fn nested_types_are_aggregated_after_deduplication() {
+        let mut send = |_: &Frame| Ok(());
+        let mut s = fixture(&mut send);
+        s.entry("camera".as_ref(), true, 0);
+        s.entry("one.JPEG".as_ref(), false, 3);
+        s.file(50, Some(4096), Some((1, 2)));
+        s.entry("copy.jpg".as_ref(), false, 3);
+        s.file(50, Some(4096), Some((1, 2)));
+        s.entry("clip.mov".as_ref(), false, 2);
+        s.file(80, None, None);
+        assert_eq!(s.frame.items[0].matching_size(1).allocated, Some(4096));
+        assert_eq!(s.frame.items[0].matching_size(2).logical, 80);
+        assert_eq!(s.frame.total.allocated, None);
+        assert_eq!(s.frame.total.logical, 130);
+        assert_eq!(s.frame.skip.duplicate, 1);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn home_uses_deepest_mount_and_never_falls_through_a_network_boundary() {
+        let mounts = [
+            volume("/".into(), 1, false, true),
+            volume("/home".into(), 2, false, true),
+            volume("/home/shared".into(), 3, true, true),
+        ];
+        let home = home_location(&mounts, "/home/test".as_ref()).unwrap();
+        assert_eq!(home.root, PathBuf::from("/home"));
+        assert_eq!(home.relative, PathBuf::from("test"));
+        assert!(home_location(&mounts, "/home/shared/test".as_ref()).is_none());
+        assert!(home_location(&mounts, "relative".as_ref()).is_none());
+    }
+
     #[test]
     fn large_directory_includes_late_large_files_and_preserves_totals() {
         let mut send = |_: &Frame| Ok(());

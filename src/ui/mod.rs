@@ -75,7 +75,7 @@ fn render_content(frame: &mut Frame, app: &App) {
                 v.filter,
                 if app.analyzer_filter { "_" } else { "" }
             )),
-            Line::from(""),
+            Line::from(format!("{}   {}", v.kinds[v.kind], v.volume)),
         ];
         for row in v.rows {
             let style = if row.starts_with('>') {
@@ -89,7 +89,8 @@ fn render_content(frame: &mut Frame, app: &App) {
         lines.extend([
             Line::from(v.detail),
             Line::from(v.skipped),
-            Line::from(""),
+            Line::from(v.notice),
+            Line::from("H Home   U Parent   T File type   F Show in file manager"),
             Line::from("L Local   N Network   ↑ ↓ Select   PgUp/PgDn   Enter Open   ← Back"),
             Line::from("S Scan   P Full path   / Filter   X Cancel   R Retry   Esc Close"),
             Line::from("Read only · Shared blocks may count toward more than one file."),

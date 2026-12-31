@@ -1402,7 +1402,9 @@ pub extern "C" fn sd300_engine_request_companion(
 }
 
 /// Local analyzer session, separate from topics and redacted exports. Action 14 reads only.
-/// Action 13 accepts a UTF-8 filter. Paths never cross the ABI as commands.
+/// Bit 16 requests a bounded full table. Action 13 accepts a UTF-8 filter,
+/// 26/27/29 accept a row identifier, and 100+ pops parent components.
+/// Paths never cross the ABI as commands.
 #[no_mangle]
 pub extern "C" fn sd300_engine_analyze_space(
     handle: *mut c_void,
@@ -1417,9 +1419,11 @@ pub extern "C" fn sd300_engine_analyze_space(
         let Some(engine) = engine_from_handle(handle) else {
             return STATUS_INVALID_ARGUMENT;
         };
-        if action > 22
+        let listing = action & 0x10000 != 0;
+        let action = action & !0x10000;
+        if !matches!(action, 0..=37 | 100..=4095)
             || len > 256
-            || (len > 0 && (input.is_null() || action != 13))
+            || (len > 0 && (input.is_null() || !matches!(action, 13 | 26 | 27 | 29)))
             || required.is_null()
         {
             return STATUS_INVALID_ARGUMENT;
@@ -1432,6 +1436,9 @@ pub extern "C" fn sd300_engine_analyze_space(
             };
             value
         };
+        if matches!(action, 26 | 27 | 29) && filter.parse::<u64>().is_err() {
+            return STATUS_INVALID_ARGUMENT;
+        }
         let Ok(mut analyzer) = engine.shared.analyzer.lock() else {
             return STATUS_INTERNAL_ERROR;
         };
@@ -1442,7 +1449,12 @@ pub extern "C" fn sd300_engine_analyze_space(
             // Let a visible client consume an early result between engine wakes.
             analyzer.poll();
         }
-        match serde_json::to_vec(&analyzer.view()) {
+        let view = if listing {
+            analyzer.listing()
+        } else {
+            analyzer.view()
+        };
+        match serde_json::to_vec(&view) {
             Ok(bytes) => copy_to_caller(&bytes, buffer, capacity, required),
             Err(_) => STATUS_INTERNAL_ERROR,
         }
@@ -1780,7 +1792,7 @@ mod tests {
             serde_json::from_slice(&buffer[..required - 1]).expect("valid metadata JSON");
         assert_eq!(metadata["abi_version"], ABI_VERSION);
         assert_eq!(metadata["schema_version"], SCHEMA_VERSION);
-        assert_eq!(metadata["product_version"], "4.3.1");
+        assert_eq!(metadata["product_version"], "4.4.0");
     }
 
     #[test]
@@ -2071,7 +2083,10 @@ mod tests {
         let mut len = 0;
         for (code, text, status) in [
             (1, "", STATUS_OK),
-            (23, "", STATUS_INVALID_ARGUMENT),
+            (29, "", STATUS_INVALID_ARGUMENT),
+            (29, "/untrusted/path", STATUS_INVALID_ARGUMENT),
+            (29, "18446744073709551615", STATUS_OK),
+            (38, "", STATUS_INVALID_ARGUMENT),
             (9, "/untrusted/path", STATUS_INVALID_ARGUMENT),
             (13, "filter", STATUS_OK),
             (9, "", STATUS_OK),

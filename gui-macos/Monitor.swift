@@ -415,11 +415,11 @@ final class MonitorModel {
         DispatchQueue.main.async { receive(nil) }
         return
       }
-      var output = [UInt8](repeating: 0, count: 65536)
+      var output = [UInt8](repeating: 0, count: 2 * 1024 * 1024)
       let capacity = output.count
       var size = 0
-      let status = Array(filter.utf8.prefix(256)).withUnsafeBufferPointer {
-        sd300_engine_analyze_space(handle, action, $0.baseAddress, $0.count, &output, capacity, &size)
+      let status = Array(filter.unicodeScalars.prefix(64).map(String.init).joined().utf8).withUnsafeBufferPointer {
+        sd300_engine_analyze_space(handle, action | 0x10000, $0.baseAddress, $0.count, &output, capacity, &size)
       }
       let view = status == 0 ? try? JSONDecoder().decode(SpaceView.self, from: Data(output.prefix(size-1))) : nil
       DispatchQueue.main.async { receive(view) }

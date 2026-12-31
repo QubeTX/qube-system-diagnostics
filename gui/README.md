@@ -5,8 +5,14 @@ Windows and Linux use the Vercel Native SDK, the declarative view in
 AppKit controls and native settings in `../gui-macos`. All three load the
 bundle-relative Rust engine. The target-pinned wrapper selects the frontend.
 
-Disk offers **Analyze space** in the panel on Windows and Linux and under **Actions** on Mac.
-Both use the Rust engine's private analyzer session. A folder scan starts only after an explicit
+Choose **Disk → Analyze space** to browse Home, local drives or connected shares.
+On Mac, use the chart to compare a folder with total storage, or switch to Folder
+for a closer look. Double-click to open a subfolder. Use the path to jump back.
+Reading details stay beside or below the dashboard table. Double-click a reading
+or toggle the sidebar symbol. Export-only menus use an arrow over a tray. The
+three-dot menu groups section tools and exports.
+
+All desktop clients use the Rust engine's private analyzer session. A folder scan starts only after an explicit
 request and never becomes a monitoring topic. See [folder analysis](../README.md#analyze-space).
 
 On Mac, Overview uses the existing live samples to show CPU, memory, GPU,

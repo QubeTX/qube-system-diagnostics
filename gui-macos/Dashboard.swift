@@ -45,7 +45,7 @@ private final class ControlStrip: NSView {
   }
 }
 
-final class Dashboard: NSViewController, NSSearchFieldDelegate, NSMenuDelegate, NSWindowDelegate {
+final class Dashboard: NSViewController, NSSearchFieldDelegate, NSMenuDelegate {
   let model: MonitorModel
   private var space: SpacePanel?
   let showSettings: () -> Void
@@ -75,8 +75,9 @@ final class Dashboard: NSViewController, NSSearchFieldDelegate, NSMenuDelegate, 
   private lazy var pageLabel = NSTextField(labelWithString: "")
   private lazy var previous = NSButton()
   private lazy var next = NSButton()
-  private var inspector: NSPanel?
-  private var inspectorText: NSTextView?
+  private let inspector = ReadingInspector()
+  private lazy var info = button("", #selector(toggleInspector))
+  private lazy var analyzeButton = button("Analyze space", #selector(analyzeSpace))
   private var table: NSTableView!
   private var navigation: NSTableView!
   private var current = Page()
@@ -109,12 +110,20 @@ final class Dashboard: NSViewController, NSSearchFieldDelegate, NSMenuDelegate, 
     divider.boxType = .separator
     titleField.font = .systemFont(ofSize: 23, weight: .semibold)
     titleField.setContentHuggingPriority(.defaultLow, for: .horizontal)
-    let info = button("Inspector", #selector(showInspector))
+    info.image = NSImage(systemSymbolName: "sidebar.right", accessibilityDescription: "Reading details")
+    info.toolTip = "Show or hide reading details"
+    info.setAccessibilityLabel("Reading details")
+    info.setButtonType(.pushOnPushOff)
+    inspector.dismiss = { [weak self] in self?.setInspector(false) }
+    analyzeButton.identifier = NSUserInterfaceItemIdentifier("analyze-space")
+    analyzeButton.image = NSImage(systemSymbolName: "chart.pie", accessibilityDescription: nil)
+    analyzeButton.imagePosition = .imageLeading
     info.identifier = NSUserInterfaceItemIdentifier("reading-inspector")
     actions.identifier = NSUserInterfaceItemIdentifier("dashboard-actions")
-    actions.addItem(withTitle: "Actions")
+    actions.addItem(withTitle: "")
     actions.menu?.delegate = self
-    header = controlStrip([titleField, actions, info])
+    header = controlStrip([titleField, analyzeButton, actions, info])
+    document.addSubview(inspector)
     metrics.onSelect = { [weak self] metric in self?.openMetric(metric) }
     disclosure.identifier = NSUserInterfaceItemIdentifier("reading-disclosure")
     disclosure.title = "Sensor readings"
@@ -213,6 +222,7 @@ final class Dashboard: NSViewController, NSSearchFieldDelegate, NSMenuDelegate, 
     let items: [NSView?] = [
       header, summary, metrics, chartHeader, chart, disclosure, filters, readings, pages, noticeBar,
     ]
+    let beside = width >= 710
     var panels: [(NSView, NSSize)] = []
     var height: CGFloat = 14
     for case let item? in items where !item.isHidden {
@@ -225,7 +235,7 @@ final class Dashboard: NSViewController, NSSearchFieldDelegate, NSMenuDelegate, 
         size = disclosure.intrinsicContentSize
         size.width = min(width, size.width)
       } else if item === readings {
-        size = NSSize(width: width, height: 100)
+        size = NSSize(width: width, height: inspector.isHidden ? 100 : (beside ? 220 : 336))
       } else if item === summary, let cell = summary.cell {
         size = cell.cellSize(forBounds: NSRect(x: 0, y: 0, width: width, height: 10000))
         size.width = width
@@ -245,7 +255,21 @@ final class Dashboard: NSViewController, NSSearchFieldDelegate, NSMenuDelegate, 
     var y: CGFloat = 14
     for (item, size) in panels {
       let rect = NSRect(x: 16, y: y, width: size.width, height: size.height + (item === readings ? extra : 0))
-      if item.frame != rect { item.frame = rect }
+      if item === readings && !inspector.isHidden {
+        var list = rect
+        var detail = rect
+        if beside {
+          detail.size.width = min(360, max(265, floor(width * 0.33)))
+          detail.origin.x = rect.maxX - detail.width
+          list.size.width -= detail.width + 10
+        } else {
+          detail.size.height = min(260, floor(rect.height * 0.52))
+          detail.origin.y = rect.maxY - detail.height
+          list.size.height -= detail.height + 10
+        }
+        if readings.frame != list { readings.frame = list }
+        if inspector.frame != detail { inspector.frame = detail }
+      } else if item.frame != rect { item.frame = rect }
       y = rect.maxY + 8
     }
   }
@@ -266,7 +290,9 @@ final class Dashboard: NSViewController, NSSearchFieldDelegate, NSMenuDelegate, 
     // row in the shared table, even when the next section hides its readings.
     // AppKit does not send a new selection event for an already selected row.
     if table.selectedRow >= 0 { table.deselectAll(nil) }
-    model.inspectedID = nil
+    setInspector(false)
+    analyzeButton.isHidden = section != .disk
+    configureMenuIcon(section)
     if viewport.contentView.bounds.origin != .zero { viewport.documentView?.scroll(.zero) }
     titleField.stringValue = section.title
     header.needsLayout = true
@@ -404,6 +430,11 @@ final class Dashboard: NSViewController, NSSearchFieldDelegate, NSMenuDelegate, 
     if inventory.rows != rows {
       inventory.rows = rows
       inventory.reload(table)
+      if !inspector.isHidden && !rows.contains(where: { $0.id == model.selected }) {
+        model.selected = nil
+        model.inspectedID = nil
+        inspector.show(nil)
+      }
     }
   }
   private func configurePaging() {
@@ -430,12 +461,12 @@ final class Dashboard: NSViewController, NSSearchFieldDelegate, NSMenuDelegate, 
     table = readings.documentView as? NSTableView
     inventory.selectionChanged = { [weak self] id in
       self?.model.selected = id
-      if self?.inspector?.isVisible == true { self?.model.inspectedID = id }
+      if self?.inspector.isHidden == false { self?.model.inspectedID = id }
       self?.updateInspector()
     }
     inventory.inspect = { [weak self] id in
       self?.model.selected = id
-      self?.showInspector()
+      self?.setInspector(true)
     }
     document.addSubview(filters)
     document.addSubview(readings)
@@ -520,6 +551,7 @@ final class Dashboard: NSViewController, NSSearchFieldDelegate, NSMenuDelegate, 
   @objc private func toggleDetails() {
     detailsOpen.toggle()
     if !detailsOpen {
+      setInspector(false)
       sensorGroup = nil
       groups?.selectItem(at: 0)
       search.stringValue = ""
@@ -577,39 +609,50 @@ final class Dashboard: NSViewController, NSSearchFieldDelegate, NSMenuDelegate, 
   @objc private func nextPage() { model.query(offset: current.offset + current.limit) }
   @objc private func settings() { showSettings() }
   @objc private func dismissNotice() { model.notice = "" }
-  @objc private func showInspector() {
-    if inspector == nil {
-      let panel = NSPanel(
-        contentRect: NSRect(x: 0, y: 0, width: 340, height: 330),
-        styleMask: [.titled, .closable, .resizable, .utilityWindow], backing: .buffered,
-        defer: false)
-      panel.delegate = self
-      panel.title = "Reading inspector"
-      panel.isReleasedWhenClosed = false
-      let scroll = NSTextView.scrollableTextView()
-      inspectorText = scroll.documentView as? NSTextView
-      inspectorText?.isEditable = false
-      inspectorText?.textContainerInset = NSSize(width: 12, height: 12)
-      panel.contentView = scroll
-      panel.center()
-      inspector = panel
+  @objc private func toggleInspector() { setInspector(inspector.isHidden) }
+
+  private func setInspector(_ visible: Bool) {
+    info.state = visible ? .on : .off
+    inspector.isHidden = !visible
+    if visible {
+      detailsOpen = true
+      updateDetailVisibility()
+      updateRows()
+      if table.selectedRow < 0 && table.numberOfRows > 0 {
+        table.selectRowIndexes(IndexSet(integer: 0), byExtendingSelection: false)
+      }
+      model.inspectedID = model.selected
+      updateInspector()
+      document.scrollToVisible(NSUnionRect(readings.frame, inspector.frame))
+    } else {
+      model.inspectedID = nil
+      layoutDocument()
     }
-    model.inspectedID = model.selected
-    inspector?.orderFront(nil)
-    updateInspector()
   }
-  func windowWillClose(_ notification: Notification) { model.inspectedID = nil }
+
   private func updateInspector() {
-    guard inspector?.isVisible == true else { return }
-    let row = current.rows.first { $0.id == model.selected }
-    let value =
-      row.map { [$0.title, $0.value, $0.detail].filter { !$0.isEmpty }.joined(separator: "\n\n") }
-      ?? "Select a reading."
-    if inspectorText?.string != value { inspectorText?.string = value }
+    guard !inspector.isHidden else { return }
+    inspector.show(inventory.rows.first { $0.id == model.selected })
   }
+
+  @objc private func analyzeSpace() {
+    if space == nil { space = SpacePanel(model: model) }
+    space?.present()
+  }
+
+  private func configureMenuIcon(_ section: Section) {
+    let mixed = [.disk, .network, .drivers].contains(section)
+    let label = mixed ? "More " + section.title + " options and exports" : "Export reports"
+    actions.item(at: 0)?.title = mixed ? "" : "Export"
+    actions.item(at: 0)?.image = mixed ? DashboardIcon.more : DashboardIcon.export
+    actions.imagePosition = mixed ? .imageOnly : .imageLeading
+    actions.toolTip = label
+    actions.setAccessibilityLabel(label)
+    actions.invalidateIntrinsicContentSize()
+  }
+
   func menuNeedsUpdate(_ menu: NSMenu) {
-    menu.removeAllItems()
-    menu.addItem(withTitle: "Actions", action: nil, keyEquivalent: "")
+    while menu.numberOfItems > 1 { menu.removeItem(at: 1) }
     func item(_ title: String, _ tag: Int, _ detail: String? = nil) -> NSMenuItem {
       let result = menu.addItem(
         withTitle: title, action: #selector(handleMenu(_:)), keyEquivalent: "")
@@ -618,12 +661,9 @@ final class Dashboard: NSViewController, NSSearchFieldDelegate, NSMenuDelegate, 
       result.representedObject = detail
       return result
     }
-    _ = item("Export redacted snapshot…", 0)
-    _ = item("Export capabilities…", 1)
     switch model.section {
     case .drivers: _ = item("Scan devices", 2)
     case .disk:
-      _ = item("Analyze space…", 14)
       for id in current.storageDevices { _ = item("Prepare storage probe for " + id + "…", 3, id) }
       if let text = current.storageNotice { _ = item("Review storage probe…", 4, text) }
       _ = item("Cancel storage probe", 5)
@@ -638,6 +678,9 @@ final class Dashboard: NSViewController, NSSearchFieldDelegate, NSMenuDelegate, 
       if !current.networkNotice.isEmpty { _ = item("Set up ND-300…", 13, current.networkNotice) }
     default: break
     }
+    if menu.numberOfItems > 1 { menu.addItem(.separator()) }
+    item("Export redacted snapshot…", 0).image = DashboardIcon.export
+    item("Export capabilities…", 1).image = DashboardIcon.export
   }
   private func confirm(_ title: String, _ message: String) -> Bool {
     let alert = NSAlert()
@@ -666,9 +709,6 @@ final class Dashboard: NSViewController, NSSearchFieldDelegate, NSMenuDelegate, 
         model.action(.companion(UInt32(sender.tag - 7), model.mlab))
       }
     case 12: model.action(.companion(0, false))
-    case 14:
-      if space == nil { space = SpacePanel(model: model) }
-      space?.present()
     case 13:
       if confirm("Set up network diagnostics?", detail) { model.action(.companion(5, false)) }
     default: break

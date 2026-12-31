@@ -14,14 +14,28 @@ for measured results, platform limitations and release-specific decisions.
 
 ## Analyze space
 
-Choose **Disk → Analyze space** in the desktop app. On Mac, use **Disk → Actions → Analyze space**.
-In the terminal press **4**, then **D**. **A** still opens the separate privileged drive check.
-Choose **Local** or **Network**, open a drive or connected share, then open folders until the
-displayed location is the one you want. Choose **Scan this folder** to start counting. On a Mac,
-choose **/System/Volumes/Data** for personal folders on the startup disk.
+Choose **Disk → Analyze space**. The desktop browser opens your home folder without
+scanning its contents recursively. Choose **Local** for a drive or **Network** for a
+connected share. Open a folder, then choose **Scan folder** to count its contents.
+
+On Mac, double-click a folder or press Return to open it. Use the up arrow button or
+⌘↑ for its parent, a breadcrumb to jump several levels, and Back to restore a previous
+view. The **Volume** chart shows percentages of total storage. **Folder** zooms into
+the scan or the filtered matches. Small scans start in Folder view. Select a chart
+segment to locate its row. **Show in Finder** reveals a selected file or folder.
+Windows offers **Show in Explorer** and Linux opens the containing folder.
+
+After scanning, filter by file type to include matching files inside subfolders.
+Types are based on filename extensions. The name filter applies to the direct entries
+listed here. Windows and Linux bars show each entry’s share of the full scan.
+The volume percentage is only shown with known capacity and allocation.
+
+In the terminal press **4**, then **D**. **A** opens the separate privileged drive check.
 
 | Terminal key | Action |
 | --- | --- |
+| H / U | Open Home or go to the parent folder |
+| T / F | Cycle file types after scanning or reveal the selected item in the file manager |
 | L / N | Show local drives or connected network storage |
 | ↑ / ↓, PgUp / PgDn | Select or page through results |
 | Enter | Open the selected folder without starting a recursive scan |
