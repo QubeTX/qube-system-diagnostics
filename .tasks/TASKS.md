@@ -11,7 +11,6 @@
 ## To-Do
 
 ## Active
-- [ ] **Make storage easy to explore and keep reading details in the dashboard** (owner Codex) #821e48
 - [ ] **Restore original CPU and memory budgets after v4** - All 18 resource checks passed for 4.2.2. Keep the original CPU misses open. (owner codex) #r17
 - [ ] **Qualify Apple Silicon and ship the native macOS interface** - The signed 4.2.2 public downloads passed isolated Mac install and repair. The existing installation stayed at 4.2.1. (owner codex) #mac
 - [ ] **Restore original frame and input targets after v4** - All release windows passed ADR 0032. Retain the compact Intel timing misses against the stricter local goals. (owner codex) #r16
@@ -31,6 +30,7 @@
   - [ ] Qualify toggle, close, reopen, tooltip, update, and tray Quit behavior
 
 ## Done
+- [x] **Make storage easy to explore and keep reading details in the dashboard** (owner Codex) #821e48
 - [x] **Match the network tool’s concise terminal update messages in SD-300** (owner Codex) #e4d6ab
 - [x] **Assess Blood and Switchblade for faster, more accurate diagnostics** (owner Codex) #fe011a
 - [x] **Keep task tracking in the background until the board is requested** (owner Codex) #0c4a03
