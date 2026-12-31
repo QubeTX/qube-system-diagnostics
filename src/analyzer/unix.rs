@@ -36,14 +36,15 @@ pub(super) fn volumes(_network: bool) -> io::Result<Vec<Volume>> {
         ));
         let net = m.f_flags & libc::MNT_LOCAL as u32 == 0;
         let kind = unsafe { CStr::from_ptr(m.f_fstypename.as_ptr()) }.to_bytes();
+        let local_mount = path.strip_prefix("/").is_ok_and(|relative| {
+            relative.starts_with("Volumes")
+                || relative.starts_with("Users")
+                || relative.starts_with("mnt")
+        });
         let offer = !matches!(kind, b"devfs" | b"autofs" | b"fdesc" | b"procfs")
             && (path == Path::new("/")
                 || path == Path::new("/System/Volumes/Data")
-                || !path.starts_with("/System")
-                    && (net
-                        || path.starts_with("/Volumes")
-                        || path.starts_with("/Users")
-                        || path.starts_with("/mnt")));
+                || !path.starts_with("/System") && (net || local_mount));
         out.push(volume(path, (m.f_fsid, m.f_mntfromname), net, offer));
     }
     Ok(out)

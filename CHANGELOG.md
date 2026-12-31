@@ -10,6 +10,7 @@ All notable changes to SD-300 will be documented in this file.
 
 ### Behind the scenes
 
+- Match Mac home and mount directories by root-relative path components. Test firmlink routing and verify both cargo-dist CLI archives against the existing build-path check.
 - Extend private analyzer projections with a bounded full listing, identity-based navigation and selection across re-ranked SDK pages, capacity and per-type totals. Cover nested matches, mount boundaries, partial results, AppKit control geometry, selection, menu identity and restoration in qualification.
 
 ## 4.3.1

@@ -66,7 +66,7 @@ fn home_location(volumes: &[Volume], path: &std::path::Path) -> Option<Location>
     // The read-only system volume exposes these directories as firmlinks.
     #[cfg(target_os = "macos")]
     if loc.root == std::path::Path::new("/")
-        && (path.starts_with("/Users") || path.starts_with("/private"))
+        && (loc.relative.starts_with("Users") || loc.relative.starts_with("private"))
     {
         let data = volumes.iter().find(|v| {
             v.offer && !v.network && v.location.root == std::path::Path::new("/System/Volumes/Data")
@@ -321,6 +321,26 @@ mod tests {
         assert_eq!(home.relative, PathBuf::from("test"));
         assert!(home_location(&mounts, "/home/shared/test".as_ref()).is_none());
         assert!(home_location(&mounts, "relative".as_ref()).is_none());
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn home_firmlinks_match_whole_components_on_the_startup_volume_only() {
+        let mounts = [
+            volume("/".into(), 1, false, true),
+            volume("/System/Volumes/Data".into(), 2, false, true),
+            volume("/Volumes/Other".into(), 3, false, true),
+        ];
+        for relative in ["Users/test", "private/tmp/test"] {
+            let home = home_location(&mounts, &std::path::Path::new("/").join(relative)).unwrap();
+            assert_eq!(home.root, mounts[1].location.root);
+            assert_eq!(home.identity, mounts[1].location.identity);
+            assert_eq!(home.relative, std::path::Path::new(relative));
+        }
+        for (path, index) in [("/UsersArchive/test", 0), ("/Volumes/Other/Users/test", 2)] {
+            let home = home_location(&mounts, path.as_ref()).unwrap();
+            assert_eq!(home.root, mounts[index].location.root);
+        }
     }
 
     #[test]
